@@ -149,10 +149,14 @@ jobs:
       # Historical sessions reject the reversible release-description fence.
       # This reviewed runtime must not start unless that fence is in place.
       STATE_BACKUP_FENCE_REQUIRED: "1"
-      STATE_BACKUP_INCLUDE_BLOBS: "1"
+      STATE_BACKUP_INCLUDE_BLOBS: "0"
       # Owner requested a light runtime: no archived or completed download copies.
       STATE_BACKUP_INCLUDE_MEDIA: "0"
       RETAIN_DOWNLOADED_MEDIA: "0"
+      # Per-person delivery budget: heavy users are deprioritized, not banned.
+      USER_DAILY_MB: "1024"
+      # Cap a single file so one download cannot fill the runner or the snapshot.
+      MAX_FILE_MB: "1024"
       GROUP_PUBLIC_TOOLS: "1"
       # Normal deployment retains the old native namespace. The new identity
       # switches only after its distinct clean seed has been verified and sealed.
