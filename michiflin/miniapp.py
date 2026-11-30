@@ -189,17 +189,11 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
         return 0
     if announce_release:
         text = tr(locale,
-                  "✨ Nueva miniapp de Michiflin AI: mejoras en inicio, búsqueda, Live y biblioteca. Abre esta versión desde este mensaje. "
-                  "Las versiones anteriores ya no podrán conectarse al bot; sus datos locales se conservan y no se trasladan automáticamente. "
-                  "Exporta lo que necesites antes de borrar nada.",
-                  "✨ New Michiflin AI mini app: improvements to home, search, Live and the library. Open this version from this message. "
-                  "Older versions will no longer connect to the bot; their local data stays there and does not transfer automatically. "
-                  "Export what you need before deleting anything.")
+                  "✨ Michiflin actualizado: biblioteca, Live y panel admin. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan.",
+                  "✨ Michiflin updated: library, Live and admin panel. Open this miniapp. Older ones no longer connect; local data is kept.")
     elif updated:
-        text = tr(locale, "✨ Michiflin AI se actualizó. La app anterior se conserva con sus proyectos e historial; "
-                          "esta nueva instancia tiene almacenamiento independiente.",
-                  "✨ Michiflin AI was updated. The previous app and its projects and history are kept; "
-                  "this new instance has separate storage.")
+        text = tr(locale, "✨ Michiflin actualizado (biblioteca, Live, admin). Abre esta miniapp. La anterior queda desactivada; sus datos locales se conservan.",
+                  "✨ Michiflin updated (library, Live, admin). Open this miniapp. The previous one is retired; local data is kept.")
     else:
         text = ""  # first delivery is the attachment only, with no welcome caption
     if recovery_revision:
@@ -657,8 +651,8 @@ def _notify_retired_instance(msg_id: int) -> bool:
                 or tuple(current.get(key) for key in identity_fields) != identity)
 
     payload = {"t": "push", "kind": "notice", "data": {"kind": "warn",
-        "es": "Esta miniapp quedó desactivada para el bot. Sus datos locales se conservan. Escribe /app en el chat privado cifrado y autorizado para pedir la nueva.",
-        "en": "This miniapp can no longer operate the bot. Its local data is kept. Type /app in the authorized, encrypted private chat to request the new one."}}
+        "es": "Miniapp desactivada. Datos locales intactos. Escribe /app en este chat privado para la versión nueva (biblioteca, Live y admin corregidos).",
+        "en": "This miniapp is retired. Local data is kept. Type /app in this private chat for the new version (library, Live and admin fixes)."}}
     return chat.send_update(msg_id, payload, interrupted=interrupted)
 
 
@@ -1415,6 +1409,63 @@ def _on_health(kind: str, spanish: str, english: str) -> None:
 
 
 ai.LISTENERS.append(_on_health)
+
+
+def deliver_update_broadcast(wait: float = 600, step: float = 10) -> bool:
+    """One short chat notice per release to authorized private chats that already have a miniapp.
+
+    Does not attach a new .xdc (avoids mass-spam of large files). Users request
+    the package with /app. Requires MINIAPP_CURRENT_ONLY so old instances stop.
+    """
+    release = (config.MINIAPP_RELEASE or "").strip() or app_build()[:12]
+    flag = "miniapp_update_broadcast:" + release[:80]
+    if state.flag(flag) == "1":
+        return False
+    if not config.MINIAPP_CURRENT_ONLY:
+        return False
+    es = ("Michiflin se actualizó: biblioteca, Live y panel admin. "
+          "Las miniapps anteriores ya no conectan (datos locales intactos). "
+          "Escribe /app en este chat privado para la nueva.")
+    en = ("Michiflin was updated: library, Live and admin panel. "
+          "Older miniapps no longer connect (local data kept). "
+          "Type /app in this private chat for the new one.")
+    deadline = time.time() + wait
+    while True:
+        if not chat.ready():
+            if time.time() >= deadline:
+                return False
+            time.sleep(step)
+            continue
+        with state.lock:
+            chats = {}
+            for entry in _apps().values():
+                if not isinstance(entry, dict):
+                    continue
+                try:
+                    chat_id = int(entry.get("chat") or 0)
+                except (TypeError, ValueError):
+                    continue
+                address = str(entry.get("addr") or "").strip().casefold()
+                if not chat_id or not address or not admin.is_allowed(address):
+                    continue
+                chats[chat_id] = address
+        if not chats:
+            if time.time() >= deadline:
+                state.set_flag(flag, "1")
+                return False
+            time.sleep(step)
+            continue
+        sent = 0
+        for chat_id, address in chats.items():
+            text = es
+            try:
+                chat.text(chat_id, text)
+                sent += 1
+            except Exception as exc:
+                log.warning("update broadcast failed for a chat: %s", exc.__class__.__name__)
+        state.set_flag(flag, "1")
+        log.info("miniapp update broadcast sent to %s chats for %s", sent, release)
+        return sent > 0
 
 
 def deliver_owner_notice(wait: float = 600, step: float = 10) -> bool:
@@ -2674,8 +2725,8 @@ def announce_optional_update(instance_id: int) -> None:
         if not _status_allowed(instance_id):
             return
         sent = _send_status(instance_id, {"t": "push", "kind": "notice", "data": {
-            "kind": "info", "es": "Hay una actualización disponible. Tú decides: Ajustes → Sincronización → Pedir app nueva. Esta miniapp y sus datos se conservan.",
-            "en": "An update is available. Your choice: Settings → Sync → Get a new app. This miniapp and its data are kept."}})
+            "kind": "info", "es": "Actualización lista. Ajustes → Sincronización → Pedir app nueva (o /app en el chat). Tus datos se conservan.",
+            "en": "Update ready. Settings → Sync → Get a new app (or /app in chat). Your data is kept."}})
         if sent:
             with state.lock:
                 entry['optional_update_notice'] = build_id
