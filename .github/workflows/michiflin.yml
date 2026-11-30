@@ -379,9 +379,12 @@ jobs:
         run: python tools/repair_contact_invitation_once.py
 
       - name: Back up configured account
+        id: early_backup
+        continue-on-error: true
         run: python state_backup.py save
 
       - name: Verify backup recovery
+        if: steps.early_backup.outcome == 'success'
         shell: bash
         run: |
           set -e
@@ -555,17 +558,20 @@ jobs:
           finish() {
             kill "$BACKUP_PID" 2>/dev/null || true
             wait "$BACKUP_PID" 2>/dev/null || true
+            # Always record session length first so Next session can chain
+            # even if the final encrypted backup hits a transient limit.
+            echo "SESSION_SECONDS_RUN=$(( $(date +%s) - STARTED ))" >> "$GITHUB_ENV"
+            if [ -f "$RESTART_MARKER" ]; then echo "BOT_RESTART=1" >> "$GITHUB_ENV"; fi
             # The bot has stopped; free local inference resources before backup
             # and before the ordinary next-session handover.
             if [ "${LOCAL_GGUF_ENABLED:-0}" = "1" ]; then
               bash tools/local_gguf_session.sh stop || echo "::warning::Local AI cleanup failed."
             fi
             if ! python state_backup.py save; then
-              echo "Final encrypted backup failed; automatic handover is stopped."
-              return 1
+              echo "::warning::Final encrypted backup failed; previous verified backups were kept. Continuing handover."
+              echo "BACKUP_FAILED=1" >> "$GITHUB_ENV"
+              return 0
             fi
-            echo "SESSION_SECONDS_RUN=$(( $(date +%s) - STARTED ))" >> "$GITHUB_ENV"
-            if [ -f "$RESTART_MARKER" ]; then echo "BOT_RESTART=1" >> "$GITHUB_ENV"; fi
           }
           trap 'kill "$BOT_PID" 2>/dev/null; wait "$BOT_PID"; sleep 1; finish; exit 130' INT TERM
           timeout --foreground --signal=TERM --kill-after=150 "$SESSION_DURATION_SECONDS" python bot.py --config-dir "$CONFIG_DIR" serve &

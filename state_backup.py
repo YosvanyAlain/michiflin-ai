@@ -49,7 +49,7 @@ MAX_BACKUP_BYTES = 90_000_000
 MAX_CONTENTS_BACKUP_BYTES = 950_000
 # Releases are not Git blobs: retain complete attachments with a separate,
 # bounded limit. Download incrementally and stop before buffering beyond it.
-MAX_RELEASE_BACKUP_BYTES = 256_000_000
+MAX_RELEASE_BACKUP_BYTES = 900_000_000  # GitHub release assets allow up to 2 GiB; keep headroom under that.
 # Attachment copies above this size are not needed to resume the account.
 MAX_BLOB_BYTES = 200_000
 RELEASE_TAG = "michiflin-state-releases-v1"
@@ -612,7 +612,10 @@ def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True
     salt = os.urandom(SALT_BYTES)
     encrypted = MAGIC + salt + fernet_from(passphrase, salt).encrypt(plaintext)
     if len(encrypted) > MAX_RELEASE_BACKUP_BYTES:
-        raise ValueError("encrypted state exceeds the safe release size limit; previous backups were kept")
+        raise ValueError(
+            f"encrypted state exceeds the safe release size limit "
+            f"({len(encrypted)} bytes > {MAX_RELEASE_BACKUP_BYTES}); previous backups were kept"
+        )
     release = _ensure_release(token, repo)
     rid = release["id"]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(8) + ".bin"
