@@ -701,11 +701,13 @@ def complete_messages(messages: list[dict[str, str]], *, sender: str = "",
         if not ready():
             return Result("unavailable")
         queued = bool(_turns.waiting())
-        budget, milliseconds = (192, 15_000) if queued else (768 if coding else 512, 55_000)
+        budget, milliseconds = (192, 15_000) if queued else (768 if coding else 640, 55_000)
         if extended and not queued:
             budget, milliseconds = (1536 if coding else 1024), 90_000
-        request = {"messages": messages, "temperature": 0.3, "max_tokens": budget, "stream": False,
-                   "t_max_predict_ms": milliseconds, "chat_template_kwargs": {"enable_thinking": False}}
+        temp = 0.15 if coding else 0.55
+        request = {"messages": messages, "temperature": temp, "max_tokens": budget, "stream": False,
+                   "t_max_predict_ms": milliseconds, "chat_template_kwargs": {"enable_thinking": False},
+                   "repeat_penalty": 1.12 if not coding else 1.05}
         if output_schema is not None:
             # Per-call constrained decoding for source-summary formatting only;
             # normal chat and tool planning keep their existing output behavior.
