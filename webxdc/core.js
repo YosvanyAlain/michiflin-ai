@@ -222,6 +222,26 @@ function now() {
   return Date.now() / 1000;
 }
 
+const __loadedScripts = new Set();
+function ensureScript(src) {
+  if (__loadedScripts.has(src)) return Promise.resolve();
+  const existing = document.querySelector(`script[data-lazy-src="${src}"]`) || document.querySelector(`script[src="${src}"]`);
+  if (existing) {
+    __loadedScripts.add(src);
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const node = document.createElement("script");
+    node.src = src;
+    node.dataset.lazySrc = src;
+    node.async = false;
+    node.onload = () => { __loadedScripts.add(src); resolve(); };
+    node.onerror = () => reject(new Error(src));
+    document.head.appendChild(node);
+  });
+}
+
+
 const EMOJI = /(?:[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}][\u{FE0F}\u{200D}\u{20E3}\u{1F3FB}-\u{1F3FF}\p{Extended_Pictographic}]*|[\u{FE0F}\u{200D}\u{20E3}]) ?/gu;
 
 function plain(text) {
@@ -708,6 +728,7 @@ const bridge = {
     // Refresh the session but never repeat the uncertain work automatically.
     if (answer.code === "session_changed" && typeof hello === "function") setTimeout(() => hello(true), 0);
     if (data && typeof data === "object" && !Array.isArray(data) && "quota" in data && typeof onQuota === "function") onQuota(data.quota);
+    if (answer.ok) this.lastRecvAt = Date.now();
     if (meta && this.handlers[meta.op]) this.handlers[meta.op](answer.ok ? answer.data : null, error, meta.ctx, answer.re, received);
     if (waiter) {
       this.waiting.delete(answer.re);
@@ -715,6 +736,19 @@ const bridge = {
       else waiter.reject(new Error(error));
     }
     this.changed();
+  },
+  // Freshness of the chat channel for the UI (not a network ping).
+  linkState() {
+    const nowMs = Date.now();
+    const pending = Object.keys(this.pending() || {}).length;
+    if (pending) return { code: "waiting", age: 0 };
+    if (!this.lastRecvAt && !this.lastSentAt) return { code: "unknown", age: 0 };
+    const anchor = this.lastRecvAt || this.lastSentAt || 0;
+    const age = nowMs - anchor;
+    if (this.lastRecvAt && age < 15 * 60 * 1000) return { code: "ok", age };
+    if (this.lastSentAt && nowMs - this.lastSentAt < 2 * 60 * 1000) return { code: "waiting", age };
+    if (age > 30 * 60 * 1000) return { code: "stale", age };
+    return { code: "idle", age };
   },
   changed() {
     this.watchers.forEach((watch) => watch());

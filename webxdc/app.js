@@ -19,6 +19,35 @@ const cache = Object.assign({ version: "", admin: false, models: null, health: n
 cache.jobs = Array.isArray(cache.jobs) ? cache.jobs.filter(job => job && typeof job === "object" && typeof job.status === "string") : [];
 const memo = new Map();
 const VIEWS = {};
+
+// Heavy panels load their scripts on first open (smaller first paint in WebView).
+function installLazyView(name, scripts, tab, titleKey) {
+  VIEWS[name] = {
+    tab,
+    title: () => t(titleKey),
+    __lazyScripts: scripts,
+    render(main, params) {
+      fill(main, h("p", { class: "empty small" }, t("loading")));
+      const view = name;
+      Promise.all(scripts.map((src) => ensureScript(src))).then(() => {
+        if (current.view !== view) return;
+        const real = VIEWS[view];
+        if (!real || real.__lazyScripts) {
+          fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
+          return;
+        }
+        main.replaceChildren();
+        real.render(main, params);
+      }).catch(() => {
+        if (current.view === view) fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
+      });
+    },
+  };
+}
+installLazyView("coder", ["brands.js", "coder.js"], "ai", "coder");
+installLazyView("live_web", ["live.js"], "web", "live_title");
+installLazyView("books", ["book-original.js", "books.js"], "apps", "tile_books");
+
 // Keep the latest request markers in memory as well: local storage may reject
 // a marker after the bridge has already saved and sent the tracked request.
 let latestTranslationId = store.get("tr.latest", "") || (store.get("tr.result", null) || {}).rid || "";
@@ -266,8 +295,24 @@ function renderView(scroll = 0) {
   main.dataset.view = current.view;
   main.replaceChildren();
   if (current.view === "images") imagesReadyToAcknowledge = false;
-  try { definition.render(main, current.params); }
-  finally { openingNoticeKey = ""; }
+  const brandViews = new Set(["ai", "personal_ai", "images", "chat"]);
+  const runRender = () => {
+    try { definition.render(main, current.params); }
+    finally { openingNoticeKey = ""; }
+  };
+  if (brandViews.has(current.view) && typeof brandMark !== "function") {
+    fill(main, h("p", { class: "empty small" }, t("loading")));
+    const view = current.view;
+    ensureScript("brands.js").then(() => {
+      if (current.view !== view) return;
+      main.replaceChildren();
+      runRender();
+    }).catch(() => {
+      if (current.view === view) fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
+    });
+  } else {
+    runRender();
+  }
   // The category badge can represent several different results. Offer an
   // explicit way to open the next one without clearing the others.
   if (tab !== "home") {
@@ -1300,7 +1345,7 @@ function tiles(extra = [], omit = []) {
 
 function homeCountdownBanner() {
   const active = cache.jobs.filter(job => !["done", "failed", "cancelled"].includes(job.status)).length;
-  const root = h("div", { class: "hero home-hero activity-hero home-countdown" },
+  const root = h("div", { class: "hero home-hero activity-hero home-countdown", role: "group", "aria-label": t("home_banner_countdown") },
     h("button", { class: "home-countdown-action", type: "button", title: t("countdown_refresh"), onclick: () => hello(true, true) },
       h("span", { class: "home-countdown-label" }, icon("clock"), t("restart_in")),
       h("strong", { class: "home-countdown-value" }, restartCountdown()),
@@ -1308,6 +1353,8 @@ function homeCountdownBanner() {
     h("div", { class: "home-countdown-meta" },
       h("button", { class: "home-countdown-queue", type: "button", onclick: () => goTab("downloads") },
         icon("downloads"), t("active_jobs", { n: active })),
+      h("button", { class: "home-countdown-queue", type: "button", onclick: () => go("health") },
+        icon("health"), t("tile_health")),
       h("span", { class: "home-countdown-updated" }, icon("refresh"), cache.at ? [t("updated"), " ", since(cache.at)] : t("countdown_no_update"))));
   paintCountdown(root);
   return root;
@@ -1351,7 +1398,12 @@ function restartCountdown(expected = null) {
 }
 function paintCountdown(root) {
   const estimate = restartEstimate();
-  root.dataset.urgency = !estimate ? "unknown" : estimate.seconds <= 300 ? "critical" : estimate.seconds <= 3600 ? "soon" : "normal";
+  root.dataset.urgency = !estimate ? "unknown" : estimate.seconds <= 300 ? "critical" : estimate.seconds <= 900 ? "soon" : "normal";
+  const valueNode = root.querySelector(".home-countdown-value");
+  if (valueNode) {
+    valueNode.classList.toggle("is-blink", !!estimate && estimate.seconds <= 900);
+    valueNode.classList.toggle("is-critical", !!estimate && estimate.seconds <= 300);
+  }
   const freshness = root.querySelector("[data-countdown-freshness]");
   if (freshness) freshness.textContent = !estimate ? t("countdown_refresh_short") :
     estimate.stale ? t("countdown_stale") : estimate.uncertain ? t("countdown_uncertain") : t("countdown_refresh_short");
@@ -1505,9 +1557,22 @@ function watchVisibleRates(element) {
 }
 
 // Per-person bot snapshot plus an offline device copy.
+function isLegacyWeatherDefault(city) {
+  const value = String(city || "").trim().toLowerCase();
+  return value === "la habana, cuba" || value === "la habana" || value === "havana" || value === "havana, cuba";
+}
+
 function weatherHome() {
   const saved = store.get("weatherHome", null);
-  return saved && typeof saved === "object" ? saved : { city: "", auto: false, last: null, next_at: 0, interval: 21600 };
+  const empty = { city: "", auto: false, last: null, next_at: 0, interval: 21600 };
+  if (!saved || typeof saved !== "object") return empty;
+  // Old builds assumed a regional city; only keep it if the user locked a place id.
+  if (isLegacyWeatherDefault(saved.city) && !Number(saved.place_id)) {
+    const cleaned = { ...saved, city: "", auto: false, next_at: 0 };
+    try { store.set("weatherHome", cleaned); } catch (_error) { /* keep in-memory */ }
+    return cleaned;
+  }
+  return saved;
 }
 
 function validWeatherLast(last) {
@@ -1565,23 +1630,40 @@ function weatherScene(current) {
   return "unknown";
 }
 
+function weatherIntensity(current) {
+  const code = Number(current && current.code);
+  if (!Number.isInteger(code)) return "mid";
+  if ([51, 56, 61, 66, 80, 71, 85].includes(code)) return "light";
+  if ([55, 57, 65, 67, 82, 75, 86, 96, 99].includes(code)) return "heavy";
+  if (code === 95) return "mid";
+  return "mid";
+}
+
 function weatherBannerArt(current) {
   const scene = weatherScene(current);
   if (scene === "unknown") return null;
+  const intensity = weatherIntensity(current);
   const known = current.is_day_known !== false;
   const day = known && (current.is_day === 1 || current.is_day === true);
   const night = known && (current.is_day === 0 || current.is_day === false);
   const orb = scene === "clear" || scene === "partly";
   const cloud = scene !== "clear";
-  return h("span", { class: `weather-scene scene-${scene}${night ? " at-night" : ""}`, "aria-hidden": "true" },
-    night && orb ? h("i", { class: "scene-stars" }) : null,
+  const windy = Number(current.wind_kmh || current.wind || 0) >= 35;
+  return h("span", {
+    class: `weather-scene scene-${scene} intensity-${intensity}${night ? " at-night" : ""}${day ? " at-day" : ""}${windy ? " is-windy" : ""}`,
+    "aria-hidden": "true",
+  },
+    night ? h("i", { class: "scene-stars" }) : null,
     orb && (day || night) ? icon(night ? "moon" : "sun", "scene-orb") : null,
     cloud ? icon("weather", "scene-cloud") : null,
-    scene === "cloudy" || scene === "storm" ? icon("weather", "scene-cloud-far") : null,
+    scene === "cloudy" || scene === "storm" || scene === "rain" ? icon("weather", "scene-cloud-far") : null,
     scene === "fog" ? h("i", { class: "scene-fog-lines" }) : null,
     scene === "rain" || scene === "storm" ? h("i", { class: "scene-precip-rain" }) : null,
+    scene === "rain" && intensity === "heavy" ? h("i", { class: "scene-precip-rain scene-precip-rain-b" }) : null,
     scene === "snow" ? h("i", { class: "scene-precip-snow" }) : null,
-    scene === "storm" ? icon("bolt", "scene-bolt") : null);
+    scene === "snow" && intensity !== "light" ? h("i", { class: "scene-precip-snow scene-precip-snow-b" }) : null,
+    scene === "storm" ? icon("bolt", "scene-bolt") : null,
+    scene === "storm" && intensity === "heavy" ? icon("bolt", "scene-bolt scene-bolt-b") : null);
 }
 
 // Retain only real, bounded observations already received from the bot. A
@@ -1649,7 +1731,10 @@ function homeWeatherBanner() {
   const data = last && last.data;
   const currentWeather = data && data.current;
   const old = last && now() - Number(last.at) > 1.2 * Math.max(21600, Number(saved.interval) || 0);
-  return h("button", { class: "weather-banner", "data-weather-scene": weatherScene(currentWeather), onclick: () => go("weather") },
+  return h("button", { class: "weather-banner", "data-weather-scene": weatherScene(currentWeather),
+      "data-weather-intensity": currentWeather ? weatherIntensity(currentWeather) : "mid",
+      "data-weather-day": currentWeather && currentWeather.is_day_known !== false ? (currentWeather.is_day ? "1" : "0") : "",
+      onclick: () => go("weather") },
     weatherBannerArt(currentWeather),
     h("div", { class: "rate-banner-top" }, h("span", { class: "rate-kicker" }, icon("weather"), t("home_banner_weather")),
       h("span", { class: "rate-banner-brand" }, "Open-Meteo", icon("next"))),
@@ -1744,11 +1829,37 @@ function homeCarousel() {
   return root;
 }
 
+function botLinkChip() {
+  const chip = h("span", { class: "chip", role: "status" });
+  const draw = () => {
+    const state = (typeof bridge !== "undefined" && bridge.linkState) ? bridge.linkState() : { code: "unknown" };
+    const map = {
+      ok: ["ok", "link_ok"],
+      waiting: ["warn", "link_waiting"],
+      idle: ["", "link_idle"],
+      stale: ["warn", "link_stale"],
+      unknown: ["", "link_unknown"],
+    };
+    const [tone, key] = map[state.code] || map.unknown;
+    chip.className = `chip ${tone}`.trim();
+    fill(chip, icon(state.code === "ok" ? "check" : state.code === "stale" || state.code === "waiting" ? "clock" : "info"), t(key));
+  };
+  bus.on("bridge", draw);
+  if (typeof bridge !== "undefined" && bridge.watchers) {
+    // bridge.changed already fans out; also refresh periodically
+  }
+  const timer = setInterval(() => { if (!chip.isConnected) return clearInterval(timer); draw(); }, 15000);
+  draw();
+  return chip;
+}
+
 VIEWS.home = {
   title: () => "Michiflin AI",
   render(main) {
     add(main,
-      homeCarousel(), searchBox({}, false, true),
+      homeCarousel(),
+      h("div", { class: "row wrap gap", style: "margin:0 0 8px" }, botLinkChip()),
+      searchBox({}, false, true),
       section(t("shortcuts"), tiles([], ["health", "rates"])),
       h("button", { class: "card link-card", onclick: () => go("help") }, icon("help"),
         h("span", { class: "grow" }, h("b", {}, t("help_title")), h("small", {}, t("help_sub"))), icon("next")));
@@ -3410,7 +3521,9 @@ VIEWS.weather = {
     const box = h("div", { class: "stack weather-result" });
     const settings = h("div", { class: "card stack weather-settings" });
     const savedCities = store.get("cities", []);
-    const cities = Array.isArray(savedCities) ? savedCities.filter(city => typeof city === "string" && city.trim()) : [];
+    const cities = Array.isArray(savedCities)
+      ? savedCities.filter((city) => typeof city === "string" && city.trim() && !isLegacyWeatherDefault(city))
+      : [];
     let sequence = 0;
     const drawSettings = () => {
       const home = weatherHome();
@@ -4661,7 +4774,5 @@ boot();
   update();
 })();
 
-VIEWS.books = {
-  tab: "apps", title: () => t("tile_books"),
-  render(main, params) { window.BookShelf.mount(main, params); }
-};
+/* VIEWS.books provided by installLazyView; books.js replaces it on demand */
+

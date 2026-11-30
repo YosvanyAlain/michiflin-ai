@@ -2,7 +2,6 @@
 // Local books are private to this WebXDC message. Nothing here migrates other
 // instances or sends a backup unless the person explicitly exports it.
 window.BookShelf = (() => {
-  const text = (es, en) => lang() === "en" ? en : es;
   const DB_NAME = "michiflin-reading-library-v1", MAX_BOOKS = 40, MAX_TEXT_BYTES = 3000000;
   const MAX_IMPORT_BYTES = 40 * 1024 * 1024, MAX_PRESENTATION = 5000;
   const coverPending = new Map(), coverQueue = [];
@@ -120,7 +119,7 @@ window.BookShelf = (() => {
       if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) throw new Error("storage");
       blob = new Blob([data], { type: BookOriginal.mime[book.original_format] });
     }
-    // Verify even a legacy inline Blob: storage is not a trusted source.
+    // Verify Blobs from storage; local data is not a trusted source.
     const checked = await BookOriginal.inspect(blob, book.original_format, false);
     if (checked.sha256 !== book.original_sha256) throw new Error("hash");
     const { original_bytes: _bytes, ...rest } = book;
@@ -157,8 +156,7 @@ window.BookShelf = (() => {
     try { const url = new URL(String(value || "")); return url.protocol === "https:" && !url.username && !url.password ? url.href : ""; }
     catch (_) { return ""; }
   };
-  const missingOriginal = () => toast(text("El archivo original local no está disponible o no supera la comprobación. Restaura una copia verificada.",
-    "The local original file is unavailable or failed verification. Restore a verified backup."), "bad");
+  const missingOriginal = () => toast(t("book_the_local_original_file_is_unavailable_or_failed"), "bad");
   async function exportText(book) {
     const marker = $("#view").firstElementChild;
     try { book = await loadBook(book); } catch (_) { return missingOriginal(); }
@@ -255,11 +253,11 @@ window.BookShelf = (() => {
     const pages = [];
     let start = 0;
     while (start < value.length) {
-      let cut = Math.min(start + 4500, value.length);
+      let cut = Math.min(start + 9000, value.length);
       if (cut < value.length) {
         const boundary = value.lastIndexOf("\n", cut);
-        if (boundary > start + 2200) cut = boundary;
-        // Don't split an emoji in two; normal text uses the legacy page layout.
+        if (boundary > start + 4000) cut = boundary;
+        // Do not split a surrogate pair across page boundaries.
         if (cut > start && /[\uD800-\uDBFF]/.test(value[cut - 1]) && /[\uDC00-\uDFFF]/.test(value[cut])) cut--;
       }
       pages.push({ start, end: cut }); start = cut;
@@ -269,8 +267,15 @@ window.BookShelf = (() => {
   function positionFor(book, pages) {
     const saved = store.get("book.offset." + book.id, null);
     if (typeof saved === "number" && Number.isFinite(saved)) return clamp(Math.floor(saved), 0, Math.max(0, book.text.length - 1));
-    const oldPage = clamp(Math.floor(safeNumber(store.get("book.page." + book.id, 0))), 0, pages.length - 1);
-    return pages[oldPage].start;
+    // One-shot migration from the old page-index reader; then drop that key.
+    const legacy = store.get("book.page." + book.id, null);
+    if (legacy !== null && legacy !== undefined) {
+      const oldPage = clamp(Math.floor(safeNumber(legacy)), 0, pages.length - 1);
+      const offset = pages[oldPage].start;
+      try { store.set("book.offset." + book.id, offset, true); store.del("book.page." + book.id); } catch (_e) {}
+      return offset;
+    }
+    return 0;
   }
   function localMarks(book) {
     const marks = store.get("book.marks." + book.id, []);
@@ -334,7 +339,7 @@ window.BookShelf = (() => {
     const content = h("article", { class: "book-reading", tabindex: "0", "aria-label": book.title });
     const labels = [h("span", { class: "book-page-label", "aria-live": "polite" })];
     const progressWarning = h("p", { class: "book-progress-warning", hidden: true, role: "status" },
-      text("No se pudo guardar el progreso local. Comprueba el espacio disponible y exporta el libro.", "Reading progress could not be saved locally. Check available storage and export the book."));
+      t("book_reading_progress_could_not_be_saved_locally_chec"));
     const ranges = [];
     const prevs = [], nexts = [];
     const pageFor = value => {
@@ -348,7 +353,7 @@ window.BookShelf = (() => {
       const pageSaved = store.set("book.page." + book.id, page, true);
       progressWarning.hidden = offsetSaved && pageSaved;
       const percent = book.text.length ? Math.round(offset * 100 / book.text.length) : 0;
-      labels.forEach(label => { label.textContent = `${text("Parte", "Part")} ${page + 1} / ${pages.length} · ${percent}%`; });
+      labels.forEach(label => { label.textContent = `${t("book_part")} ${page + 1} / ${pages.length} · ${percent}%`; });
       ranges.forEach(range => { range.value = String(percent); range.setAttribute("aria-valuetext", `${percent}%`); });
     };
     const actualOffset = () => {
@@ -443,13 +448,13 @@ window.BookShelf = (() => {
       clearTimeout(scrollTimer); saveProgress(actualOffset());
     };
     const nav = index => {
-      const previous = h("button", { class: "btn ghost", onclick: () => turnPart(-1) }, icon("back"), text("Anterior", "Previous"));
-      const next = h("button", { class: "btn ghost", onclick: () => turnPart(1) }, text("Siguiente", "Next"), icon("next"));
+      const previous = h("button", { class: "btn ghost", onclick: () => turnPart(-1) }, icon("back"), t("book_previous"));
+      const next = h("button", { class: "btn ghost", onclick: () => turnPart(1) }, t("book_next"), icon("next"));
       prevs.push(previous); nexts.push(next);
-      const range = h("input", { type: "range", min: "0", max: "100", step: "1", value: "0", "aria-label": text("Ir a porcentaje del libro", "Go to book percentage"),
+      const range = h("input", { type: "range", min: "0", max: "100", step: "1", value: "0", "aria-label": t("book_go_to_book_percentage"),
         onchange: event => draw(Math.floor(safeNumber(event.target.value) * Math.max(0, book.text.length - 1) / 100)) });
       ranges.push(range);
-      return h("nav", { class: "book-nav", "aria-label": text("Navegación de lectura", "Reading navigation") },
+      return h("nav", { class: "book-nav", "aria-label": t("book_reading_navigation") },
         h("div", { class: "book-nav-buttons" }, previous, labels[index], next), range);
     };
     const applySettings = () => {
@@ -462,17 +467,17 @@ window.BookShelf = (() => {
       return h("label", { class: "book-setting" }, h("span", {}, label), control);
     }
     const sizePicker = h("input", { type: "range", min: "16", max: "28", step: "1", value: String(settings.size),
-      "aria-label": text("Tamaño de letra", "Font size"), oninput: event => { settings.size = safeNumber(event.target.value, 19); applySettings(); } });
+      "aria-label": t("book_font_size"), oninput: event => { settings.size = safeNumber(event.target.value, 19); applySettings(); } });
     const linePicker = h("input", { type: "range", min: "1.4", max: "2.2", step: ".1", value: String(settings.line),
-      "aria-label": text("Interlineado", "Line spacing"), oninput: event => { settings.line = safeNumber(event.target.value, 1.7); applySettings(); } });
-    const appearance = h("details", { class: "book-disclosure" }, h("summary", {}, text("Ajustes de lectura", "Reading settings")),
+      "aria-label": t("book_line_spacing"), oninput: event => { settings.line = safeNumber(event.target.value, 1.7); applySettings(); } });
+    const appearance = h("details", { class: "book-disclosure" }, h("summary", {}, t("book_reading_settings")),
       h("div", { class: "book-settings-grid" },
-        h("label", { class: "book-setting" }, h("span", {}, text("Tamaño de letra", "Font size")), sizePicker),
-        h("label", { class: "book-setting" }, h("span", {}, text("Interlineado", "Line spacing")), linePicker),
-        choice(text("Fondo", "Background"), settings.theme, [["paper", text("Claro", "Light")], ["sepia", "Sepia"], ["night", text("Noche", "Night")]], value => { settings.theme = value; }),
-        choice(text("Tipografía", "Typeface"), settings.font, [["serif", "Serif"], ["sans", "Sans"]], value => { settings.font = value; }),
-        choice(text("Ancho del texto", "Text width"), settings.width, [["narrow", text("Estrecho", "Narrow")], ["normal", "Normal"], ["wide", text("Ancho", "Wide")]], value => { settings.width = value; })));
-    const searchInput = field({ type: "search", maxlength: "200", "aria-label": text("Buscar dentro del libro", "Find in book"), placeholder: text("Buscar en este libro", "Find in this book") });
+        h("label", { class: "book-setting" }, h("span", {}, t("book_font_size")), sizePicker),
+        h("label", { class: "book-setting" }, h("span", {}, t("book_line_spacing")), linePicker),
+        choice(t("book_background"), settings.theme, [["paper", t("book_light")], ["sepia", "Sepia"], ["night", t("book_night")]], value => { settings.theme = value; }),
+        choice(t("book_typeface"), settings.font, [["serif", "Serif"], ["sans", "Sans"]], value => { settings.font = value; }),
+        choice(t("book_text_width"), settings.width, [["narrow", t("book_narrow")], ["normal", "Normal"], ["wide", t("book_wide")]], value => { settings.width = value; })));
+    const searchInput = field({ type: "search", maxlength: "200", "aria-label": t("book_find_in_book"), placeholder: t("book_find_in_this_book") });
     const find = () => {
       const query = searchInput.value.trim();
       if (!query) return;
@@ -483,31 +488,31 @@ window.BookShelf = (() => {
       const relative = book.text.slice(from).search(pattern);
       let found = relative < 0 ? -1 : from + relative;
       if (found < 0) found = book.text.search(pattern);
-      if (found < 0) toast(text("No se encontró ese texto.", "Text not found."), "bad");
+      if (found < 0) toast(t("book_text_not_found"), "bad");
       else draw(found);
     };
     searchInput.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); find(); } });
     const headings = (visual || []).filter(row => /^h[1-6]$/.test(row.kind)).slice(0, 100);
-    const contents = h("details", { class: "book-disclosure" }, h("summary", {}, text("Índice", "Contents")),
+    const contents = h("details", { class: "book-disclosure" }, h("summary", {}, t("book_contents")),
       headings.length ? h("div", { class: "book-contents" }, headings.map(row => h("button", { class: "btn ghost small", onclick: () => draw(row.start) }, book.text.slice(row.start, row.end).slice(0, 140)))) :
-        h("p", { class: "muted small" }, text("Este libro no incluye un índice detectable en la copia de lectura.", "This reading copy has no detectable contents.")));
+        h("p", { class: "muted small" }, t("book_this_reading_copy_has_no_detectable_contents")));
     const markList = h("div", { class: "book-contents" });
-    const markDisclosure = h("details", { class: "book-disclosure" }, h("summary", {}, text("Marcadores", "Bookmarks")), markList);
+    const markDisclosure = h("details", { class: "book-disclosure" }, h("summary", {}, t("book_bookmarks")), markList);
     const drawMarks = () => {
       const marks = localMarks(book); markList.replaceChildren();
-      if (!marks.length) add(markList, h("p", { class: "muted small" }, text("Aún no hay marcadores.", "No bookmarks yet.")));
+      if (!marks.length) add(markList, h("p", { class: "muted small" }, t("book_no_bookmarks_yet")));
       marks.forEach(item => add(markList, h("div", { class: "book-mark" },
         h("button", { class: "btn ghost small", onclick: () => draw(item.offset) }, item.label),
-        h("button", { class: "icon-btn", "aria-label": text("Eliminar marcador", "Delete bookmark"), onclick: () => {
+        h("button", { class: "icon-btn", "aria-label": t("book_delete_bookmark"), onclick: () => {
           store.set("book.marks." + book.id, localMarks(book).filter(mark => mark.offset !== item.offset)); drawMarks();
         } }, icon("trash")))));
     };
     const mark = h("button", { class: "btn ghost small", onclick: () => {
       const at = clamp(actualOffset(), 0, Math.max(0, book.text.length - 1)), marks = localMarks(book);
-      if (marks.length >= 30) return toast(text("Límite de 30 marcadores.", "Limit of 30 bookmarks."), "bad");
+      if (marks.length >= 30) return toast(t("book_limit_of_30_bookmarks"), "bad");
       if (!marks.some(item => Math.abs(item.offset - at) < 10)) marks.push({ offset: at, label: book.text.slice(at, at + 70).replace(/\s+/g, " ").trim() || `${Math.round(at * 100 / book.text.length)}%` });
       store.set("book.marks." + book.id, marks); drawMarks(); markDisclosure.open = true;
-    } }, text("Marcar lugar", "Bookmark place"));
+    } }, t("book_bookmark_place"));
     let canSpeak = false;
     try { canSpeak = !!(window.speechSynthesis && window.SpeechSynthesisUtterance && typeof window.speechSynthesis.speak === "function" && typeof window.speechSynthesis.getVoices === "function"); } catch (_) {}
     const read = h("button", { class: "btn ghost small", disabled: !canSpeak, onclick: () => {
@@ -520,38 +525,38 @@ window.BookShelf = (() => {
         // clients report no local voices; then export remains available.
         const voice = speechSynthesis.getVoices().find(item => item.localService === true &&
           String(item.lang || "").toLowerCase().split("-")[0] === voiceLanguage);
-        if (!voice) return toast(text("No hay una voz local disponible para este idioma. Puedes exportar el texto.", "No local voice is available for this language. You can export the text."), "bad");
+        if (!voice) return toast(t("book_no_local_voice_is_available_for_this_language_yo"), "bad");
         const speak = index => {
           if (revision !== speechRevision || !root.isConnected || index >= parts.length) return;
           const utterance = new SpeechSynthesisUtterance(parts[index]);
           utterance.lang = voice.lang; utterance.voice = voice;
           utterance.onend = () => speak(index + 1);
-          utterance.onerror = event => { if (revision === speechRevision && !["canceled", "interrupted"].includes(event.error)) toast(text("La voz del sistema no está disponible.", "System speech is unavailable."), "bad"); };
+          utterance.onerror = event => { if (revision === speechRevision && !["canceled", "interrupted"].includes(event.error)) toast(t("book_system_speech_is_unavailable"), "bad"); };
           speechSynthesis.speak(utterance);
         };
         speak(0);
-      } catch (_) { toast(text("La voz del sistema no está disponible.", "System speech is unavailable."), "bad"); }
-    } }, icon("audio"), text("Leer en voz alta", "Read aloud"));
+      } catch (_) { toast(t("book_system_speech_is_unavailable"), "bad"); }
+    } }, icon("audio"), t("book_read_aloud"));
     const warning = book.original instanceof Blob && book.original_format === "txt" ?
-      text(`TXT original conservado. Vista de texto: ${book.text_encoding || "UTF-8"}.`, `Original TXT preserved. Text view: ${book.text_encoding || "UTF-8"}.`) :
-      visual ? (book.presentation_warning === "some_images_omitted" ? text("Copia EPUB adaptada: algunas imágenes no se pudieron incluir; el archivo original no está disponible.", "Adapted EPUB copy: some images could not be included; the original file is unavailable.") : text("Copia EPUB adaptada; el archivo original no está disponible.", "Adapted EPUB copy; the original file is unavailable.")) :
-        text("Copia de texto: no conserva el archivo original, su maquetación ni las ilustraciones.", "Text copy: the original file, layout and illustrations are not preserved.");
+      t("book_txt_view", { encoding: book.text_encoding || "UTF-8" }) :
+      visual ? (book.presentation_warning === "some_images_omitted" ? t("book_adapted_epub_copy_some_images_could_not_be_inclu") : t("book_adapted_epub_copy_the_original_file_is_unavailab")) :
+        t("book_text_copy_the_original_file_layout_and_illustrat");
     fill(root, h("header", { class: "book-reader-head" },
-      h("button", { class: "btn ghost small", onclick: () => { leave(); go("books", { tab: "saved" }); } }, icon("back"), text("Mi biblioteca", "My library")),
+      h("button", { class: "btn ghost small", onclick: () => { leave(); go("books", { tab: "saved" }); } }, icon("back"), t("book_my_library")),
       h("h2", {}, book.title), h("p", { class: "book-byline" }, (book.authors || []).join(", ")),
       h("p", { class: "book-format-note" }, warning)),
       progressWarning,
-      h("details", { class: "book-toolbox" }, h("summary", {}, text("Herramientas de lectura", "Reading tools"),
-        h("small", {}, text("Ajustes · búsqueda · marcadores", "Settings · find · bookmarks"))),
+      h("details", { class: "book-toolbox" }, h("summary", {}, t("book_reading_tools"),
+        h("small", {}, t("book_settings_find_bookmarks"))),
         appearance,
-        h("details", { class: "book-disclosure" }, h("summary", {}, text("Buscar en el libro", "Find in book")),
-          h("div", { class: "book-find" }, searchInput, h("button", { class: "btn ghost", onclick: find }, text("Buscar siguiente", "Find next")))),
+        h("details", { class: "book-disclosure" }, h("summary", {}, t("book_find_in_book_6f18ce")),
+          h("div", { class: "book-find" }, searchInput, h("button", { class: "btn ghost", onclick: find }, t("book_find_next")))),
         contents, markDisclosure,
         h("div", { class: "book-reader-actions" }, mark, read,
-          h("button", { class: "btn ghost small", onclick: stopSpeech }, icon("pause"), text("Detener voz", "Stop speech")),
+          h("button", { class: "btn ghost small", onclick: stopSpeech }, icon("pause"), t("book_stop_speech")),
           h("button", { class: "btn ghost small", onclick: () => exportText(book) }, icon("share"), book.original instanceof Blob ?
-            text("Exportar archivo original", "Export original file") : text("Exportar copia de texto (no original)", "Export text copy (not original)")))),
-      h("p", { class: "book-edge-hint" }, text("Toca los bordes para avanzar o retroceder. Con teclado: ← y →.", "Tap the edges to move forward or back. With a keyboard: ← and →.")),
+            t("book_export_original_file") : t("book_export_text_copy_not_original")))),
+      h("p", { class: "book-edge-hint" }, t("book_tap_the_edges_to_move_forward_or_back_with_a_key")),
       content, nav(0));
     fill(main, root); drawMarks(); applySettings();
     // The reading area's vertical bounds exclude headers and controls, but
@@ -603,7 +608,7 @@ window.BookShelf = (() => {
           const seen = new Set(request.result.map(item => item.id)), added = [], skipped = [];
           for (const record of prepared) {
             // Preserve two files with identical decoded text but different bytes.
-            // Exact SHA-256 duplicates and legacy text-only copies are skipped.
+            // Exact SHA-256 duplicates and text-only copies without original are skipped.
             const existing = [...request.result, ...added.map(item => item.book)];
             const sameOriginal = record.book.original_sha256 && existing.some(item => item.original_sha256 === record.book.original_sha256);
             const sameText = record.isTxt && !(record.book.original instanceof Blob) && existing.some(item => item.text === record.book.text);
@@ -661,9 +666,9 @@ window.BookShelf = (() => {
         const found = /\.(txt|epub|pdf)$/i.exec(file.name);
         if (!found || file.size > BookOriginal.MAX_FILE) throw new Error("format");
         const format = found[1].toLowerCase(), checked = await BookOriginal.inspect(file, format);
-        const name = file.name.replace(/\.(txt|epub|pdf)$/i, "").slice(0, 500) || text("Libro importado", "Imported book");
+        const name = file.name.replace(/\.(txt|epub|pdf)$/i, "").slice(0, 500) || t("book_imported_book");
         const book = normalBook({ id: "import:" + checked.sha256, title: name, text: checked.text, authors: [],
-          source: text("Importado", "Imported"), source_format: format, original_format: format, original: file,
+          source: t("book_imported"), source_format: format, original_format: format, original: file,
           original_name: file.name, original_sha256: checked.sha256, text_encoding: checked.encoding });
         records.push({ book, offset: 0, marks: [], filePosition: null, fileMarks: [], limited: checked.limited, isTxt: format === "txt" });
       }
@@ -686,7 +691,7 @@ window.BookShelf = (() => {
     }
     const blob = new Blob([JSON.stringify(payload)], { type: "application/json;charset=utf-8" });
     if (blob.size > MAX_IMPORT_BYTES) {
-      toast(text("La copia supera 40 MiB. Exporta los archivos originales individualmente.", "The backup exceeds 40 MiB. Export original files individually."), "bad"); return;
+      toast(t("book_the_backup_exceeds_40_mib_export_original_files_"), "bad"); return;
     }
     exportSheet(blob, "michiflin-biblioteca.json");
   }
@@ -722,24 +727,24 @@ window.BookShelf = (() => {
     let source = store.get("books.source", "all"), language = store.get("books.language", ""), shown = new Set(), slowTimer = null;
     const shelf = h("div", { class: "book-shelf" });
     const status = h("p", { class: "book-status muted small", role: "status", "aria-live": "polite" });
-    const query = field({ type: "search", maxlength: "200", "aria-label": text("Título, autor o tema", "Title, author or topic"),
-      placeholder: text("Título, autor o tema", "Title, author or topic"), value: params.q || store.get("books.query", "") });
-    const savedFilter = field({ type: "search", "aria-label": text("Filtrar mis libros", "Filter my books"), placeholder: text("Filtrar mis libros", "Filter my books") });
-    const sourcePicker = select(source, [["all", text("Todos los catálogos", "All catalogues")], ["gutenberg", "Project Gutenberg"], ["openlibrary", "Open Library"],
-      ["archive", "Internet Archive"], ["google", "Google Books · gratuitos"], ["standard", "Standard Ebooks"], ["wikisource", "Wikisource"], ["web", text("Buscar en la web", "Search the web")]], value => { source = value; store.set("books.source", value); search(false); });
-    sourcePicker.setAttribute("aria-label", text("Catálogo", "Catalogue"));
-    const languagePicker = select(language, [["", text("Todos los idiomas", "All languages")], ["es", text("Español", "Spanish")], ["en", text("Inglés", "English")], ["fr", text("Francés", "French")], ["pt", text("Portugués", "Portuguese")]], value => { language = value; store.set("books.language", value); search(false); });
-    languagePicker.setAttribute("aria-label", text("Idioma del libro", "Book language"));
-    const more = h("button", { class: "btn ghost wide", hidden: true, onclick: () => search(true) }, text("Más libros", "More books"));
+    const query = field({ type: "search", maxlength: "200", "aria-label": t("book_title_author_or_topic"),
+      placeholder: t("book_title_author_or_topic"), value: params.q || store.get("books.query", "") });
+    const savedFilter = field({ type: "search", "aria-label": t("book_filter_my_books"), placeholder: t("book_filter_my_books") });
+    const sourcePicker = select(source, [["all", t("book_all_catalogues")], ["gutenberg", "Project Gutenberg"], ["openlibrary", "Open Library"],
+      ["archive", "Internet Archive"], ["google", "Google Books · gratuitos"], ["standard", "Standard Ebooks"], ["wikisource", "Wikisource"], ["web", t("book_search_the_web")]], value => { source = value; store.set("books.source", value); search(false); });
+    sourcePicker.setAttribute("aria-label", t("book_catalogue"));
+    const languagePicker = select(language, [["", t("book_all_languages")], ["es", t("book_spanish")], ["en", t("book_english")], ["fr", t("book_french")], ["pt", t("book_portuguese")]], value => { language = value; store.set("books.language", value); search(false); });
+    languagePicker.setAttribute("aria-label", t("book_book_language"));
+    const more = h("button", { class: "btn ghost wide", hidden: true, onclick: () => search(true) }, t("book_more_books"));
     const searchButton = h("button", { class: "btn primary", onclick: () => search(false) }, icon("search"), t("act_search"));
     const refresh = h("button", { class: "icon-btn", "aria-label": t("refresh"), title: t("refresh"), onclick: () => search(false) }, icon("refresh"));
     const details = book => {
       const url = safeURL(book.url);
       openSheet(book.title, [h("p", {}, (book.authors || []).join(", ")),
         h("p", { class: "muted small" }, (book.source || "") + (book.access ? " · " + book.access : "")),
-        h("p", {}, book.description || text("Consulta la ficha del proveedor para la descripción y las condiciones de acceso.", "See the provider record for the description and access terms.")),
-        h("p", { class: "note" }, text("Elige EPUB, PDF o TXT cuando la fuente lo ofrezca. La miniapp conserva y exporta los archivos originales; ábrelos con otra aplicación. No se eluden préstamos ni DRM. Comprueba los derechos en tu país.", "Choose EPUB, PDF or TXT when offered by the source. The app keeps and exports the original files; open them in another app. Loans and DRM are not bypassed. Check rights in your country.")),
-        url ? h("a", { class: "btn ghost", href: url, target: "_blank", rel: "noopener noreferrer" }, text("Ficha y formatos originales", "Record and original formats")) : null]);
+        h("p", {}, book.description || t("book_see_the_provider_record_for_the_description_and_")),
+        h("p", { class: "note" }, t("book_choose_epub_pdf_or_txt_when_offered_by_the_sourc")),
+        url ? h("a", { class: "btn ghost", href: url, target: "_blank", rel: "noopener noreferrer" }, t("book_record_and_original_formats")) : null]);
     };
     const addBook = book => {
       if (!book || typeof book.id !== "string" || typeof book.title !== "string" || shown.has(book.id)) return;
@@ -748,7 +753,7 @@ window.BookShelf = (() => {
       if (!saved && !downloads.length) return;
       shown.add(book.id);
       const preferred = Math.max(0, downloads.findIndex(item => item.format === "epub"));
-      const picker = !saved && downloads.length > 1 ? h("select", { class: "book-format-picker", "aria-label": text("Formato original", "Original format") },
+      const picker = !saved && downloads.length > 1 ? h("select", { class: "book-format-picker", "aria-label": t("book_original_format") },
         downloads.map((item, index) => h("option", { value: String(index), selected: index === preferred }, item.format.toUpperCase() + (downloads.filter(other => other.format === item.format).length > 1 ? ` ${index + 1}` : "")))) : null;
       const button = h("button", { class: "btn primary small", disabled: !!saved, onclick: async () => {
         if (local.has(book.id)) return;
@@ -756,10 +761,9 @@ window.BookShelf = (() => {
         try {
           const chosen = downloads[picker ? Number(picker.value) : 0];
           if (!chosen) { details(book); return; }
-          status.textContent = text("Descargando el archivo original; mantén abierta la miniapp hasta que se guarde.", "Downloading the original file; keep the miniapp open until it is saved.");
+          status.textContent = t("book_downloading_the_original_file_keep_the_miniapp_o");
           const result = await getOriginal(chosen, (index, count) => {
-            status.textContent = text(`Recibiendo ${chosen.format.toUpperCase()} original: parte ${index + 1} de ${count}. Mantén abierta la miniapp.`,
-              `Receiving original ${chosen.format.toUpperCase()}: part ${index + 1} of ${count}. Keep the miniapp open.`);
+            status.textContent = t("book_receiving_part", { format: chosen.format.toUpperCase(), index: index + 1, count });
           });
           const stored = normalBook({ ...book, text: result.checked.text, downloaded: Date.now(), source_format: result.format,
             original: result.blob, original_format: result.format, original_sha256: result.checked.sha256,
@@ -770,36 +774,36 @@ window.BookShelf = (() => {
           // A download may finish after the person has navigated to a new
           // library view. Notify that view without repeating the download.
           if (outcome.added) bus.emit("books-saved");
-          button.textContent = text("Guardado", "Saved"); if (picker) picker.hidden = true;
+          button.textContent = t("book_saved"); if (picker) picker.hidden = true;
           status.textContent = hasOriginal(savedCopy) ?
-            text("Original comprobado y guardado en Mi biblioteca; expórtalo para abrirlo en otra aplicación.", "Original verified and saved in My library; export it to open it in another app.") :
-            text("Ya existía una copia de texto; no se sustituyó automáticamente.", "A text copy already existed; it was not replaced automatically.");
+            t("book_original_verified_and_saved_in_my_library_export") :
+            t("book_a_text_copy_already_existed_it_was_not_replaced_");
           if (active === "saved" && shelf.isConnected) drawSaved();
         } catch (error) {
-          status.textContent = error.message === "capacity" ? text("Límite de 40 libros en esta instancia. Exporta o elimina una copia antes de añadir otra.", "This instance is limited to 40 books. Export or remove a copy before adding another.") :
-            (libraryError(error) ? text("No se pudo guardar. ", "Could not save. ") + libraryError(error) :
-              error.message === "size" ? text("El archivo o su contenido supera el límite seguro; no se guardó.", "The file or its contents exceed the safe limit; nothing was saved.") :
-                text("No se pudo descargar o comprobar el original. No se guardó; revisa la conexión, el acceso y el espacio, o consulta la ficha original.", "Could not download or verify the original. Nothing was saved; check connection, access and storage, or see the original record."));
+          status.textContent = error.message === "capacity" ? t("book_this_instance_is_limited_to_40_books_export_or_r") :
+            (libraryError(error) ? t("book_could_not_save") + libraryError(error) :
+              error.message === "size" ? t("book_the_file_or_its_contents_exceed_the_safe_limit_n") :
+                t("book_could_not_download_or_verify_the_original_nothin"));
         } finally { button.disabled = local.has(book.id); if (picker && !picker.hidden) picker.disabled = false; }
-      } }, saved ? text("Guardado", "Saved") : text("Descargar", "Download"));
+      } }, saved ? t("book_saved") : t("book_download"));
       const original = hasOriginal(saved);
-      const tag = saved ? (original ? saved.original_format.toUpperCase() + text(" original", " original") : saved.original_format ? text("Original no disponible", "Original unavailable") : text("Copia de texto", "Text copy")) : (book.source || text("Catálogo", "Catalogue"));
+      const tag = saved ? (original ? saved.original_format.toUpperCase() + t("book_original") : saved.original_format ? t("book_original_unavailable") : t("book_text_copy")) : (book.source || t("book_catalogue"));
       const card = h("article", { class: "card book-card" }, cover(book, !!saved),
         h("div", { class: "book-card-info" }, h("h3", { class: "book-title" }, book.title),
-          h("p", { class: "book-author muted small" }, (book.authors || []).join(", ") || text("Autor no indicado", "Author not listed")),
+          h("p", { class: "book-author muted small" }, (book.authors || []).join(", ") || t("book_author_not_listed")),
           h("span", { class: "tag" }, tag), picker,
           h("div", { class: "book-actions" }, active === "saved" ? null : button,
-            h("button", { class: "btn ghost small", onclick: () => details(book) }, text("Detalles", "Details")))));
+            h("button", { class: "btn ghost small", onclick: () => details(book) }, t("book_details")))));
       if (active === "saved") {
         add(card.querySelector(".book-actions"), h("button", { class: "btn ghost small", onclick: () => exportText(saved) }, icon("share"),
-          original ? text("Exportar original", "Export original") : text("Exportar texto", "Export text")));
+          original ? t("book_export_original") : t("book_export_text")));
         add(card.querySelector(".book-actions"), h("button", { class: "btn ghost small", onclick: async () => {
-          if (await confirmBox(t("delete"), text("¿Eliminar solo esta copia de la miniapp? Esta acción no borra archivos exportados.", "Delete only this miniapp copy? Exported files are not deleted."), t("delete"))) {
+          if (await confirmBox(t("delete"), t("book_delete_only_this_miniapp_copy_exported_files_are"), t("delete"))) {
             try { await remove(book.id); local.delete(book.id); shown.delete(book.id); card.remove();
               store.del("book.offset." + book.id); store.del("book.page." + book.id); store.del("book.marks." + book.id);
               store.del("book.filePosition." + book.id); store.del("book.fileMarks." + book.id);
-              status.textContent = text("Copia eliminada de esta miniapp.", "Copy removed from this miniapp.");
-            } catch (_) { status.textContent = text("No se pudo eliminar la copia.", "Could not remove the copy."); }
+              status.textContent = t("book_copy_removed_from_this_miniapp");
+            } catch (_) { status.textContent = t("book_could_not_remove_the_copy"); }
           }
         } }, icon("trash"), t("delete")));
       }
@@ -810,18 +814,18 @@ window.BookShelf = (() => {
       status.classList.toggle("book-sync", value);
       if (value) status.setAttribute("aria-busy", "true"); else status.removeAttribute("aria-busy");
       clearTimeout(slowTimer);
-      if (value) slowTimer = setTimeout(() => { if (pending && active === "catalogue") status.textContent = text("Seguimos esperando la respuesta del bot. Puede tardar por la conexión o por los catálogos; no vuelvas a enviar la búsqueda aún.", "Still waiting for the bot. Connection or catalogues may be slow; do not resend the search yet."); }, 20000);
+      if (value) slowTimer = setTimeout(() => { if (pending && active === "catalogue") status.textContent = t("book_still_waiting_for_the_bot_connection_or_catalogu"); }, 20000);
     }
     async function search(append = false) {
       const q = query.value.trim();
       if (!q) {
         revision++; busy(false); page = 0; shown = new Set(); shelf.replaceChildren(); more.hidden = true;
-        status.textContent = text("Escribe un título, autor o tema para buscar.", "Enter a title, author or topic to search."); return;
+        status.textContent = t("book_enter_a_title_author_or_topic_to_search"); return;
       }
       const version = ++revision, requestedPage = append ? page + 1 : 1;
       if (!append) { page = 0; shown = new Set(); shelf.replaceChildren(); }
       more.hidden = true; busy(true);
-      status.textContent = text("Consultando catálogos a través del bot…", "Querying catalogues through the bot…");
+      status.textContent = t("book_querying_catalogues_through_the_bot");
       const args = { do: "search", source, q, page: requestedPage, language };
       store.set("books.query", q, true);
       try {
@@ -830,42 +834,40 @@ window.BookShelf = (() => {
         if (!response || !Array.isArray(response.books)) throw new Error("invalid_response");
         page = requestedPage; response.books.forEach(addBook); more.hidden = !response.more;
         const count = shown.size, notices = Array.isArray(response.unavailable) ? response.unavailable.filter(item => typeof item === "string").slice(0, 12) : [];
-        more.textContent = !count && notices.length ? text("Reintentar fuentes", "Retry sources") : text("Más libros", "More books");
-        status.textContent = (count ? text(`${count} resultado${count === 1 ? "" : "s"}.`, `${count} result${count === 1 ? "" : "s"}.`) : text("No hay resultados descargables en esta respuesta.", "No downloadable results in this response.")) +
-          (notices.length ? " " + text("Avisos: ", "Notices: ") + notices.join("; ") + "." : "");
+        more.textContent = !count && notices.length ? t("book_retry_sources") : t("book_more_books");
+        status.textContent = (count ? t("book_results_n", { n: count }) : t("book_no_downloadable_results_in_this_response")) +
+          (notices.length ? " " + t("book_notices") + notices.join("; ") + "." : "");
       } catch (error) {
         if (!shelf.isConnected || version !== revision || active !== "catalogue") return;
         more.hidden = !append;
-        status.textContent = libraryError(error) || text("No se recibió o no se pudo procesar la respuesta del bot. Puede deberse a la conexión, la sesión o el catálogo. Comprueba Estado del bot y vuelve a intentar.",
-          "The bot response was not received or could not be processed. It may be the connection, session or catalogue. Check bot status and try again.");
+        status.textContent = libraryError(error) || t("book_the_bot_response_was_not_received_or_could_not_b");
       } finally { if (version === revision) busy(false); }
     }
     query.addEventListener("input", () => {
       // A late reply for the previous words must not appear under new words.
       revision++; busy(false); page = 0; shown = new Set(); shelf.replaceChildren(); more.hidden = true;
-      status.textContent = text("Consulta modificada. Pulsa Buscar para consultar las nuevas palabras.", "Query changed. Press Search to request the new words.");
+      status.textContent = t("book_query_changed_press_search_to_request_the_new_wo");
     });
     query.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); if (!pending) search(false); } });
     const controls = h("div", { class: "book-search-panel" },
       h("div", { class: "book-search-row" }, query, searchButton, refresh),
       h("div", { class: "book-filters" }, sourcePicker, languagePicker));
-    const importInput = h("input", { type: "file", accept: ".txt,.epub,.pdf,.json,text/plain,application/epub+zip,application/pdf,application/json", multiple: true, class: "book-file-input", "aria-label": text("Elegir archivos para importar", "Choose files to import") });
-    const importButton = h("button", { class: "btn ghost small", onclick: () => importInput.click() }, text("Importar libros o copia", "Import books or backup"));
+    const importInput = h("input", { type: "file", accept: ".txt,.epub,.pdf,.json,text/plain,application/epub+zip,application/pdf,application/json", multiple: true, class: "book-file-input", "aria-label": t("book_choose_files_to_import") });
+    const importButton = h("button", { class: "btn ghost small", onclick: () => importInput.click() }, t("book_import_books_or_backup"));
     const backupButton = h("button", { class: "btn ghost small", onclick: async () => {
-      if (!local.size) return toast(text("No hay libros para exportar.", "There are no books to export."), "bad");
-      try { await exportBackup([...local.values()]); } catch (_) { toast(text("No se pudo preparar la copia.", "Could not prepare the backup."), "bad"); }
-    } }, text("Copia de biblioteca", "Library backup"));
+      if (!local.size) return toast(t("book_there_are_no_books_to_export"), "bad");
+      try { await exportBackup([...local.values()]); } catch (_) { toast(t("book_could_not_prepare_the_backup"), "bad"); }
+    } }, t("book_library_backup"));
     const savedControls = h("div", { class: "book-saved-controls", hidden: true }, savedFilter,
       h("div", { class: "book-saved-actions" }, importButton, backupButton, importInput),
-      h("p", { class: "muted small" }, text("La copia incluye los archivos originales disponibles, marcadores y progreso de esta instancia; no está cifrada. Los TXT de la miniapp anterior no recuperan su original EPUB/PDF ni su progreso.",
-        "The backup includes available original files, bookmarks and progress from this instance; it is not encrypted. TXT from the previous miniapp cannot restore the original EPUB/PDF or its progress.")));
+      h("p", { class: "muted small" }, t("book_the_backup_includes_available_original_files_boo")));
     const drawSaved = () => {
       shown = new Set(); shelf.replaceChildren();
       const filter = savedFilter.value.trim().toLocaleLowerCase();
       [...local.values()].sort((a, b) => safeNumber(b.downloaded) - safeNumber(a.downloaded)).filter(book =>
         (book.title + " " + (book.authors || []).join(" ")).toLocaleLowerCase().includes(filter)).forEach(addBook);
-      status.textContent = local.size ? text(`${shown.size} de ${local.size} libros guardados en esta instancia.`, `${shown.size} of ${local.size} books saved in this instance.`) :
-        text("Aún no hay libros guardados. Busca uno o importa EPUB, PDF o TXT.", "No books saved yet. Search or import EPUB, PDF or TXT.");
+      status.textContent = local.size ? t("book_saved_progress", { shown: shown.size, total: local.size }) :
+        t("book_no_books_saved_yet_search_or_import_epub_pdf_or_");
     };
     savedFilter.addEventListener("input", drawSaved);
     importInput.addEventListener("change", async () => {
@@ -878,7 +880,7 @@ window.BookShelf = (() => {
         // import result or replace newly imported metadata with an older view.
         if (!shelfLoaded && initialShelf) await initialShelf;
         if (!shelfLoaded) throw new Error("storage");
-        status.textContent = text("Comprobando archivos…", "Checking files…");
+        status.textContent = t("book_checking_files");
         const records = await parseFiles(files), result = await importBatch(records);
         let progressSaved = true;
         for (const item of result.added) {
@@ -891,13 +893,13 @@ window.BookShelf = (() => {
           }
         }
         if (active === "saved" && shelf.isConnected) drawSaved();
-        status.textContent = text(`Importados: ${result.added.length}. Ya existentes sin modificar: ${result.skipped.length}.`, `Imported: ${result.added.length}. Existing books unchanged: ${result.skipped.length}.`) +
-          (result.added.some(item => item.limited) ? text(" Hay EPUB con cifrado o fuentes ofuscadas; se conserva el original sin descifrar y otra aplicación podría no abrirlo.", " Some EPUBs contain encryption or obfuscated fonts; the original is kept without decryption and another app may not open it.") : "") +
-          (progressSaved ? "" : text(" Los libros se guardaron, pero no se pudo restaurar todo el progreso.", " Books were saved, but not all progress could be restored."));
+        status.textContent = t("book_import_summary", { added: result.added.length, skipped: result.skipped.length }) +
+          (result.added.some(item => item.limited) ? t("book_some_epubs_contain_encryption_or_obfuscated_font") : "") +
+          (progressSaved ? "" : t("book_books_were_saved_but_not_all_progress_could_be_r"));
       } catch (error) {
-        status.textContent = error.message === "capacity" ? text("No se importó nada: se supera el límite de 40 libros.", "Nothing was imported: the 40-book limit would be exceeded.") :
-          error.message === "protected" ? text("No se importó nada: el EPUB contiene protección o cifrado. No se eludió DRM.", "Nothing was imported: the EPUB contains protection or encryption. DRM was not bypassed.") :
-            text("No se importó nada. Usa EPUB, PDF o TXT válidos de hasta 8 MB, o una copia de biblioteca de hasta 40 MiB, y comprueba el espacio disponible.", "Nothing was imported. Use valid EPUB, PDF or TXT files up to 8 MB, or a library backup up to 40 MiB, and check available space.");
+        status.textContent = error.message === "capacity" ? t("book_nothing_was_imported_the_40_book_limit_would_be_") :
+          error.message === "protected" ? t("book_nothing_was_imported_the_epub_contains_protectio") :
+            t("book_nothing_was_imported_use_valid_epub_pdf_or_txt_f");
       } finally { importButton.disabled = false; }
     });
     const drawTab = value => {
@@ -905,17 +907,16 @@ window.BookShelf = (() => {
       controls.hidden = value !== "catalogue"; savedControls.hidden = value !== "saved";
       if (value === "saved") {
         if (shelfLoaded) { acknowledgeNewBooks(); paintSavedTab(); drawSaved(); }
-        else status.textContent = text("Cargando biblioteca…", "Loading library…");
-      } else { page = 0; status.textContent = text("Busca por título, autor o tema; la respuesta llega a través del bot.", "Search by title, author or topic; the response arrives through the bot."); }
+        else status.textContent = t("book_loading_library");
+      } else { page = 0; status.textContent = t("book_search_by_title_author_or_topic_the_response_arr"); }
     };
-    const libraryTabs = segmented(active, [["catalogue", text("Explorar", "Explore")], ["saved", text("Mi biblioteca", "My library")]], drawTab);
+    const libraryTabs = segmented(active, [["catalogue", t("book_explore")], ["saved", t("book_my_library")]], drawTab);
     function paintSavedTab() {
       const tab = libraryTabs.querySelector('[data-key="saved"]');
       if (!tab) return;
       const count = newBookIds.length;
-      fill(tab, text("Mi biblioteca", "My library"), count ? h("span", { class: "book-new-count", "aria-hidden": "true" }, String(count)) : null);
-      tab.setAttribute("aria-label", count ? text(`Mi biblioteca · ${count} libro${count === 1 ? "" : "s"} nuevo${count === 1 ? "" : "s"}`,
-        `My library · ${count} new book${count === 1 ? "" : "s"}`) : text("Mi biblioteca", "My library"));
+      fill(tab, t("book_my_library"), count ? h("span", { class: "book-new-count", "aria-hidden": "true" }, String(count)) : null);
+      tab.setAttribute("aria-label", count ? t("book_library_new", { n: count }) : t("book_my_library"));
     }
     paintSavedTab();
     bus.on("books-saved", async () => {
@@ -932,17 +933,17 @@ window.BookShelf = (() => {
         paintSavedTab();
       } catch (_) { /* Keep the last known shelf; never claim an unverified write. */ }
     });
-    add(main, h("div", { class: "book-library-intro" }, h("p", { class: "book-eyebrow" }, text("TUS LIBROS", "YOUR BOOKS")),
-      h("h2", {}, text("Biblioteca", "Library")), h("p", { class: "muted" }, text("Descubre libros públicos, guarda sus archivos y expórtalos a otra aplicación.", "Discover public books, save their files and export them to another app."))),
+    add(main, h("div", { class: "book-library-intro" }, h("p", { class: "book-eyebrow" }, t("book_your_books")),
+      h("h2", {}, t("book_library")), h("p", { class: "muted" }, t("book_discover_public_books_save_their_files_and_expor"))),
       libraryTabs, controls, savedControls, status, shelf, more);
     controls.hidden = active !== "catalogue"; savedControls.hidden = active !== "saved";
     initialShelf = allMeta();
     try { local = new Map((await initialShelf).filter(book => book && typeof book.id === "string" && typeof book.text === "string").map(book => [book.id, book])); shelfLoaded = true; }
-    catch (_) { status.textContent = text("El almacenamiento local no está disponible; no se puede confirmar que se guarden libros.", "Local storage is unavailable; books cannot be confirmed saved."); return; }
+    catch (_) { status.textContent = t("book_local_storage_is_unavailable_books_cannot_be_con"); return; }
     if (!shelf.isConnected) return;
     if (active === "saved") { acknowledgeNewBooks(); paintSavedTab(); drawSaved(); }
     else if (params.q && params.q.trim()) search();
-    else status.textContent = text("Busca por título, autor o tema; la respuesta llega a través del bot.", "Search by title, author or topic; the response arrives through the bot.");
+    else status.textContent = t("book_search_by_title_author_or_topic_the_response_arr");
   }
   return { mount, leave, stopSpeech, all, clearCache() { recentCovers.clear(); store.del("books.coverCache"); store.del("books.catalogueCache"); } };
 })();

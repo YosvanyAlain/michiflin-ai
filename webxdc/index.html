@@ -6,13 +6,13 @@
 <meta name="color-scheme" content="light dark">
 <title>Michiflin AI</title>
 <style>
-html,body { margin:0; background:#faf9f6; color:#1b3034; }
-@media(prefers-color-scheme:dark){html,body{background:#121c24;color:#eaf1ee}}
-#boot-mark{position:fixed;inset:0;z-index:2147483000;display:grid;place-content:center;justify-items:center;gap:14px;background:#faf9f6;color:#1b3034;font:600 15px system-ui;pointer-events:auto;color-scheme:only light}
-html[data-boot-theme="dark"] #boot-mark{background:#121c24;color:#eaf1ee;color-scheme:only dark}
-#boot-mark svg{width:46px;height:46px;stroke:#198b78;fill:none;stroke-width:1.8}
+html,body { margin:0; background:#f3f6f6; color:#0f1f1e; }
+@media(prefers-color-scheme:dark){html,body{background:#0a1413;color:#e4efed}}
+#boot-mark{position:fixed;inset:0;z-index:2147483000;display:grid;place-content:center;justify-items:center;gap:14px;background:#f3f6f6;color:#0f1f1e;font:600 15px system-ui;pointer-events:auto;color-scheme:only light}
+html[data-boot-theme="dark"] #boot-mark{background:#0a1413;color:#e4efed;color-scheme:only dark}
+#boot-mark svg{width:46px;height:46px;stroke:#0e8577;fill:none;stroke-width:1.8}
 #boot-mark .boot-track{width:72px;height:3px;border-radius:3px;background:#7a8b8c33;overflow:hidden}
-#boot-mark .boot-track:after{content:"";display:block;width:30px;height:3px;border-radius:3px;background:#198b78;animation:boot-glide 1s ease-in-out infinite alternate}
+#boot-mark .boot-track:after{content:"";display:block;width:30px;height:3px;border-radius:3px;background:#0e8577;animation:boot-glide 1s ease-in-out infinite alternate}
 @keyframes boot-glide{to{transform:translateX(42px)}}
 @media(prefers-reduced-motion:reduce){#boot-mark .boot-track:after{animation:none;width:100%}}
 </style>
@@ -79,17 +79,12 @@ requestAnimationFrame(function(){window.__michiflinPaintStart=Date.now();});
 <script src="core.js"></script>
 <script src="qr.js"></script>
 <script src="mp4.js"></script>
-<script src="brands.js"></script>
 <script src="filekit-store.js"></script>
 <script src="vendor/noble/filekit-crypto.js"></script>
 <script src="filekit-join.js"></script>
 <script src="filekit.js"></script>
 <script src="utilities.js"></script>
-<script src="book-original.js"></script>
-<script src="books.js"></script>
 <script src="app.js"></script>
 <script src="notifications.js"></script>
-<script src="live.js"></script>
-<script src="coder.js"></script>
 </body>
 </html>

@@ -108,38 +108,20 @@ def _cached_app_build(directory: str, epoch: str, release: str, signature: tuple
 
 
 def compatible_build(entry: dict[str, Any]) -> bool:
-    """Admit only this package and the exact previously tested builds."""
+    """Admit only the current package and, at most, the single previous build.
+
+    Older community/mobile/audit snapshots are intentionally rejected so chat
+    history does not keep a long chain of working miniapps alive.
+    """
     value = entry.get("build")
-    if config.MINIAPP_CURRENT_ONLY:
-        return bool(entry.get("epoch") == config.BOT_EPOCH and value == app_build())
-    if config.REVOKE_LEGACY_MINIAPPS:
-        return bool(entry.get("epoch") == config.BOT_EPOCH and value and (value == app_build() or value == app_compat.community_previous_build(
-            config.BOT_EPOCH, config.MINIAPP_RELEASE, str(APP_DIR), APP_FILES) or app_compat.shipped_ui_build(config.BOT_EPOCH, config.MINIAPP_RELEASE, value)))
     if not isinstance(value, str) or not value:
+        return False
+    if entry.get("epoch") != config.BOT_EPOCH:
         return False
     if value == app_build():
         return True
-    polish_previous = app_compat.polish_previous_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
-    if polish_previous and value == polish_previous:
-        return True
-    mobile_previous = app_compat.mobile_previous_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
-    if mobile_previous and value == mobile_previous:
-        return True
-    previous_current = app_compat.pre_refresh_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
-    if previous_current and value == previous_current:
-        return True
-    audit_base = app_compat.audit_base_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
-    if audit_base and value == audit_base:
-        return True
-    published = app_compat.published_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
-    if published and value == published:
-        return True
-    latest = app_compat.latest_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
-    if latest and value == latest:
-        return True
-    recent = app_compat.recent_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
-    if recent and value == recent:
-        return True
+    if config.MINIAPP_CURRENT_ONLY:
+        return False
     previous = app_compat.previous_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
     return bool(previous and value == previous)
 

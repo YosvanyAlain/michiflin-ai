@@ -104,7 +104,7 @@
   --shadow-2: 0 2px 8px rgba(0, 0, 0, 0.34), 0 14px 36px rgba(0, 0, 0, 0.3);
   --shadow-3: 0 12px 44px rgba(0, 0, 0, 0.5);
   --shadow: var(--shadow-1);
-  --qr-ink-from: #4c3fd6;
+  --qr-ink-from: #2bb5a3;
   --qr-ink-to: #096c61;
   --qr-paper: #ffffff;
   color-scheme: dark;
@@ -142,7 +142,7 @@
     --shadow-2: 0 2px 8px rgba(0, 0, 0, 0.34), 0 14px 36px rgba(0, 0, 0, 0.3);
     --shadow-3: 0 12px 44px rgba(0, 0, 0, 0.5);
     --shadow: var(--shadow-1);
-    --qr-ink-from: #4c3fd6;
+    --qr-ink-from: #2bb5a3;
     --qr-ink-to: #096c61;
     --qr-paper: #ffffff;
     color-scheme: dark;
@@ -260,9 +260,9 @@ small { font-size: 12.5px; }
 /* Controls */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  min-height: 44px; padding: 0 17px; border: 0; border-radius: 99px;
+  min-height: 42px; padding: 0 16px; border: 0; border-radius: 14px;
   background: var(--surface-2); color: var(--text);
-  font-weight: 620; font-size: 14.5px; line-height: 1.25;
+  font-weight: 650; font-size: 14px; line-height: 1.25;
   transition: transform 0.14s var(--ease), background 0.2s var(--ease), opacity 0.2s;
 }
 .btn:active { transform: scale(0.97); }
@@ -274,8 +274,8 @@ small { font-size: 12.5px; }
 .btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
 .btn.ghost:hover { background: var(--surface-2); }
 .btn.danger { background: var(--danger); color: #fff; }
-.btn.small { padding: 7px 12px; font-size: 13.5px; }
-.btn.round { width: 46px; height: 46px; padding: 0; border-radius: 50%; flex: none; }
+.btn.small { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
+.btn.round { width: 42px; height: 42px; min-height: 42px; padding: 0; border-radius: 50%; flex: none; }
 .btn.wide { width: 100%; }
 .btn:disabled { opacity: 0.45; pointer-events: none; }
 .busy { opacity: 0.6; pointer-events: none; }
@@ -944,7 +944,7 @@ details[open] > summary > .caret { transform: rotate(180deg); }
 
 /* One accessible home area for the countdown, rates and saved weather. */
 .home-carousel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.home-banner-slot > .hero, .home-banner-slot > .rate-banner, .home-banner-slot > .weather-banner { min-height: 152px; }
+.home-banner-slot > .hero, .home-banner-slot > .rate-banner, .home-banner-slot > .weather-banner { min-height: 148px; }
 .home-banner-controls { display: flex; align-items: center; justify-content: center; gap: 4px; }
 .home-banner-dot { position: relative; display: grid; place-items: center; width: 32px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 /* The painted dot stays small; the finger target does not. Dots have no
@@ -1071,19 +1071,19 @@ details[open] > summary > .caret { transform: rotate(180deg); }
 
 /* Premium finish: layered, low-cost CSS; no remote assets or new network use. */
 :root {
-  --premium-edge: rgba(81, 70, 224, .10);
-  --premium-glow: rgba(81, 70, 224, .045);
+  --premium-edge: rgba(14, 133, 119, .12);
+  --premium-glow: rgba(14, 133, 119, .05);
   --premium-shadow: var(--shadow-1);
 }
 :root[data-theme="dark"] {
-  --premium-edge: rgba(143, 138, 255, .14);
-  --premium-glow: rgba(143, 138, 255, .07);
+  --premium-edge: rgba(43, 181, 163, .16);
+  --premium-glow: rgba(43, 181, 163, .08);
   --premium-shadow: 0 2px 4px rgba(0, 0, 0, .25), 0 14px 32px rgba(0, 0, 0, .24), inset 0 1px rgba(255, 255, 255, .06);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --premium-edge: rgba(143, 138, 255, .14);
-    --premium-glow: rgba(143, 138, 255, .07);
+    --premium-edge: rgba(43, 181, 163, .16);
+    --premium-glow: rgba(43, 181, 163, .08);
     --premium-shadow: 0 2px 4px rgba(0, 0, 0, .25), 0 14px 32px rgba(0, 0, 0, .24), inset 0 1px rgba(255, 255, 255, .06);
   }
 }
@@ -1568,7 +1568,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
   background: none; transform: none; border-radius: 0; }
 
 /* Fill the shared banner footprint with data, not wide empty columns. */
-.home-banner-slot > :is(.hero, .rate-banner, .weather-banner) { min-height: 284px; }
+.home-banner-slot > :is(.hero, .rate-banner, .weather-banner) { min-height: 168px; }
 .rate-banner, .weather-banner { gap: 13px; padding: 20px; }
 .rate-banner-top { flex-wrap: wrap; }
 .rate-banner-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -1597,7 +1597,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 @media (min-width: 650px) {
   .rate-banner-grid { grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); gap: 22px; flex: 1; }
   .rate-observations { border-top: 0; border-left: 1px solid rgba(255,255,255,.2); padding: 0 0 0 22px; }
-  .home-banner-slot > :is(.hero, .rate-banner, .weather-banner) { min-height: 280px; }
+  .home-banner-slot > :is(.hero, .rate-banner, .weather-banner) { min-height: 168px; }
   .weather-banner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px 30px; }
   .weather-banner > .rate-banner-top, .weather-banner > .rate-banner-foot { grid-column: 1 / -1; }
   .home-forecast { border-top: 0; padding-top: 0; align-self: center; }
@@ -1667,7 +1667,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 .scroll-discovery span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .scroll-discovery:hover, .scroll-discovery:focus-visible { opacity: 1; outline: 2px solid var(--accent); }
 .home-carousel { width: 100%; max-width: 740px; margin-inline: auto; }
-.home-banner-slot > :is(.hero, .rate-banner, .weather-banner) { min-height: 170px; padding: 14px; gap: 9px; }
+.home-banner-slot > :is(.hero, .rate-banner, .weather-banner) { min-height: 148px; max-height: none; padding: 14px 16px; gap: 10px; box-sizing: border-box; }
 .home-hero { grid-template-columns: minmax(0, 1fr) 52px; gap: 10px; }
 .home-countdown { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 5px;
   width: 100%; border: 0; text-align: left; font-variant-numeric: tabular-nums; transition: background .3s; }
@@ -1680,6 +1680,29 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 .home-countdown-label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; }
 .home-countdown-label .ic { width: 18px; height: 18px; flex: none; }
 .home-countdown-value { max-width: 100%; font-size: clamp(25px, 7vw, 40px); letter-spacing: -.035em; line-height: 1.06; overflow-wrap: anywhere; }
+/* Countdown urgency: blink under 15 min; red numbers under 5 min */
+.home-countdown-value.is-blink {
+  animation: countdown-pulse 1.1s ease-in-out infinite;
+}
+.home-countdown-value.is-critical {
+  color: #ffe4e6;
+  text-shadow: 0 0 12px rgba(255, 80, 90, .55);
+  animation: countdown-pulse-critical .85s ease-in-out infinite;
+}
+@keyframes countdown-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .42; }
+}
+@keyframes countdown-pulse-critical {
+  0%, 100% { opacity: 1; filter: brightness(1); }
+  50% { opacity: .55; filter: brightness(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-countdown-value.is-blink,
+  .home-countdown-value.is-critical { animation: none; opacity: 1; }
+  .home-countdown-value.is-critical { text-decoration: underline; text-underline-offset: 4px; }
+}
+
 .home-countdown-refresh { font-size: 11px; opacity: .92; }
 .home-countdown-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; }
 .home-countdown-queue, .home-countdown-updated { display: inline-flex; align-items: center; gap: 4px; color: inherit; }
@@ -1915,3 +1938,300 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 .book-file-stage iframe { max-width: 100%; }
 .book-pdf-scroll { height: 100%; overflow: auto; background: #b3bbb6; }
 .book-pdf-canvas { display: block; margin: 0 auto; background: white; }
+
+
+/* Tool-tinted banners on home carousel */
+.home-countdown.home-countdown { color: #f3fffc; }
+.rate-banner { color: #f7fff9; background: linear-gradient(125deg, #0b4f48, #0a6b5e 58%, #0d8a78); }
+.rate-banner.is-stale { background: linear-gradient(125deg, #6a4a12, #8f6a1d 65%, #b8892e); }
+.weather-banner { color: #f3fbff; background: linear-gradient(125deg, #0a4a5c, #0c6a7c 58%, #0d7f8f); }
+.home-countdown .home-countdown-queue { min-height: 34px; padding: 4px 12px; font-size: 12px; font-weight: 650; }
+.rate-banner-top, .weather-banner .rate-banner-top { min-height: 28px; }
+.rate-banner .rate-kicker, .weather-banner .rate-kicker { font-size: 12px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; opacity: .9; }
+.rate-banner-values b { font-size: clamp(16px, 4.2vw, 22px); }
+.weather-banner-copy strong { font-size: clamp(24px, 6vw, 32px); }
+
+
+/* Consistent control sizes across the miniapp */
+.btn.tiny { min-height: 30px; padding: 0 9px; font-size: 12px; border-radius: 10px; }
+.btn.wide { width: 100%; justify-content: center; }
+.chip { min-height: 32px; padding: 4px 11px; font-size: 12.5px; }
+.chip.big { min-height: 36px; padding: 6px 12px; }
+.tile { min-height: 86px; }
+.list-row { min-height: 48px; }
+.search-field .btn.primary { min-height: 42px; min-width: 42px; border-radius: 999px; padding: 0 14px; }
+
+
+/* ==========================================================================
+   Advanced motion layer (WebView-safe)
+   - Prefer transform/opacity (compositor-friendly)
+   - Staggered enters, spring-like easings, sheen/ambient loops
+   - Fully gated by prefers-reduced-motion
+   ========================================================================== */
+
+@property --motion-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --ease-soft: cubic-bezier(0.33, 0.1, 0.25, 1);
+  --motion-fast: 160ms;
+  --motion-med: 280ms;
+  --motion-slow: 480ms;
+}
+
+/* View enter: short rise + fade (no layout thrash) */
+.view.enter > * {
+  animation: view-rise var(--motion-med) var(--ease-out-expo) both;
+}
+.view.enter > *:nth-child(1) { animation-delay: 0ms; }
+.view.enter > *:nth-child(2) { animation-delay: 30ms; }
+.view.enter > *:nth-child(3) { animation-delay: 55ms; }
+.view.enter > *:nth-child(4) { animation-delay: 80ms; }
+.view.enter > *:nth-child(5) { animation-delay: 100ms; }
+.view.enter > *:nth-child(n+6) { animation-delay: 115ms; }
+
+@keyframes view-rise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* Tiles: staggered soft pop on first paint of a grid */
+.tiles .tile {
+  animation: tile-in var(--motion-med) var(--ease-spring) both;
+}
+.tiles .tile:nth-child(1) { animation-delay: 20ms; }
+.tiles .tile:nth-child(2) { animation-delay: 45ms; }
+.tiles .tile:nth-child(3) { animation-delay: 70ms; }
+.tiles .tile:nth-child(4) { animation-delay: 95ms; }
+.tiles .tile:nth-child(5) { animation-delay: 120ms; }
+.tiles .tile:nth-child(6) { animation-delay: 145ms; }
+.tiles .tile:nth-child(7) { animation-delay: 170ms; }
+.tiles .tile:nth-child(8) { animation-delay: 195ms; }
+.tiles .tile:nth-child(n+9) { animation-delay: 210ms; }
+
+@keyframes tile-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* Press feedback with spring overshoot (buttons / chips) */
+.btn:active, button.chip:active, .tile:active {
+  transform: scale(0.97);
+  transition: transform var(--motion-fast) var(--ease-spring);
+}
+
+/* Sheet panel: spring-ish slide from bottom */
+.sheet-panel {
+  transition: transform var(--motion-slow) var(--ease-out-expo), opacity var(--motion-med) var(--ease-soft);
+}
+.sheet[hidden] .sheet-panel, .sheet:not(.open) .sheet-panel {
+  /* host toggles [hidden]; keep transform hint for supporting paths */
+}
+
+/* Toasts: rise + settle */
+.toasts .toast {
+  animation: toast-in var(--motion-med) var(--ease-out-expo) both;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.98); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* Home carousel: subtle crossfade when slot content swaps (JS still replaces nodes) */
+.home-banner-slot > * {
+  animation: banner-in var(--motion-med) var(--ease-out-expo) both;
+}
+@keyframes banner-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* Countdown critical: keep pulse but add soft red glow cycle on the card */
+.home-countdown[data-urgency="critical"] {
+  animation: urgency-glow 1.6s ease-in-out infinite;
+}
+@keyframes urgency-glow {
+  0%, 100% { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 8px 24px rgba(140, 30, 40, 0.25); }
+  50% { box-shadow: inset 0 0 0 1px rgba(255, 200, 200, 0.28), 0 10px 28px rgba(180, 40, 55, 0.4); }
+}
+
+/* Tab active: indicator scale via background chip already present; refine */
+.tab.on .ic {
+  transition: transform var(--motion-med) var(--ease-spring), background var(--motion-med) var(--ease-soft);
+  transform: scale(1.04);
+}
+
+/* Progress bar indeterminate: already uses slide; prefer translate3d */
+@keyframes slide {
+  0% { transform: translate3d(-110%, 0, 0); }
+  100% { transform: translate3d(330%, 0, 0); }
+}
+
+/* Skeleton shimmer for empty loading blocks */
+.loading::before {
+  content: "";
+  display: block;
+  width: min(180px, 50%);
+  height: 8px;
+  margin: 0 auto 10px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2));
+  background-size: 200% 100%;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+@keyframes shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view.enter > *,
+  .tiles .tile,
+  .toasts .toast,
+  .home-banner-slot > *,
+  .home-countdown[data-urgency="critical"],
+  .loading::before {
+    animation: none !important;
+  }
+  .tab.on .ic { transform: none; }
+  .btn:active, button.chip:active, .tile:active { transition: none; }
+}
+
+
+/* Condition-driven weather banner skins (home + shared scene art) */
+.weather-banner[data-weather-scene="clear"][data-weather-day="1"] {
+  background: linear-gradient(125deg, #1a7a9c, #2aa0c0 45%, #4ec4d9);
+}
+.weather-banner[data-weather-scene="clear"][data-weather-day="0"],
+.weather-banner[data-weather-scene="clear"].at-night,
+.weather-banner[data-weather-scene="partly"][data-weather-day="0"] {
+  background: linear-gradient(125deg, #0b1a33, #1a3358 55%, #2a4a72);
+}
+.weather-banner[data-weather-scene="partly"][data-weather-day="1"] {
+  background: linear-gradient(125deg, #2f7fa3, #4a9bb8 50%, #7eb8c9);
+}
+.weather-banner[data-weather-scene="cloudy"] {
+  background: linear-gradient(125deg, #4a5d6a, #5f7382 55%, #7a8d9a);
+}
+.weather-banner[data-weather-scene="fog"] {
+  background: linear-gradient(125deg, #6b757c, #8a949c 50%, #a8b2b8);
+}
+.weather-banner[data-weather-scene="rain"] {
+  background: linear-gradient(125deg, #1f4a62, #2b6480 50%, #3a7a96);
+}
+.weather-banner[data-weather-scene="rain"][data-weather-intensity="heavy"] {
+  background: linear-gradient(125deg, #163a50, #1f5570 45%, #2a6a88);
+}
+.weather-banner[data-weather-scene="snow"] {
+  background: linear-gradient(125deg, #5b6f88, #7f93ab 50%, #a8b9cc);
+}
+.weather-banner[data-weather-scene="storm"] {
+  background: linear-gradient(125deg, #1a2438, #2a3550 40%, #3d2a55);
+}
+.weather-banner[data-weather-scene="unknown"],
+.weather-banner:not([data-weather-scene]) {
+  background: linear-gradient(125deg, #0a4a5c, #0c6a7c 58%, #0d7f8f);
+}
+
+/* Intensity-tuned precipitation speed/density */
+.weather-scene.intensity-light .scene-precip-rain {
+  opacity: .55; animation-duration: 1.1s;
+}
+.weather-scene.intensity-heavy .scene-precip-rain {
+  opacity: .95; animation-duration: 0.55s;
+}
+.weather-scene.intensity-heavy .scene-precip-rain-b {
+  opacity: .7; animation-duration: 0.4s; animation-delay: -.2s;
+  right: 8px; left: 18%;
+}
+.weather-scene.intensity-light .scene-precip-snow {
+  opacity: .5; animation-duration: 3.2s;
+}
+.weather-scene.intensity-heavy .scene-precip-snow {
+  opacity: .95; animation-duration: 1.4s;
+}
+.weather-scene .scene-precip-snow-b {
+  animation-duration: 1.8s; animation-delay: -.6s; opacity: .65; left: 12%;
+}
+.weather-scene.is-windy .scene-cloud {
+  animation-duration: 4.5s;
+}
+.weather-scene.is-windy .scene-cloud-far {
+  animation-duration: 6s;
+}
+.weather-scene.scene-storm .scene-bolt-b {
+  right: 28px; top: 40px; animation-delay: 1.2s; opacity: .7;
+}
+.weather-scene.at-day.scene-clear .scene-orb {
+  animation: scene-sun 28s linear infinite;
+  filter: drop-shadow(0 0 10px rgba(255, 220, 120, .45));
+}
+.weather-scene.at-night .scene-orb {
+  filter: drop-shadow(0 0 8px rgba(200, 220, 255, .35));
+}
+.weather-scene.scene-fog .scene-fog-lines {
+  opacity: .75;
+  animation: scene-drift-a 10s ease-in-out infinite, scene-twinkle 6s ease-in-out infinite;
+}
+
+
+/* Live: use available width on tablets while keeping touch targets on phones */
+.live-workspace {
+  max-width: min(720px, 100%) !important;
+  width: 100%;
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+.live-screen-box {
+  max-width: min(720px, 100%);
+  min-height: min(52vh, 420px);
+}
+.live-navigation .btn {
+  min-height: 42px;
+  font-size: 12.5px;
+}
+@media (max-width: 380px) {
+  .live-workspace { gap: 4px; }
+  .live-navigation { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .live-navigation .btn { min-height: 40px; padding: 0 4px; font-size: 11.5px; }
+  .live-compose-keys { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+}
+@media (min-width: 700px) {
+  .live-workspace { max-width: min(860px, 100%) !important; }
+  .live-screen-box { max-width: min(860px, 100%); min-height: min(60vh, 560px); }
+}
+/* Utilities grid on phone vs tablet */
+.utility-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 560px) {
+  .utility-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.utility-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  min-height: 96px;
+  padding: 14px;
+}
+.utility-workspace .input { min-height: 88px; }
+/* Book reader: safe areas and readable line length on large screens */
+.book-reader {
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+.book-reader .book-page, .book-reader .book-content {
+  max-width: 42rem;
+  margin-inline: auto;
+}
+@media (max-width: 360px) {
+  .book-nav { gap: 6px; }
+  .book-nav .btn { min-height: 40px; padding: 0 10px; font-size: 13px; }
+}
