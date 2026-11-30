@@ -97,9 +97,28 @@ def report() -> dict[str, Any]:
         heavy = active >= 2 and ((share_bytes > HEAVY_SHARE and row[0] >= HEAVY_MIN_BYTES)
                                  or (share_requests > HEAVY_SHARE and row[2] >= HEAVY_MIN_REQUESTS))
         today = day.get(address, [0] * len(FIELDS))
-        people.append({"address": address, "bytes": row[0], "jobs": row[1], "requests": row[2], "ai": row[3], "images": row[4], "code": row[5],
-                       "share": round(share_bytes, 3), "share_requests": round(share_requests, 3), "heavy": heavy,
-                       "today": today[0], "over": over_budget(address), "admin": admin.is_admin(address)})
+        # The admin miniapp labels the primary line as "Hoy"/"Today" and reads
+        # jobs/ai/today from these fields. Keep week totals for share/heavy, but
+        # expose today's jobs and AI on jobs/ai so prior days are not shown as today.
+        people.append({
+            "address": address,
+            "bytes": row[0],
+            "jobs": int(today[1]),
+            "requests": int(today[2]),
+            "ai": int(today[3]),
+            "images": int(today[4]),
+            "code": int(today[5]),
+            "share": round(share_bytes, 3),
+            "share_requests": round(share_requests, 3),
+            "heavy": heavy,
+            "today": int(today[0]),
+            "period_bytes": row[0],
+            "period_jobs": row[1],
+            "period_requests": row[2],
+            "period_ai": row[3],
+            "over": over_budget(address),
+            "admin": admin.is_admin(address),
+        })
     return {"days": DAYS, "bytes": all_bytes, "requests": all_requests, "active": active, "people": people,
             "budget_mb": int(state.setting("user_daily_mb")), "max_jobs": int(state.setting("user_jobs")),
             "paused": bool(state.flag("queue_paused")), "limited": sorted(state.flag("limited") or []), "ai": _ai_rules()}
