@@ -1365,7 +1365,13 @@ function tiles(extra = [], omit = []) {
 
 function homeCountdownBanner() {
   const active = cache.jobs.filter(job => !["done", "failed", "cancelled"].includes(job.status)).length;
+  const status = h("span", { class: "home-bot-status", "data-bot-status": "unknown", role: "status" }, t("bot_status_unknown"));
   const root = h("div", { class: "hero home-hero activity-hero home-countdown", role: "group", "aria-label": t("home_banner_countdown") },
+    h("div", { class: "home-countdown-head" },
+      h("img", { class: "home-avatar", src: "avatar.png", alt: "Michiflin AI", width: "48", height: "48", decoding: "async" }),
+      h("div", { class: "home-countdown-identity" },
+        h("strong", { class: "home-brand" }, "Michiflin AI"),
+        status)),
     h("button", { class: "home-countdown-action", type: "button", title: t("countdown_refresh"), onclick: () => hello(true, true) },
       h("span", { class: "home-countdown-label" }, icon("clock"), t("restart_in")),
       h("strong", { class: "home-countdown-value" }, restartCountdown()),
@@ -1376,7 +1382,27 @@ function homeCountdownBanner() {
       h("button", { class: "home-countdown-queue", type: "button", onclick: () => go("health") },
         icon("health"), t("tile_health")),
       h("span", { class: "home-countdown-updated" }, icon("refresh"), cache.at ? [t("updated"), " ", since(cache.at)] : t("countdown_no_update"))));
+  const paintStatus = () => {
+    if (!status.isConnected) return;
+    const state = (typeof bridge !== "undefined" && bridge.linkState) ? bridge.linkState() : { code: "unknown" };
+    const code = state.code || "unknown";
+    const labels = {
+      waiting: t("bot_status_waiting"),
+      ok: t("bot_status_ok"),
+      idle: t("bot_status_idle"),
+      stale: t("bot_status_stale"),
+      unknown: t("bot_status_unknown"),
+    };
+    status.dataset.botStatus = code;
+    status.textContent = labels[code] || labels.unknown;
+  };
+  paintStatus();
   paintCountdown(root);
+  const timer = setInterval(() => {
+    if (!root.isConnected) { clearInterval(timer); return; }
+    paintStatus();
+    paintCountdown(root);
+  }, 4000);
   return root;
 }
 

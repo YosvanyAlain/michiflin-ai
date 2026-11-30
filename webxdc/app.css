@@ -2425,3 +2425,105 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+
+/* Home countdown: avatar + bot status + timer */
+.home-countdown {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding: 14px 14px 12px;
+}
+.home-countdown-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.home-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  border: 2px solid rgba(255,255,255,.28);
+  box-shadow: 0 2px 10px rgba(0,0,0,.22);
+  background: rgba(0,0,0,.2);
+}
+.home-countdown-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.home-brand {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.15;
+}
+.home-bot-status {
+  font-size: 12px;
+  font-weight: 650;
+  opacity: .92;
+  line-height: 1.2;
+}
+.home-bot-status[data-bot-status="waiting"] { color: #ffe7a3; }
+.home-bot-status[data-bot-status="ok"] { color: #b8ffe8; }
+.home-bot-status[data-bot-status="stale"] { color: #ffc9c9; }
+.home-bot-status[data-bot-status="idle"],
+.home-bot-status[data-bot-status="unknown"] { color: rgba(255,255,255,.88); }
+
+/* Boot splash: elegant cat run (option A) */
+#boot-mark.boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(ellipse at 50% 40%, #152033 0%, #0c0e12 70%);
+  color: #e8eef5;
+  overflow: hidden;
+}
+.boot-sky {
+  position: relative;
+  width: min(100vw, 420px);
+  height: 96px;
+  overflow: hidden;
+}
+.boot-cat {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 72px;
+  height: 72px;
+  margin-top: -36px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 24px rgba(43, 181, 163, 0.35), 0 8px 20px rgba(0,0,0,.35);
+  animation: boot-cat-run 1.35s cubic-bezier(0.22, 0.82, 0.2, 1) forwards;
+  will-change: transform, opacity;
+}
+.boot-title {
+  font: 700 15px/1.2 system-ui, -apple-system, sans-serif;
+  letter-spacing: .04em;
+  opacity: 0;
+  animation: boot-title-in 0.45s ease 0.55s forwards;
+}
+@keyframes boot-cat-run {
+  0%   { transform: translateX(-80px) scale(0.92); opacity: 0; }
+  12%  { opacity: 1; }
+  70%  { transform: translateX(calc(min(100vw, 420px) - 90px)) scale(1); opacity: 1; }
+  100% { transform: translateX(calc(min(100vw, 420px) - 70px)) scale(1.02); opacity: 0.2; }
+}
+@keyframes boot-title-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 0.95; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-cat { animation: none; left: 50%; margin-left: -36px; opacity: 1; }
+  .boot-title { animation: none; opacity: 0.95; }
+}

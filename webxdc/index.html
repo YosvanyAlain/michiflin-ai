@@ -51,7 +51,12 @@ html[data-boot-theme="dark"] #boot-mark{background:#0a1413;color:#e4efed;color-s
 </script>
 </head>
 <body>
-<div id="boot-mark" aria-label="Michiflin AI" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z"/></svg><span>Michiflin AI</span><i class="boot-track"></i></div>
+<div id="boot-mark" class="boot-splash" aria-label="Michiflin AI" role="status">
+  <div class="boot-sky" aria-hidden="true">
+    <img class="boot-cat" src="avatar.png" alt="" width="72" height="72" decoding="async"/>
+  </div>
+  <span class="boot-title">Michiflin AI</span>
+</div>
 <script>
 requestAnimationFrame(function(){window.__michiflinPaintStart=Date.now();});
 </script>

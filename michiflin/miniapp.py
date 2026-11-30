@@ -38,7 +38,7 @@ APP_DIR = Path(__file__).resolve().parent.parent / "webxdc"
 # Keep this historical source list for verifying previously shipped packages.
 # app_package.entries() provides the actual current package names and inputs.
 APP_FILES = (
-    "index.html", "manifest.toml", "icon.png", "app.css", "i18n.js", "core.js", "qr.js", "mp4.js", "brands.js", "app.js", "live.js", "coder.js",
+    "index.html", "manifest.toml", "icon.png", "avatar.png", "app.css", "i18n.js", "core.js", "qr.js", "mp4.js", "brands.js", "app.js", "live.js", "coder.js",
     "utilities.js", "book-original.js", "book-epub-worker.js", "books.js", "notifications.js", "filekit-store.js", "filekit-worker.js", "filekit-join.js", "filekit.js",
     "vendor/books/fflate.min.js", "vendor/books/jszip.min.js", "vendor/books/epub.min.js", "vendor/books/purify.min.js",
     "vendor/books/pdf.min.mjs", "vendor/books/pdf.worker.min.mjs", "vendor/books/NOTICE.txt", "vendor/books/LICENSE-fflate.txt",
