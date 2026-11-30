@@ -31,6 +31,14 @@ function installLazyView(name, scripts, tab, titleKey) {
       const view = name;
       Promise.all(scripts.map((src) => ensureScript(src))).then(() => {
         if (current.view !== view) return;
+        // books.js only exports BookShelf; wire the view here after load.
+        if (name === "books" && window.BookShelf && VIEWS.books && VIEWS.books.__lazyScripts) {
+          VIEWS.books = {
+            tab: "apps",
+            title: () => t("tile_books"),
+            render(root, next) { window.BookShelf.mount(root, next || {}); },
+          };
+        }
         const real = VIEWS[view];
         if (!real || real.__lazyScripts) {
           fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
@@ -520,6 +528,18 @@ function looksLikeWebAddress(text) {
   if (!value || /\s/.test(value)) return false;
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
     || /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#].*)?$/i.test(value);
+}
+
+
+// Shared with live.js: validate public HTTPS before opening the remote browser.
+function liveSite(value) {
+  let url;
+  try { url = new URL(value); } catch (error) { throw new Error("bad_url"); }
+  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) throw new Error("bad_url");
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  const matches = (domain) => host === domain || host.endsWith("." + domain);
+  if (["youtube.com", "youtu.be", "youtube-nocookie.com"].some(matches)) return "youtube";
+  return "host:" + host;
 }
 
 function openLiveAddress(value, move = go) {
@@ -4259,7 +4279,7 @@ function usageSection(box, usage, privateMode = false, preserveHistory = false) 
         person.over ? h("span", { class: "badge" }, t("usage_over")) : null,
         limited ? h("span", { class: "badge" }, t("usage_limited")) : null),
       bar(person.share * 1000, 1000),
-      h("small", { class: "muted" }, t("usage_line", { share: Math.round(person.share * 100), size: fmtSize(person.bytes), n: person.requests, ai: person.ai, img: person.images || 0, code: person.code || 0, jobs: person.jobs, today: fmtSize(person.today) })),
+      h("small", { class: "muted" }, t("usage_line", { share: Math.round(person.share * 100), size: fmtSize(person.bytes), bytes: fmtSize(person.today || person.bytes), n: person.requests, ai: person.ai, img: person.images || 0, code: person.code || 0, jobs: person.jobs, today: fmtSize(person.today || person.bytes || 0) })),
       person.admin || privateMode ? null : h("div", { class: "chips" },
         h("button", { class: "chip action", onclick: () => adminOp(box, { do: limited ? "unlimit" : "limit", address: person.address }, limited ? "" : t("usage_limit_q", { address: person.address })) },
           icon(limited ? "play" : "pause"), limited ? t("usage_unlimit") : t("usage_limit"))));

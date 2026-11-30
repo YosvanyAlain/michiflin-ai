@@ -947,3 +947,9 @@ window.BookShelf = (() => {
   }
   return { mount, leave, stopSpeech, all, clearCache() { recentCovers.clear(); store.del("books.coverCache"); store.del("books.catalogueCache"); } };
 })();
+
+VIEWS.books = {
+  tab: "apps",
+  title: () => t("tile_books"),
+  render(main, params) { window.BookShelf.mount(main, params || {}); },
+};
