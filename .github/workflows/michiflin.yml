@@ -536,6 +536,8 @@ jobs:
           echo "::warning::Local AI was not verified; explicit extractive research remains available."
 
       - name: Apply the owner-requested public private-chat cutover once
+        # One-shot migration; must not block the bot if already applied or ineligible.
+        continue-on-error: true
         run: python tools/open_private_invite_access.py
 
       - name: Deliver the explicitly requested current miniapp once
