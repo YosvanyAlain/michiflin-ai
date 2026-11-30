@@ -207,7 +207,12 @@ function fmtDuration(seconds) {
 }
 
 function fmtTime(seconds) {
-  const date = new Date(seconds * 1000);
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return "—";
+  // Accept seconds (normal) or accidental milliseconds from older payloads.
+  const ms = value > 1e12 ? value : value > 1e10 ? value : value * 1000;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "—";
   const sameDay = date.toDateString() === new Date().toDateString();
   const options = sameDay ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
   return date.toLocaleString(lang(), options);

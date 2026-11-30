@@ -3716,7 +3716,7 @@ function jobCard(job) {
   const progress = hasBytes ? [bar(job.done, job.size), h("small", { class: "muted" }, `${fmtSize(job.done)} / ${fmtSize(job.size)}`)]
     : job.status === "sending" && job.parts ? [bar(job.delivered, job.parts), h("small", { class: "muted" }, t("parts_sent", { n: job.delivered, m: job.parts }))]
       : job.status === "queued" || job.status === "packing" ? [bar(0, 0, "indeterminate")] : [];
-  const meta = [job.size ? fmtSize(job.size) : "", job.parts > 1 ? t("parts_n", { n: job.parts }) : "", job.parts > 1 ? formatLabel(job.format) : "", fmtTime(job.created)];
+  const when = fmtTime(job.created); const meta = [job.size ? fmtSize(job.size) : "", job.parts > 1 ? t("parts_n", { n: job.parts }) : "", job.parts > 1 ? formatLabel(job.format) : "", when !== "—" ? when : ""];
   return h("article", { class: `card job ${job.status}`, "data-job-id": String(job.id) },
     h("div", { class: "row" }, h("span", { class: "job-icon" }, icon(job.kind === "video" ? "video" : job.kind === "audio" ? "audio" : "file")),
       h("div", { class: "grow" }, h("b", { class: "clamp" }, plain(job.title)), h("small", { class: "muted" }, meta.filter(Boolean).join(" · "))),
