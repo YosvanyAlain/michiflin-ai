@@ -83,26 +83,51 @@ def priority(job: dict[str, Any], busy: dict[str, int] | None = None) -> tuple:
     return (over_budget(owner), (busy or {}).get(owner, 0), sent_today(owner), int(job["id"]))
 
 
-def report() -> dict[str, Any]:
-    """Shares of the last days and who uses a disproportionate part of the bot (amounts only)."""
+def report(extra_addresses: list[str] | None = None) -> dict[str, Any]:
+    """Shares of the last days and who uses a disproportionate part of the bot (amounts only).
+
+    Includes every address with traffic in the window, plus any extra addresses
+    (allow-list / admins) so the admin panel lists all known people, not only
+    those who already generated counters this week.
+    """
     week = totals(DAYS)
     day = totals(1)
+    known: set[str] = set(week) | set(day)
+    for item in extra_addresses or []:
+        address = (item or "").strip().lower()
+        if address and "@" in address:
+            known.add(address)
+    # Also surface every address still present in the durable people book so a
+    # quiet day does not hide someone who used the bot earlier in the window
+    # after a partial prune edge case.
+    with state.lock:
+        for address in _book():
+            if isinstance(address, str) and "@" in address and config.service_access_allowed(address):
+                known.add(address.strip().lower())
     all_bytes = sum(row[0] for row in week.values())
     all_requests = sum(row[2] for row in week.values())
     active = sum(1 for row in week.values() if row[0] or row[2])
     people = []
-    for address, row in sorted(week.items(), key=lambda item: (-item[1][0], -item[1][2])):
+    zero = [0] * len(FIELDS)
+
+    def sort_key(address: str) -> tuple:
+        row = week.get(address, zero)
+        return (-int(row[0]), -int(row[2]), address)
+
+    for address in sorted(known, key=sort_key):
+        if not config.service_access_allowed(address):
+            continue
+        row = week.get(address, zero)
+        today = day.get(address, zero)
         share_bytes = row[0] / all_bytes if all_bytes else 0.0
         share_requests = row[2] / all_requests if all_requests else 0.0
         heavy = active >= 2 and ((share_bytes > HEAVY_SHARE and row[0] >= HEAVY_MIN_BYTES)
                                  or (share_requests > HEAVY_SHARE and row[2] >= HEAVY_MIN_REQUESTS))
-        today = day.get(address, [0] * len(FIELDS))
-        # The admin miniapp labels the primary line as "Hoy"/"Today" and reads
-        # jobs/ai/today from these fields. Keep week totals for share/heavy, but
-        # expose today's jobs and AI on jobs/ai so prior days are not shown as today.
+        # Miniapp line is labeled Hoy/Today: jobs/ai/today are calendar-day only.
+        # period_* keep the 7-day totals used for share and heavy.
         people.append({
             "address": address,
-            "bytes": row[0],
+            "bytes": int(row[0]),
             "jobs": int(today[1]),
             "requests": int(today[2]),
             "ai": int(today[3]),
@@ -112,10 +137,10 @@ def report() -> dict[str, Any]:
             "share_requests": round(share_requests, 3),
             "heavy": heavy,
             "today": int(today[0]),
-            "period_bytes": row[0],
-            "period_jobs": row[1],
-            "period_requests": row[2],
-            "period_ai": row[3],
+            "period_bytes": int(row[0]),
+            "period_jobs": int(row[1]),
+            "period_requests": int(row[2]),
+            "period_ai": int(row[3]),
             "over": over_budget(address),
             "admin": admin.is_admin(address),
         })

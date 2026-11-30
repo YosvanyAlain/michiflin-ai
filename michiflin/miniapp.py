@@ -2553,7 +2553,9 @@ def op_owner_only(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             raise AppError(tr(locale, "No pude confirmar el cambio o su respaldo. Actualiza Administración y comprueba el estado antes de reiniciar.",
                               "The change or its backup could not be confirmed. Refresh Administration and check the status before restarting."))
         queue.wake()
-    return admin.snapshot() | {"usage": usage.report(), "perf": perf.snapshot(), "maintenance_notice": maintenance.get(), "message": ""}
+    snap = admin.snapshot()
+    addresses = [str(item.get("address") or "") for item in (snap.get("users") or [])]
+    return snap | {"usage": usage.report(addresses), "perf": perf.snapshot(), "maintenance_notice": maintenance.get(), "message": ""}
 
 
 
@@ -2638,7 +2640,9 @@ def op_admin(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     elif action == "bench":
         result = perf.bench()
         message = tr(locale, "Ya hay una prueba en marcha.", "A test is already running.") if result.get("busy") else tr(locale, "Prueba terminada.", "Test finished.")
-    return admin.snapshot() | {"usage": usage.report(), "perf": perf.snapshot(), "maintenance_notice": maintenance.get(), "message": message.replace("🔄 ", "").replace("⚠️ ", "")}
+    snap = admin.snapshot()
+    addresses = [str(item.get("address") or "") for item in (snap.get("users") or [])]
+    return snap | {"usage": usage.report(addresses), "perf": perf.snapshot(), "maintenance_notice": maintenance.get(), "message": message.replace("🔄 ", "").replace("⚠️ ", "")}
 
 
 
