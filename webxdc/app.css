@@ -388,7 +388,7 @@ button.chip:active { transform: scale(0.96); }
 .accent { color: var(--accent); }
 .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .clamp1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2); color: var(--muted); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
 .note.info { color: var(--info); background: var(--info-soft); }
 .note .ic { width: 17px; height: 17px; margin-top: 1px; }
 .note.warn { color: var(--warn); background: var(--warn-soft); }
