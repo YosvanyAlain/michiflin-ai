@@ -45,7 +45,19 @@ function fitLiveWorkspace(alignFocused = false) {
     });
   }
 }
-if (typeof window.addEventListener === "function") window.addEventListener("resize", () => fitLiveWorkspace(true));
+if (typeof window.addEventListener === "function") {
+  window.addEventListener("resize", () => fitLiveWorkspace(true));
+  window.addEventListener("orientationchange", () => setTimeout(() => fitLiveWorkspace(true), 250));
+  // Android WebView often resizes on keyboard without a reliable visualViewport event.
+  document.addEventListener("focusin", (event) => {
+    if (event.target && event.target.closest && event.target.closest(".live-workspace"))
+      setTimeout(() => fitLiveWorkspace(true), 320);
+  });
+  document.addEventListener("focusout", (event) => {
+    if (event.target && event.target.closest && event.target.closest(".live-workspace"))
+      setTimeout(() => fitLiveWorkspace(false), 320);
+  });
+}
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", () => fitLiveWorkspace(true));
   window.visualViewport.addEventListener("scroll", () => fitLiveWorkspace(false));
@@ -210,7 +222,7 @@ VIEWS.live_web = {
     const picture = h("img", { class: "live-screen", alt: t("live_screen"), hidden: true, draggable: "false" });
     const screenBox = h("div", { class: "live-screen-box", hidden: true, tabindex: "0", role: "region", "aria-label": t("live_screen") }, picture);
     const viewSettings = h("div", { class: "stack live-settings" });
-    const secret = field({ type: "password", placeholder: t("live_type_placeholder_short") || t("live_type_placeholder"), autocomplete: "off",
+    const secret = field({ type: "password", placeholder: t("live_type_placeholder_short"), autocomplete: "off",
       "aria-label": t("live_type_label"), enterkeyhint: "send" });
     const address = field({ type: "url", value: params.url, maxlength: "4096", placeholder: t("live_address"), "aria-label": t("live_address") });
     const controls = h("details", { class: "live-extra-controls live-options", hidden: true },
@@ -339,6 +351,7 @@ VIEWS.live_web = {
       screenBox.removeAttribute("aria-busy");
       picture.removeAttribute("src"); picture.hidden = true; screenBox.hidden = true;
       controls.hidden = true; navigation.hidden = true; closeButton.hidden = true; workspace.hidden = true;
+      try { setSessionChrome(false); } catch (_e) {}
       introStatus.append(status);
       secret.value = ""; secret.type = "password"; showButton.setAttribute("aria-pressed", "false");
       start.hidden = false; positionedFirstFrame = false; activeMode = null;
@@ -382,6 +395,7 @@ VIEWS.live_web = {
         navigation.hidden = false;
         closeButton.hidden = false;
         workspace.hidden = false;
+        try { setSessionChrome(true); } catch (_e) {}
         workStatus.append(status);
         start.hidden = true;
         status.textContent = t(message.warning === "proxy_unavailable" ? "live_proxy_unavailable"
@@ -617,34 +631,50 @@ VIEWS.live_web = {
     const composer = h("div", { class: "live-composer" },
       h("div", { class: "row live-compose-text" }, secret, h("button", { class: "btn small primary", onclick: sendText }, t("live_type"))),
       h("div", { class: "live-compose-keys" }, showButton, quickZoom, keyButton("Tab", "Tab"), keyButton("Enter", "Enter"), keyButton("Backspace", "⌫")));
-    add(workspace, navigation, screenBox, workStatus, composer);
+    // Extra controls live inside the workspace so expanding them never scrolls
+    // the screenshot off-screen. Pre-session prose stays minimal.
     add(controls, h("div", { class: "stack live-extra-body" },
-      h("small", { class: "muted" }, t("live_navigation_hint")),
       h("div", { class: "row wrap live-gestures" },
         h("label", { class: "row live-gesture" }, swipeToggle, t("live_swipe_short")),
         h("label", { class: "row live-gesture" }, dragToggle, t("live_drag_short")),
         navButton(t("live_scroll_page_up"), "↑↑", () => scrollAt(-600)),
         navButton(t("live_scroll_page_down"), "↓↓", () => scrollAt(600)), closeButton),
-      h("small", { class: "muted" }, t("live_address_hint")),
       h("div", { class: "row" }, address, h("button", { class: "btn small", onclick: openAddress }, t("go"))),
-      h("p", { class: "muted small" }, t("live_click_hint")),
       h("div", { class: "row wrap" },
         ...[["Shift+Tab", "⇤"], ["Space", t("live_key_space")], ["Escape", "Esc"],
             ["ArrowLeft", "←"], ["ArrowRight", "→"]].map(([key, label]) => keyButton(key, label)), closeWindowButton),
       h("div", { class: "row wrap" }, saveButton,
         h("button", { class: "btn ghost", onclick: () =>
           confirmLiveAction("capture", t("live_capture"), t("live_capture_q"))
-        }, t("live_capture")), downloadButton)));
+        }, t("live_capture")), downloadButton,
+        h("button", { class: "btn ghost small", onclick: () => copyText(params.url) }, t("copy_link")))));
+    controls.addEventListener("toggle", () => {
+      workspace.classList.toggle("live-controls-open", controls.open);
+      fitLiveWorkspace(false);
+    });
+    add(workspace, navigation, screenBox, workStatus, composer, controls);
+    const brief = h("p", { class: "note live-brief" }, t("live_privacy_brief_short"));
     const privacy = h("details", { class: "live-privacy" }, h("summary", {}, t("live_privacy_more")),
-      h("p", { class: "muted small" }, t("live_privacy")), h("p", { class: "muted small" }, t("live_personal_hint")),
-      h("p", { class: "muted small" }, t("live_accessibility_hint")));
-    const siteRow = h("div", { class: "row" }, h("small", { class: "site-address" }, params.url),
-      h("button", { class: "btn small ghost", onclick: () => copyText(params.url) }, t("copy_link")));
+      h("p", { class: "muted small" }, t("live_privacy_short")));
     const sessionOptions = h("details", { class: "live-session-options live-options" }, h("summary", {}, t("live_session_options")),
-      h("div", { class: "stack live-extra-body" }, siteRow, stored,
+      h("div", { class: "stack live-extra-body" },
+        h("small", { class: "site-address" }, params.url),
         h("small", { class: "muted" }, t("live_mode_label")), modePicker, disconnect, viewSettings));
-    add(main, h("p", { class: "note live-brief" }, t("live_privacy_brief")), privacy, modeNote, sessionOptions,
-      h("div", { class: "row wrap" }, start), introStatus, route, traffic, workspace, controls);
+    const setSessionChrome = (active) => {
+      brief.hidden = !!active;
+      privacy.hidden = !!active;
+      modeNote.hidden = !!active;
+      sessionOptions.hidden = !!active;
+      introStatus.hidden = !!active;
+      if (active) traffic.hidden = true;
+      workspace.classList.toggle("live-session", !!active);
+      if (!active) {
+        controls.open = false;
+        workspace.classList.remove("live-controls-open");
+      }
+    };
+    add(main, brief, privacy, modeNote, sessionOptions,
+      h("div", { class: "row wrap" }, start), introStatus, route, traffic, workspace);
     applyMode("graphical_saved");
     updateStored();
   },

@@ -2317,3 +2317,111 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
   .book-nav { gap: 6px; }
   .book-nav .btn { min-height: 40px; padding: 0 10px; font-size: 13px; }
 }
+
+
+/* Live session: hide essay, keep screenshot while more-controls is open */
+.view[data-view="live_web"] .live-workspace.live-session {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  min-height: min(42vh, 320px);
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--line);
+}
+.view[data-view="live_web"] .live-workspace .live-extra-controls {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin: 0;
+}
+.view[data-view="live_web"] .live-workspace.live-controls-open .live-screen-box {
+  min-height: min(36vh, 280px);
+}
+.view[data-view="live_web"] .live-brief,
+.view[data-view="live_web"] .live-privacy,
+.view[data-view="live_web"] .live-session-options {
+  max-width: 100%;
+}
+.view[data-view="live_web"] .live-extra-body {
+  gap: 8px;
+  padding-top: 8px;
+}
+.view[data-view="live_web"] .live-extra-body .muted.small {
+  display: none; /* kill leftover hint paragraphs if any */
+}
+
+
+/* Android WebView + multi-size Live */
+.view[data-view="live_web"] {
+  /* dvh falls back on older Android WebView */
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+.view[data-view="live_web"] button,
+.view[data-view="live_web"] .btn,
+.view[data-view="live_web"] .tab {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.view[data-view="live_web"] input,
+.view[data-view="live_web"] .input {
+  font-size: 16px; /* prevent Android focus zoom */
+  max-width: 100%;
+}
+.view[data-view="live_web"] .live-workspace {
+  /* avoid horizontal overflow from long URL rows on narrow Android screens */
+  overflow-x: hidden;
+  width: 100%;
+  max-width: 100% !important;
+}
+.view[data-view="live_web"] .live-workspace .row {
+  max-width: 100%;
+  min-width: 0;
+}
+.view[data-view="live_web"] .site-address {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
+.view[data-view="live_web"] .live-screen {
+  /* Android WebView image decode: constrain by both axes */
+  max-width: 100%;
+  max-height: 100%;
+  height: auto;
+  width: auto;
+  object-fit: contain;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.view[data-view="live_web"] .live-screen-box {
+  touch-action: none; /* gestures handled by Live pointers */
+}
+/* Sticky is flaky on some Android WebViews: keep min height so screen never collapses */
+.view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
+  min-height: clamp(140px, 38vh, 360px);
+}
+@media (max-height: 560px) {
+  .view[data-view="live_web"] { gap: 6px; padding: 8px 8px 10px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
+    min-height: clamp(120px, 32vh, 240px);
+  }
+  .view[data-view="live_web"] .live-navigation .btn { min-height: 36px; }
+}
+@media (min-width: 600px) and (min-height: 700px) {
+  .view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
+    min-height: min(52vh, 480px);
+  }
+}
+/* Very narrow phones */
+@media (max-width: 340px) {
+  .view[data-view="live_web"] .live-navigation {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .view[data-view="live_web"] .live-compose-keys {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

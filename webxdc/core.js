@@ -156,8 +156,23 @@ function savePrefs() {
 }
 
 function systemLang() {
-  const first = (navigator.languages && navigator.languages[0]) || navigator.language || "";
-  return first.toLowerCase().split("-")[0] === "es" ? "es" : "en";
+  const pool = [];
+  try {
+    if (navigator.languages && navigator.languages.length) pool.push(...navigator.languages);
+  } catch (_e) {}
+  try {
+    if (navigator.language) pool.push(navigator.language);
+  } catch (_e) {}
+  try {
+    if (navigator.userLanguage) pool.push(navigator.userLanguage); // legacy Android WebView
+  } catch (_e) {}
+  for (const raw of pool) {
+    const tag = String(raw || "").toLowerCase().replace("_", "-");
+    const primary = tag.split("-")[0];
+    if (primary === "es" || primary === "spa") return "es";
+    if (primary === "en" || primary === "eng") return "en";
+  }
+  return "en";
 }
 
 function lang() {
