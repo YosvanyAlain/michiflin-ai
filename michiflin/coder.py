@@ -451,6 +451,9 @@ def system_prompt(locale: str, can_run: bool) -> str:
         f"of {MAX_FILES} files, {MAX_FILE} bytes per file, and {MAX_TOTAL} bytes total; stay within them and say if a limit prevents completion. "
         "Split substantial projects across multiple steps and write complete files. Add a useful README when appropriate.\n"
         f"- Write user-facing text, comments and the README in {language} unless the user asks otherwise.\n"
+        "- When asked for a tool, utility or small program: ship a complete runnable project (entry point, "
+        "minimal deps, brief usage in comments). Prefer the standard library. Split multi-file tools by role; "
+        "no stubs, no pseudo-code left as TODOs for the core path.\n"
         + verify
     )
 

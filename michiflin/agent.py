@@ -337,42 +337,41 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
             collab_scope = scope.split(":", 1)[0] if scope else ""
             if collab_agent.authorized(collab_scope):
                 chat.text(chat_id, tr(locale,
-                    "Soy Michiflin AI: me llamo así en honor a un gato negro callejero rescatado—curioso, calmado y práctico. "
-                    "Aquí la IA local coordina; si hace falta puedo apoyarme en modelos o APIs autorizadas (búsqueda, código, imagen) "
-                    "según la configuración del bot. Eso puede enviar datos a esos servicios y las APIs personales pueden generar cargos. "
-                    "Di «solo local» en una tarea si no quieres salidas externas. La búsqueda pública manda tu consulta al buscador. "
-                    "Puedo conversar, redactar, explicar, traducir, calcular, clima, tasas y más; no inicio sesión ni actúo en cuentas ajenas.",
-                    "I'm Michiflin AI—named after a small black street-rescue cat: curious, calm and practical. "
-                    "Local AI coordinates here; when needed I may use authorized external models or APIs (search, code, images) "
-                    "per the bot's settings. That can send data to those services, and personal APIs may incur charges. "
-                    "Say “local only” on a task if you want no external calls. Public search sends your query to the search provider. "
-                    "I can chat, write, explain, translate, calculate, check weather and rates, and more; I don't log into your accounts."))
+                    "Soy Michiflin AI, el asistente de este bot en Delta Chat. "
+                    "La IA local coordina las respuestas; cuando haga falta puedo usar modelos o APIs autorizadas "
+                    "(búsqueda, código, imagen) según la configuración. Eso puede enviar datos a esos servicios "
+                    "y las APIs personales pueden generar cargos. Escribe «solo local» si no quieres salidas externas. "
+                    "Puedo conversar, redactar, explicar, traducir, calcular, clima y tasas. "
+                    "No inicio sesión ni actúo en cuentas ajenas.",
+                    "I'm Michiflin AI, the assistant for this Delta Chat bot. "
+                    "Local AI coordinates replies; when needed I may use authorized models or APIs "
+                    "(search, code, images) per configuration. That can send data outward and personal APIs may incur charges. "
+                    "Write “local only” if you want no external calls. "
+                    "I can chat, write, explain, translate, calculate, and check weather and rates. "
+                    "I don't log into your accounts."))
                 return
             chat.text(chat_id, tr(
                 locale,
-                "Soy Michiflin AI, llamado así por un gato negro callejero rescatado. En este modo uso IA local: "
-                "conversamos, redactamos y programamos sin gastar cuotas de proveedores de IA. "
-                "También puedo buscar fuentes públicas (la consulta va al buscador), resumir, traducir, calcular "
-                "y consultar clima, noticias y tasas. Puedo equivocarme; no ejecuto código remoto ni acciones privadas. "
-                "Para proyectos grandes usa Programador.",
-                "I'm Michiflin AI, named after a black street-rescue cat. In this mode I use local AI only: "
-                "we can chat, write and code without spending AI-provider quota. "
-                "I can also search public sources (your query goes to the search provider), summarize, translate, "
-                "calculate and check weather, news and rates. I can be wrong; I don't run remote code or private actions. "
-                "Use Coder for larger projects."))
+                "Soy Michiflin AI. En este modo uso solo IA local: conversación, redacción y ayuda con código "
+                "sin gastar cuotas de proveedores de IA. También puedo buscar fuentes públicas (la consulta va al buscador), "
+                "resumir, traducir, calcular y consultar clima, noticias y tasas. "
+                "Puedo equivocarme; no ejecuto acciones privadas. Para proyectos grandes usa Programador.",
+                "I'm Michiflin AI. In this mode I use local AI only: chat, writing and code help "
+                "without spending AI-provider quota. I can also search public sources (your query goes to the provider), "
+                "summarize, translate, calculate and check weather, news and rates. "
+                "I can be wrong; I don't perform private actions. Use Coder for larger projects."))
             return
         chat.text(chat_id, tr(
             locale,
-            "Soy Michiflin AI—nombre en honor a un gato negro callejero rescatado. Ahora trabajo solo con herramientas "
-            "gratuitas, sin modelo de IA ni cuotas:\n"
-            "• Buscar en la web y citar frases útiles\n• Wikipedia y resúmenes\n• Traducir y calcular\n"
-            "• Clima, tasa informal y noticias\n• Abrir enlaces y buscar videos\n\n"
-            "Prueba: «clima en La Habana», «convierte 5 km a millas», «traduce al inglés buenos días». "
+            "Soy Michiflin AI. Ahora trabajo solo con herramientas gratuitas, sin modelo de IA:\n"
+            "• Búsqueda web y extractos\n• Wikipedia y resúmenes\n• Traducir y calcular\n"
+            "• Clima, tasas y noticias\n• Enlaces y videos\n\n"
+            "Ejemplos: «clima en La Habana», «convierte 5 km a millas», «traduce al inglés buenos días». "
             "Di «más» para ampliar. Para redactar con modelo, cambia a Con IA; para proyectos, Programador.",
-            "I'm Michiflin AI—named after a black street-rescue cat. Right now I only use free tools, no AI model or quota:\n"
-            "• Web search with useful excerpts\n• Wikipedia and summaries\n• Translate and calculate\n"
-            "• Weather, informal rates and news\n• Open links and find videos\n\n"
-            "Try: “weather in Havana”, “convert 5 km to miles”, “translate to Spanish good morning”. "
+            "I'm Michiflin AI. Right now I only use free tools, no AI model:\n"
+            "• Web search and excerpts\n• Wikipedia and summaries\n• Translate and calculate\n"
+            "• Weather, rates and news\n• Links and videos\n\n"
+            "Examples: “weather in Havana”, “convert 5 km to miles”, “translate to Spanish good morning”. "
             "Say “more” to expand. For model writing switch to With AI; for projects use Coder."))
         return
     if answer_inline.is_continue(stripped) or FOLLOW_MORE.match(stripped) or FOLLOW_SUMMARY.match(stripped):

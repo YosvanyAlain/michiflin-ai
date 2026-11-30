@@ -3140,7 +3140,8 @@ function youtubeCard(item, audioOnly = false) {
         h("button", { class: "chip action", onclick: () => qualitySheet("audio", item.url) }, icon("audio"), t("act_audio")),
         h("button", { class: "chip action", onclick: () => runAction("info", item.url) }, icon("info"), t("media_inspect")),
         !audioOnly ? h("button", { class: "chip action", onclick: () => go("transcript", { url: item.url }) }, icon("subtitles"), t("act_transcript")) : null,
-        h("button", { class: "chip action", onclick: () => openLiveAddress(item.url) }, icon("web"), t("live_result_open")))));
+        h("button", { class: "chip action", onclick: () => openLiveAddress(item.url) }, icon("web"), t("live_result_open")),
+        h("button", { class: "chip action", onclick: () => copyText(item.url) }, icon("copy"), t("copy_link")))));
 }
 
 function youtubePages(box, query, audioOnly = false, startPage = 1) {
@@ -3286,10 +3287,14 @@ VIEWS.music_item = {
       ...(data.files.length ? data.files.map((file) => h("article", { class: "card row music-file" },
         h("div", { class: "grow" }, h("b", {}, file.title), h("small", { class: "muted" },
           [file.format, file.bitrate || "", file.size ? fmtSize(file.size) : ""].filter(Boolean).join(" · "))),
-        h("button", { class: "btn primary small", onclick: () => runAction("download", file.url) }, icon("downloads"), t("download_original"))))
+        h("div", { class: "chips" },
+          h("button", { class: "btn primary small", onclick: () => runAction("download", file.url) }, icon("downloads"), t("download_original")),
+          h("button", { class: "btn ghost small", onclick: () => copyText(file.url) }, icon("copy"), t("copy_link")))))
         : [empty(t("music_no_files"), "audio")]),
       data.more ? h("p", { class: "muted small" }, t("music_more_files")) : null,
-      h("button", { class: "btn ghost", onclick: () => openLiveAddress(data.page) }, icon("web"), t("music_open_source"))
+      h("div", { class: "row wrap" },
+        h("button", { class: "btn ghost", onclick: () => openLiveAddress(data.page) }, icon("web"), t("music_open_source")),
+        data.page ? h("button", { class: "btn ghost", onclick: () => copyText(data.page) }, icon("copy"), t("copy_link")) : null)
     ), { label: t("loading_page") });
   },
 };
