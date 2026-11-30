@@ -19,20 +19,29 @@ function fitLiveWorkspace(alignFocused = false) {
   const main = document.querySelector('.view[data-view="live_web"]');
   const work = main && main.querySelector(".live-workspace");
   if (!work || work.hidden) return;
-  const rect = main.getBoundingClientRect(), viewport = window.visualViewport;
+  const viewport = window.visualViewport;
+  const layoutH = window.innerHeight || document.documentElement.clientHeight || 0;
+  const visualH = viewport ? viewport.height : layoutH;
+  // Keyboard open when the visual viewport is clearly shorter than the layout viewport.
+  const keyboard = !!(viewport && layoutH > 0 && visualH < layoutH * 0.78);
+  const rect = main.getBoundingClientRect();
   const top = Math.max(rect.top, viewport ? viewport.offsetTop : 0);
-  const bottom = Math.min(rect.bottom, viewport ? viewport.offsetTop + viewport.height : window.innerHeight);
-  const height = Math.max(160, Math.min(720, Math.floor(bottom - top - 12)));
+  const bottom = Math.min(rect.bottom, viewport ? viewport.offsetTop + viewport.height : layoutH);
+  // Leave a little air above the tab bar / home indicator; never crush under 200px
+  // unless the keyboard is open (then allow a tighter but usable stack).
+  const floor = keyboard ? 180 : 220;
+  const height = Math.max(floor, Math.min(720, Math.floor(bottom - top - 8)));
   work.style.height = height + "px";
-  // Short visual viewports need space for a readable two-line status without
-  // hiding the input. Normal-height screens keep the larger touch targets.
-  work.classList.toggle("live-compact", height < 260);
+  work.style.maxHeight = height + "px";
+  work.classList.toggle("live-keyboard", keyboard);
+  work.classList.toggle("live-compact", !keyboard && height < 300);
   if (alignFocused && work.contains(document.activeElement)) {
     requestAnimationFrame(() => {
       if (!work.isConnected || work.hidden) return;
       const current = window.visualViewport;
       const visibleTop = Math.max(main.getBoundingClientRect().top, current ? current.offsetTop : 0);
-      main.scrollTop += work.getBoundingClientRect().top - visibleTop;
+      const delta = work.getBoundingClientRect().top - visibleTop;
+      if (Math.abs(delta) > 4) main.scrollTop += delta;
     });
   }
 }
@@ -201,7 +210,7 @@ VIEWS.live_web = {
     const picture = h("img", { class: "live-screen", alt: t("live_screen"), hidden: true, draggable: "false" });
     const screenBox = h("div", { class: "live-screen-box", hidden: true, tabindex: "0", role: "region", "aria-label": t("live_screen") }, picture);
     const viewSettings = h("div", { class: "stack live-settings" });
-    const secret = field({ type: "password", placeholder: t("live_type_placeholder"), autocomplete: "off",
+    const secret = field({ type: "password", placeholder: t("live_type_placeholder_short") || t("live_type_placeholder"), autocomplete: "off",
       "aria-label": t("live_type_label"), enterkeyhint: "send" });
     const address = field({ type: "url", value: params.url, maxlength: "4096", placeholder: t("live_address"), "aria-label": t("live_address") });
     const controls = h("details", { class: "live-extra-controls live-options", hidden: true },
