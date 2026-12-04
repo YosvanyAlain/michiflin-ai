@@ -262,7 +262,8 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
                 page = browser.new_page(viewport=viewport, locale=language, has_touch=touch)
                 page.add_init_script(f"window.__fixtureAdmin = true; window.__realAccess = {str(real_access).lower()}; window.__realPersonal = {str(real_personal).lower()}; window.__realFilekit = {str(real_filekit).lower()}; window.__realDelivery = {str(bool(delivery_handler)).lower()}; window.__realOfficial = {str(bool(official_handler)).lower()};")
                 if not show_tour and not legacy_package:
-                    page.add_init_script("try{if(localStorage.getItem('mf.tour_done')===null)localStorage.setItem('mf.tour_done','true');if(localStorage.getItem('mf.changelog.seen')===null)localStorage.setItem('mf.changelog.seen',JSON.stringify('6.0.0'));}catch(_){}")
+                    from michiflin import __version__ as _cur_ver
+                    page.add_init_script(f"try{{if(localStorage.getItem('mf.tour_done')===null)localStorage.setItem('mf.tour_done','true');if(localStorage.getItem('mf.changelog.seen')===null)localStorage.setItem('mf.changelog.seen',JSON.stringify({_cur_ver!r}));}}catch(_){{}}")
                 if init_script:
                     page.add_init_script(init_script)
                 page.on("pageerror", lambda error: errors.append(str(error)))

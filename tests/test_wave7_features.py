@@ -25,7 +25,7 @@ def _minimal_pdf_bytes() -> bytes:
 
 
 def test_version_bumped_to_6():
-    assert __version__ == "6.0.0"
+    assert __version__.startswith("6.")
 
 
 def test_ghmodels_retired_and_nvidia_cohere_supported(monkeypatch):
@@ -89,7 +89,7 @@ def test_first_run_tour_appears_once_and_upgrade_changelog_once():
         page.locator(".quick-tour .btn.ghost").first.click()
         page.locator(".quick-tour").wait_for(state="detached", timeout=4000)
         assert page.evaluate("localStorage.getItem('mf.tour_done')") == "true"
-        assert page.evaluate("localStorage.getItem('mf.changelog.seen')") == '"6.0.0"'
+        assert page.evaluate("localStorage.getItem('mf.changelog.seen')") == f'"{__version__}"'
         # Reload must NOT show tour or changelog again
         page.reload(wait_until="domcontentloaded")
         page.wait_for_function("window.__michiflinStartupDone === true", timeout=10000)
@@ -101,7 +101,7 @@ def test_first_run_tour_appears_once_and_upgrade_changelog_once():
         page.reload(wait_until="domcontentloaded")
         page.wait_for_function("window.__michiflinStartupDone === true", timeout=10000)
         page.locator(".whatsnew-sheet").wait_for(state="visible", timeout=5000)
-        assert "6.0.0" in page.locator(".whatsnew-sheet").inner_text()
+        assert __version__ in page.locator(".whatsnew-sheet").inner_text()
         page.locator(".whatsnew-sheet .btn.primary").click()
         page.locator(".whatsnew-sheet").wait_for(state="detached", timeout=4000)
         # Reload again -> silent
@@ -119,7 +119,7 @@ def test_settings_changelog_and_upgraded_help_search():
         page.locator(".settings-whatsnew").wait_for(state="visible")
         page.locator(".settings-whatsnew").click()
         assert page.locator(".cl-release").count() >= 3
-        assert "6.0.0" in page.locator(".cl-release").first.inner_text()
+        assert __version__ in page.locator(".cl-release").first.inner_text()
         # Help center with live search
         page.evaluate("go('help')")
         page.locator(".help-search").fill("PDF")

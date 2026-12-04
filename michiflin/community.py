@@ -46,23 +46,48 @@ def _checkpoint() -> None:
         state_backup.save(rotate=False)
 
 
-def record(address: str) -> dict[str, Any] | None:
-    """An independent snapshot; provisional, malformed and inactive grants fail closed."""
+def _valid_entry(entry: Any) -> bool:
+    if (not isinstance(entry, dict) or entry.get("active") is not True or entry.get("banned") is True
+            or not _STAMP.fullmatch(str(entry.get("stamp") or ""))
+            or not _KEY.fullmatch(str(entry.get("key") or ""))):
+        return False
+    try:
+        return int(entry.get("chat") or 0) > 9
+    except (TypeError, ValueError):
+        return False
+
+
+def _locate_locked(address: str) -> tuple[str, dict[str, Any]] | None:
+    """Find a record by primary address OR any verified multi-relay alias."""
+    address = _address(address)
+    if not address or address in _pending:
+        return None
+    records = _records()
+    direct = records.get(address)
+    if _valid_entry(direct):
+        return address, direct
+    for primary, entry in records.items():
+        if primary in _pending or not _valid_entry(entry):
+            continue
+        aliases = entry.get("aliases")
+        if isinstance(aliases, list) and address in aliases:
+            return primary, entry
+    return None
+
+
+def canonical_address(address: str) -> str:
+    """Map any verified relay alias back to the primary grant key (lowercase)."""
     address = _address(address)
     with state.lock:
-        if address in _pending:
-            return None
-        entry = _records().get(address)
-        if (not isinstance(entry, dict) or entry.get("active") is not True or entry.get("banned") is True
-                or not _STAMP.fullmatch(str(entry.get("stamp") or ""))
-                or not _KEY.fullmatch(str(entry.get("key") or ""))):
-            return None
-        try:
-            if int(entry.get("chat") or 0) <= 9:
-                return None
-        except (TypeError, ValueError):
-            return None
-        return dict(entry)
+        found = _locate_locked(address)
+        return found[0] if found else address
+
+
+def record(address: str) -> dict[str, Any] | None:
+    """An independent snapshot; provisional, malformed and inactive grants fail closed."""
+    with state.lock:
+        found = _locate_locked(address)
+        return dict(found[1]) if found else None
 
 
 def allowed(address: str) -> bool:
@@ -77,23 +102,79 @@ def stamp(address: str) -> str:
 def addresses() -> list[str]:
     with state.lock:
         names = list(_records())
-    return sorted(name for name in names if record(name))
+    return sorted(name for name in names if _valid_entry(_records().get(name)))
 
 
 def blocked_addresses() -> list[str]:
     with state.lock:
-        return sorted(name for name, entry in _records().items()
-                      if isinstance(entry, dict) and entry.get("banned") is True)
+        out: set[str] = set()
+        for name, entry in _records().items():
+            if isinstance(entry, dict) and entry.get("banned") is True:
+                out.add(name)
+                for alias in entry.get("aliases") or []:
+                    if isinstance(alias, str) and alias:
+                        out.add(alias)
+        return sorted(out)
 
 
-def matches(address: str, chat_id: int, fingerprint: str) -> bool:
+def key_banned(fingerprint: str) -> bool:
     from . import identity_guard
-    entry = record(address)
     digest = identity_guard._key_digest(fingerprint)
+    if not digest:
+        return False
+    with state.lock:
+        return any(
+            isinstance(entry, dict) and entry.get("banned") is True
+            and hmac.compare_digest(str(entry.get("key") or ""), digest)
+            for entry in _records().values()
+        )
+
+
+def matches(address: str, chat_id: int, fingerprint: str, *, learn: bool = True) -> bool:
+    """Verify (chat_id, OpenPGP key_digest); optionally auto-link rotated multi-relay addresses.
+
+    Delta Chat 2.62+ profiles use 3-4 Chatmail relays and rotate contact.address
+    automatically while preserving the exact OpenPGP key fingerprint and 1:1 chat_id.
+    Only addresses reported directly by Delta Chat Core (`learn=True`) are auto-linked;
+    caller-supplied expected addresses must already exist (`learn=False`).
+    A key change or banned key always fails closed.
+    """
+    from . import identity_guard
+    digest = identity_guard._key_digest(fingerprint)
+    if not digest:
+        return False
+    addr = _address(address)
     try:
-        return bool(entry and digest and int(entry["chat"]) == int(chat_id)
-                    and hmac.compare_digest(str(entry["key"]), digest))
+        cid = int(chat_id)
     except (TypeError, ValueError):
+        return False
+    with state.lock:
+        # 1. Fast path: primary address or already-known relay alias.
+        found = _locate_locked(addr)
+        if found:
+            _primary, entry = found
+            return int(entry["chat"]) == cid and hmac.compare_digest(str(entry["key"]), digest)
+        if not learn:
+            return False
+        # 2. Multi-relay rotation path: same chat_id + exact same verified OpenPGP key.
+        for primary, entry in _records().items():
+            if primary in _pending or not _valid_entry(entry):
+                continue
+            if int(entry["chat"]) == cid and hmac.compare_digest(str(entry["key"]), digest):
+                if addr and _ADDRESS.fullmatch(addr) and addr != primary:
+                    aliases = entry.setdefault("aliases", [])
+                    if not isinstance(aliases, list):
+                        aliases = []
+                        entry["aliases"] = aliases
+                    if addr not in aliases:
+                        aliases.append(addr)
+                        if len(aliases) > 12:
+                            del aliases[:-12]
+                        try:
+                            state.save()
+                        except Exception:
+                            pass
+                return True
         return False
 
 

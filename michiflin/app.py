@@ -178,20 +178,64 @@ def _inbox() -> dict[str, int]:
     return state.data.setdefault("inbox", {})
 
 
+def _maybe_leave_group(rpc: Any, accid: int, chat_id: int) -> bool:
+    """Silently leave a group when public group tools are disabled. Never send a message."""
+    if os.getenv("GROUP_PUBLIC_TOOLS", "0") == "1" or not config.AUTO_LEAVE_GROUPS:
+        return False
+    try:
+        rpc.remove_contact_from_chat(accid, int(chat_id), 1)  # SpecialContactId.SELF == 1
+        log.info("left group chat %s (private-only mode)", chat_id)
+        return True
+    except Exception as exc:
+        log.debug("could not leave group chat %s (%s); ignoring silently", chat_id, type(exc).__name__)
+        return False
+
+
+def _leave_existing_groups(bot: Any, accid: int) -> None:
+    """One-shot startup sweep: quietly leave any groups when private-only mode is active."""
+    if os.getenv("GROUP_PUBLIC_TOOLS", "0") == "1" or not config.AUTO_LEAVE_GROUPS:
+        return
+    try:
+        seen: set[int] = set()
+        for flags in (0, 1):  # normal (incl. contact requests) & archived
+            try:
+                for raw in bot.rpc.get_chatlist_entries(accid, flags, None, None):
+                    cid = int(raw)
+                    if cid > 9:
+                        seen.add(cid)
+            except Exception:
+                continue
+        for cid in list(seen)[:400]:
+            try:
+                info = bot.rpc.get_basic_chat_info(accid, cid)
+                kind = getattr(info, "chat_type", "")
+                if str(getattr(kind, "value", kind)) == "Group" and getattr(info, "is_self_in_chat", True) is not False:
+                    _maybe_leave_group(bot.rpc, accid, cid)
+            except Exception:
+                continue
+    except Exception as exc:
+        log.debug("group startup sweep deferred (%s)", type(exc).__name__)
+
+
 def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
     """Decide whether a message needs work; raises on transient RPC failures so it is retried later."""
+    info = bot.rpc.get_basic_chat_info(accid, msg.chat_id)
+    kind = getattr(info, "chat_type", "")
+    kind_str = str(getattr(kind, "value", kind))
+    if kind_str != "Single":
+        if kind_str == "Group":
+            if os.getenv("GROUP_PUBLIC_TOOLS", "0") == "1":
+                if msg.from_id not in (0, 1, 2) and not getattr(msg, "is_info", False):
+                    from . import group_tools
+                    group_tools.offer(bot, accid, msg, info)
+            else:
+                _maybe_leave_group(bot.rpc, accid, int(msg.chat_id))
+        return None
     if msg.from_id in (0, 1, 2) or getattr(msg, "is_info", False):
         return None
     recovery = state.data.get("flags", {}).get("lightweight_recovery", {})
     if isinstance(recovery, dict) and str(getattr(msg, "id", "")) in recovery.get("skip_message_ids", []):
         return None  # old uncheckpointed work requires a new explicit request
-    info = bot.rpc.get_basic_chat_info(accid, msg.chat_id)
-    kind = getattr(info, "chat_type", "")
-    if str(getattr(kind, "value", kind)) != "Single":
-        if str(getattr(kind, "value", kind)) == "Group":
-            from . import group_tools
-            group_tools.offer(bot, accid, msg, info)
-        return None
     text = (msg.text or "").strip()
     if not text and not getattr(msg, "file", None):
         return None
@@ -201,6 +245,8 @@ def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
     if not identity_guard.authorized_chat(bot.rpc, accid, int(msg.chat_id), address,
                                           contact_id=int(msg.from_id), message=msg):
         return None
+    from . import community
+    address = community.canonical_address(address)
     grant_stamp = access.session_stamp(address)
     state.act_as(address)
     locale = _locale(text or str(getattr(msg, "file_name", "")), msg.chat_id)
@@ -908,6 +954,7 @@ def on_start(bot: Any, args: Any) -> None:
     _pool.submit(owner_recovery.deliver_requested_refresh)
     _pool.submit(_bootstrap_verified_owner, bot, accid)
     _pool.submit(_bootstrap_email_recovery, bot, accid)
+    _pool.submit(_leave_existing_groups, bot, accid)
     if config.INVITE_AUTO_ACCESS:
         _join_pool.submit(_bootstrap_invitees, bot, accid)
     threading.Thread(target=_catch_up, args=(bot, accid), name="catch-up", daemon=True).start()

@@ -228,18 +228,35 @@ def authorized_chat(rpc: Any, account: int, chat_id: int, address: str,
         contact = rpc.get_contact(account, int(members[0]))
         actual = str(contact.address or "").strip().casefold()
         expected = str(address or "").strip().casefold()
-        if (not expected or actual != expected or contact.is_key_contact is not True or contact.e2ee_avail is not True):
+        if contact.is_key_contact is not True or contact.e2ee_avail is not True:
             return False
         if message is not None and (int(message.chat_id) != int(chat_id) or int(message.from_id) != int(members[0])
                                     or message.show_padlock is not True):
             return False
-        if config.INVITE_AUTO_ACCESS and not config.is_owner_admin(expected):
+        if config.INVITE_AUTO_ACCESS and not config.is_owner_admin(expected) and not config.is_owner_admin(actual):
             if _inspect_recovery:
                 return False
             from . import community
             fingerprint = contact_fingerprint(rpc, account, int(members[0]))
-            return bool(info.is_contact_request is False and contact.is_verified is True and contact.verifier_id == 1
-                        and community.matches(expected, chat_id, fingerprint))
+            # Multi-relay Delta Chat (2.62+): a user with 3-4 relays can rotate contact.address
+            # while keeping the exact same verified OpenPGP key fingerprint and 1:1 chat_id.
+            if not (info.is_contact_request is False and contact.is_verified is True and contact.verifier_id == 1):
+                return False
+            if community.key_banned(fingerprint):
+                return False
+            probe = actual or expected
+            if actual and expected and actual != expected:
+                return bool(community.matches(expected, chat_id, fingerprint, learn=False)
+                            and community.matches(actual, chat_id, fingerprint, learn=True))
+            return bool(probe and community.matches(probe, chat_id, fingerprint, learn=bool(actual)))
+        if not expected or actual != expected:
+            # Allow verified owner relay rotation when explicitly enabled and OWNER_PGP_FINGERPRINT matches.
+            expected_fp = normalize_fingerprint(config.OWNER_PGP_FINGERPRINT)
+            if not (getattr(config, "OWNER_ALLOW_RELAY_ROTATION", False) and expected_fp
+                    and config.is_owner_admin(expected)
+                    and contact.is_verified is True and contact.verifier_id == 1
+                    and hmac.compare_digest(contact_fingerprint(rpc, account, int(members[0])), expected_fp)):
+                return False
         if config.EMAIL_KEY_RECOVERY:
             from . import admin
             if admin.is_allowed(expected):

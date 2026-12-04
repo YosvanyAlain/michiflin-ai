@@ -55,6 +55,7 @@ function installLazyView(name, scripts, tab, titleKey) {
 installLazyView("coder", ["brands.js", "coder.js"], "ai", "coder");
 installLazyView("live_web", ["live.js"], "web", "live_title");
 installLazyView("books", ["book-original.js", "books.js"], "apps", "tile_books");
+installLazyView("community", ["views/community.js"], "apps", "community_title");
 
 // Keep the latest request markers in memory as well: local storage may reject
 // a marker after the bridge has already saved and sent the tracked request.
@@ -258,6 +259,7 @@ function back() {
 }
 
 function render(scroll = 0) {
+  if (current.view !== "community" && window.CommunityApp) window.CommunityApp.stopPolling();
   try { renderView(scroll); }
   catch (_) {
     // Local UI recovery only: no paid request, retry, reset or data deletion.
@@ -2016,207 +2018,9 @@ VIEWS.home = {
   },
 };
 
-const APP_VERSION = "6.0.0";
-const APP_CHANGELOG = [
-  {
-    version: "6.0.0",
-    date: "2026-12",
-    headline: { es: "Lector integrado, Biblioteca PDF, Tour y Novedades", en: "Built-in reader, PDF Library, Tour & What's new" },
-    items: [
-      { kind: "new", es: "Lector offline de libros dentro de la miniapp para PDF, EPUB y TXT (zoom, tonos Claro/Sepia/Noche, búsqueda, marcadores, progreso guardado y lectura en voz alta local).", en: "Offline in-app book reader for PDF, EPUB and TXT (zoom, Light/Sepia/Night tones, in-book search, bookmarks, saved progress and local read-aloud)." },
-      { kind: "new", es: "Tour guiado interactivo en el primer inicio (deslizable, solo aparece una vez y se puede repetir desde Ayuda o Ajustes).", en: "Interactive first-launch guided tour (swipeable, shown once automatically and replayable from Help or Settings)." },
-      { kind: "new", es: "Sección de Novedades por versión en Configuración y aviso automático único al actualizar.", en: "Versioned What's new section in Settings plus a one-time notice after each upgrade." },
-      { kind: "improved", es: "Biblioteca prioriza PDF por defecto con selector rápido para EPUB, TXT o Todos; eliminadas las etiquetas de temas regionales.", en: "Library prioritizes PDF by default with a quick picker for EPUB, TXT or All; removed country-specific topic chips." },
-      { kind: "improved", es: "Centro de Ayuda rediseñado con buscador instantáneo, accesos directos y ejemplos prácticos.", en: "Redesigned Help center with instant search, quick shortcuts and practical examples." },
-      { kind: "improved", es: "Animación de inicio optimizada para Android WebView (tamaños consistentes, carga síncrona del icono y composición GPU).", en: "Startup splash animation optimized for Android WebView (stable sizing, synchronous icon paint and GPU compositing)." },
-      { kind: "improved", es: "Soporte opcional listo para proveedores gratuitos NVIDIA NIM y Cohere; retirado limpiamente GitHub Models (cerrado por GitHub el 30/07/2026).", en: "Optional support ready for NVIDIA NIM and Cohere free tiers; cleanly retired GitHub Models (shut down by GitHub on 2026-07-30)." },
-      { kind: "fixed", es: "Cierre estricto de miniapps antiguas: solo la versión actual puede comunicarse con el bot.", en: "Strict legacy miniapp fencing: only the current release can communicate with the bot." },
-    ],
-  },
-  {
-    version: "5.5.0",
-    date: "2026-12",
-    headline: { es: "8 catálogos de libros, 15 utilidades y Agente autónomo", en: "8 book catalogues, 15 utilities & Autonomous Agent" },
-    items: [
-      { kind: "new", es: "OpenAlex y arXiv añadidos a la Biblioteca (8 catálogos abiertos y descargables).", en: "Added OpenAlex and arXiv to Library (8 open downloadable catalogues)." },
-      { kind: "new", es: "15 Utilidades integradas (12 herramientas 100% sin conexión y sin guardar historial de entradas).", en: "15 integrated Utilities (12 strictly offline, stateless tools)." },
-      { kind: "improved", es: "Smart Agent multi-paso con clima, Wikipedia, tasas y cálculo en una sola consulta.", en: "Multi-step Smart Agent combining weather, Wikipedia, rates and calculations in a single query." },
-    ],
-  },
-  {
-    version: "5.4.0",
-    date: "2026-11",
-    headline: { es: "Rediseño visual, Web | Live y panorama de IA", en: "Visual redesign, Web | Live & AI overview" },
-    items: [
-      { kind: "new", es: "Interfaz renovada con estilos visuales, acentos de color y modo oscuro afinado.", en: "Refreshed interface with visual styles, accent colors and refined dark mode." },
-      { kind: "improved", es: "Separación clara entre búsqueda Web y navegador interactivo Live.", en: "Clear separation between Web search and interactive Live browser." },
-      { kind: "improved", es: "Panorama en vivo de cuotas y disponibilidad de modelos IA.", en: "Live AI quota and model availability overview." },
-    ],
-  },
-];
-
-function renderChangelogNodes(releases) {
-  const es = lang() !== "en";
-  const badgeText = {
-    new: es ? "Nuevo" : "New",
-    improved: es ? "Mejorado" : "Improved",
-    fixed: es ? "Corregido" : "Fixed",
-  };
-  return releases.map((rel, idx) => h("article", { class: "card cl-release" + (idx === 0 ? " is-latest" : "") },
-    h("div", { class: "cl-head" },
-      h("span", { class: "chip" + (idx === 0 ? " ok" : " subtle") }, "v" + rel.version),
-      idx === 0 ? h("span", { class: "cl-current" }, es ? "Versión actual" : "Current") : null,
-      h("small", { class: "muted" }, rel.date)),
-    h("h3", { class: "cl-title" }, es ? rel.headline.es : rel.headline.en),
-    h("ul", { class: "cl-list" }, rel.items.map(item => h("li", {},
-      h("span", { class: "cl-badge", "data-kind": item.kind }, badgeText[item.kind] || item.kind),
-      h("span", {}, es ? item.es : item.en))))));
-}
-
-function openWhatsNewSheet(markSeen = true) {
-  const es = lang() !== "en";
-  const latest = APP_CHANGELOG[0];
-  const dismiss = () => { if (markSeen) store.set("changelog.seen", APP_VERSION); closeSheet(); };
-  const body = h("div", { class: "whatsnew-sheet" },
-    ...renderChangelogNodes([latest]),
-    h("div", { class: "row end wrap" },
-      h("button", { class: "btn ghost", onclick: () => { dismiss(); go("changelog"); } }, es ? "Ver historial" : "Full history"),
-      h("button", { class: "btn primary", onclick: dismiss }, es ? "Entendido" : "Got it")));
-  openSheet(es ? `Novedades · v${latest.version}` : `What's new · v${latest.version}`, body,
-    () => { if (markSeen) store.set("changelog.seen", APP_VERSION); });
-}
-
-VIEWS.changelog = {
-  tab: "home",
-  title: () => lang() === "en" ? "What's new" : "Novedades",
-  render(main) {
-    const es = lang() !== "en";
-    const activeVer = cache.version || APP_VERSION;
-    store.set("changelog.seen", APP_VERSION);
-    add(main,
-      h("div", { class: "card cl-hero" },
-        h("div", { class: "row" },
-          h("span", { class: "space-icon", "data-tone": "info" }, icon("info")),
-          h("div", { class: "grow" },
-            h("b", {}, `Michiflin AI v${activeVer}`),
-            h("p", { class: "muted small" }, es
-              ? "Historial de mejoras, funciones nuevas y correcciones de cada versión."
-              : "History of improvements, new features and fixes for each release."))),
-        h("button", { class: "btn ghost small", onclick: () => onboarding(true) }, icon("apps"), " ", es ? "Repetir tour" : "Replay tour")),
-      ...renderChangelogNodes(APP_CHANGELOG));
-  },
-};
-
-const HELP = [["how", "info"], ["ai", "ai"], ["web", "web"], ["rates", "rates"], ["coder", "code"], ["downloads", "downloads"], ["join", "join"], ["save", "bolt"], ["privacy", "shield"]];
-
-VIEWS.help = {
-  tab: "home",
-  title: () => t("help_title"),
-  render(main) {
-    const es = lang() !== "en";
-    const activeVer = cache.version || APP_VERSION;
-    const extraTopics = [
-      {
-        id: "books",
-        glyph: "book",
-        title: es ? "Biblioteca y lector integrado" : "Library & built-in reader",
-        body: es
-          ? "Busca libros y artículos libres en **8 catálogos** (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books y Wikisource). Prioriza **PDF por defecto**, y puedes cambiar a **EPUB**, **TXT** o **Todos**.\n\nAl guardar un libro en **Mi biblioteca**, toca **Leer** para abrirlo sin conexión dentro de la miniapp: PDF con zoom, tonos Claro/Sepia/Noche y búsqueda; EPUB paginado y seguro; TXT con tipografía, tamaño, marcadores y lectura en voz alta local."
-          : "Search free books and papers across **8 catalogues** (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books and Wikisource). **PDF is default**, and you can switch to **EPUB**, **TXT** or **All**.\n\nAfter saving a book to **My library**, tap **Read** to open it offline inside the miniapp: PDF with zoom, Light/Sepia/Night tones and search; safe paginated EPUB; TXT with font, size, bookmarks and local read-aloud.",
-        action: [es ? "Abrir Biblioteca" : "Open Library", () => go("books")],
-      },
-      {
-        id: "utilities",
-        glyph: "tools",
-        title: es ? "Utilidades sin conexión" : "Offline utilities",
-        body: es
-          ? "Desde **Apps → Utilidades** accedes a **15 herramientas** (12 funcionan 100% sin conexión y sin guardar historial): calculadora, conversor de unidades, divisor de cuentas, generador de códigos QR, notas rápidas, cronómetro, contraseñas, contador de texto y más."
-          : "Open **Apps → Utilities** for **15 tools** (12 work 100% offline with zero saved input history): calculator, unit converter, bill splitter, QR code generator, quick notes, timer, passwords, text counter and more.",
-        action: [es ? "Abrir Utilidades" : "Open Utilities", () => go("utilities")],
-      },
-      {
-        id: "live",
-        glyph: "web",
-        title: es ? "Web vs. Navegador Live" : "Web vs. Live browser",
-        body: es
-          ? "**Web** sirve para búsquedas rápidas, Wikipedia, noticias y leer páginas en modo ligero. **Live** abre un navegador interactivo con capturas y toques reales cuando una página requiere botones o navegación compleja."
-          : "**Web** gives fast search, Wikipedia, news and lightweight article reading. **Live** opens an interactive screenshot-based browser when a site requires buttons or richer navigation.",
-        action: [es ? "Abrir Web" : "Open Web", () => go("web")],
-      },
-      {
-        id: "commands",
-        glyph: "info",
-        title: es ? "Comandos rápidos en el chat" : "Quick chat commands",
-        body: es
-          ? "También puedes escribir directo en tu chat privado con el bot:\n- **/app** — recibir o actualizar a la miniapp más reciente\n- **/ai** texto — preguntar directo a la IA\n- **/model** — ver modelos y cuotas activas\n- **/image** texto — generar imagen\n- **/weather** ciudad · **/rate** — clima y tasas de referencia\n- **/help** — ayuda paginada en texto"
-          : "You can also type directly in your private chat with the bot:\n- **/app** — get or upgrade to the latest miniapp\n- **/ai** text — ask AI directly\n- **/model** — view active models and quotas\n- **/image** text — generate an image\n- **/weather** city · **/rate** — weather and reference rates\n- **/help** — paginated text help",
-      },
-    ];
-    const searchBox = field({
-      type: "search",
-      class: "help-search",
-      "aria-label": es ? "Buscar en la ayuda" : "Search help",
-      placeholder: es ? "Buscar tema, ej. PDF, cuotas, Live, /app…" : "Search topic, e.g. PDF, quotas, Live, /app…",
-    });
-    const list = h("div", { class: "help-list" });
-    const emptyMsg = h("p", { class: "muted small", hidden: true },
-      es ? "No hay secciones que coincidan con tu búsqueda." : "No help sections match your query.");
-    const entries = [
-      ...HELP.slice(0, 1).map(([key, glyph]) => ({ key, glyph, title: t(`help_${key}_t`), body: t(`help_${key}_b`), open: true })),
-      ...extraTopics.slice(0, 3).map(x => ({ key: x.id, glyph: x.glyph, title: x.title, body: x.body, action: x.action })),
-      ...HELP.slice(1).map(([key, glyph]) => ({
-        key, glyph, title: t(`help_${key}_t`), body: t(`help_${key}_b`),
-        action: key === "ai" ? [es ? "Abrir IA" : "Open AI", () => go("ai")]
-          : key === "rates" ? [es ? "Ver tasas" : "View rates", () => go("rates")]
-          : key === "coder" ? [es ? "Abrir Programador" : "Open Coder", () => go("coder")]
-          : key === "downloads" ? [es ? "Ver Descargas" : "View Downloads", () => go("downloads")] : null,
-      })),
-      { key: extraTopics[3].id, glyph: extraTopics[3].glyph, title: extraTopics[3].title, body: extraTopics[3].body },
-    ];
-    const cards = entries.map(item => {
-      const node = h("details", { class: "card help", open: !!item.open },
-        h("summary", {}, icon(item.glyph), h("b", {}, item.title), icon("down", "caret")),
-        rich(item.body, hooksFor()),
-        item.action ? h("div", { class: "help-card-action" },
-          h("button", { class: "btn ghost small", onclick: item.action[1] }, item.action[0], " ", icon("next"))) : null);
-      node.dataset.search = (item.title + " " + item.body).toLocaleLowerCase();
-      return node;
-    });
-    add(list, ...cards);
-    const applyFilter = () => {
-      const q = searchBox.value.trim().toLocaleLowerCase();
-      let visible = 0;
-      cards.forEach((node, idx) => {
-        const hit = !q || node.dataset.search.includes(q);
-        node.hidden = !hit;
-        if (hit) {
-          visible++;
-          node.open = q ? true : idx === 0;
-        }
-      });
-      emptyMsg.hidden = visible > 0;
-    };
-    searchBox.addEventListener("input", applyFilter);
-    add(main,
-      h("section", { class: "card help-hero" },
-        h("div", { class: "row" },
-          h("span", { class: "space-icon", "data-tone": "info" }, icon("help")),
-          h("div", { class: "grow" },
-            h("div", { class: "row tight" },
-              h("b", {}, es ? "Centro de ayuda" : "Help center"),
-              h("span", { class: "chip subtle" }, "v" + activeVer)),
-            h("small", { class: "muted" }, es
-              ? "Guía rápida, atajos y respuestas para aprovechar Michiflin AI."
-              : "Quick guide, shortcuts and answers to get the most out of Michiflin AI."))),
-        h("div", { class: "help-quick-row" },
-          h("button", { class: "btn primary small", onclick: () => onboarding(true) }, icon("apps"), " ", t("tour_again")),
-          h("button", { class: "btn ghost small", onclick: () => go("changelog") }, icon("info"), " ", es ? "Novedades" : "What's new"),
-          h("button", { class: "btn ghost small", onclick: () => go("ai") }, icon("ai"), " ", es ? "Modelos IA" : "AI models")),
-        searchBox),
-      emptyMsg,
-      list);
-  },
-};
+// Changelog & Help views live in webxdc/components/changelog.js and webxdc/views/help.js.
+registerChangelogView();
+registerHelpView();
 
 // ---------------------------------------------------------------------------
 // AI.
@@ -3763,7 +3567,10 @@ VIEWS.music_item = {
 VIEWS.apps = {
   title: () => t("tab_apps"),
   render(main) {
-    const extra = [["live", "tile_live", "web", { section: "live" }]];
+    const extra = [
+      ["users", "tile_community", "community"],
+      ["live", "tile_live", "web", { section: "live" }],
+    ];
     if (cache.admin) extra.push(["shield", "tile_admin", "admin"]);
     add(main, tiles(extra), h("p", { class: "note" }, icon("info"), t("apps_hint")));
   },
@@ -4509,29 +4316,19 @@ function botSettings(category = "bot") {
 }
 
 function mountGroupSettings(main) {
-  const es = lang() !== "en", list = h("div", { class: "stack" });
-  add(main, card(h("p", {}, es ? "En el grupo cifrado escribe /michiflin activar. Si tu identidad antigua no tiene una clave global fijada, confirma aquí. Solo se habilitan búsqueda sin IA, tasas y clima; no tus APIs ni datos privados." : "In the encrypted group send /michiflin activar. If the legacy identity has no global owner key pin, confirm here. Only no-AI search, rates and weather are enabled, never personal APIs or data."),
-    h("p", { class: "muted small" }, "/buscar consulta · /tasas · /clima ciudad · /ayuda")), list);
-  if (cache.primary_owner === false) {
-    fill(list, h("p", { class: "note", role: "status" }, icon("shield"), t("groups_primary_only")));
-    return;
-  }
-  const load = async () => {
-    fill(list, loading());
-    try {
-      const data = await bridge.call("public_groups", { do: "status" });
-      if (!list.isConnected) return;
-      fill(list, !data.available ? h("p", { class: "notice warn", role: "status" }, es ? "Las herramientas de grupo están deshabilitadas en este servidor (GROUP_PUBLIC_TOOLS). No se activará ningún grupo mientras siga así." : "Group tools are disabled on this server (GROUP_PUBLIC_TOOLS). No groups can be enabled while this is off.") : null, ...(data.groups || []).map(group => card(h("b", {}, group.title), h("small", {}, group.enabled ? (es ? "Activo" : "Enabled") : group.pending ? (es ? "Pendiente de confirmación" : "Awaiting confirmation") : (es ? "Desactivado / vencido" : "Disabled / expired")),
-        h("button", { class: "btn small", disabled: !group.enabled && (!group.pending || !data.available), onclick: async () => {
-          const action = group.enabled ? "disable" : "enable";
-          if (!await confirmBox(group.title, es ? "¿Confirmas este cambio solo para las herramientas públicas del grupo?" : "Confirm this change for this group's public tools only?", t("confirm"))) return;
-          try { await bridge.call("public_groups", { do: action, id: group.id }); load(); }
-          catch (error) { toast(error.message, "bad"); }
-        } }, group.enabled ? (es ? "Desactivar" : "Disable") : (es ? "Activar" : "Enable")))));
-      if (!data.groups?.length) add(list, empty(es ? "Sin grupos pendientes. Escribe /michiflin activar dentro del grupo y actualiza aquí." : "No pending groups. Send /michiflin activar in the group and refresh here.", "shield"));
-      add(list, h("button", { class: "btn ghost small", onclick: load }, icon("refresh"), t("refresh")));
-    } catch (error) { fill(list, failure(error.message)); }
-  }; load();
+  const es = lang() !== "en";
+  add(main, card(
+    h("div", { class: "row" },
+      h("span", { class: "space-icon", "data-tone": "shield" }, icon("shield")),
+      h("div", { class: "grow" },
+        h("b", {}, es ? "Solo chats privados" : "Private chats only"),
+        h("p", { class: "muted small" }, t("groups_private_only")))),
+    h("p", { class: "small" }, es
+      ? "Para conversar con otros usuarios sin exponer correos ni saturar tu chat, usa la app privada Comunidad dentro de la miniapp (sin notificaciones si no entras)."
+      : "To chat with other users without exposing emails or flooding your chat, use the private Community app inside the miniapp (zero notifications unless opened)."),
+    h("div", { class: "row wrap tight" },
+      h("button", { class: "btn primary small", onclick: () => go("community") }, icon("users"), " ", t("tile_community")),
+      h("button", { class: "btn ghost small", onclick: () => go("community", { tab: "feedback" }) }, icon("info"), " ", t("feedback_send")))));
 }
 
 function clearKeys(prefix) {
@@ -4588,6 +4385,7 @@ VIEWS.settings = {
       section(t("more"), h("div", { class: "card list" },
         cache.admin ? h("button", { class: "list-row", onclick: () => go("admin") }, icon("shield"), h("span", { class: "grow" }, t("tile_admin")), icon("next")) : null,
         h("button", { class: "list-row", onclick: () => go("changelog") }, icon("info"), h("span", { class: "grow" }, lang() === "en" ? "What's new" : "Novedades"), h("span", { class: "chip subtle" }, "v" + (cache.version || APP_VERSION)), icon("next")),
+        h("button", { class: "list-row", onclick: () => go("community", { tab: "feedback" }) }, icon("users"), h("span", { class: "grow" }, t("feedback_send")), icon("next")),
         h("button", { class: "list-row", onclick: () => onboarding(true) }, icon("apps"), h("span", { class: "grow" }, t("tour_again")), icon("next")),
         h("button", { class: "list-row", onclick: () => go("help") }, icon("help"), h("span", { class: "grow" }, t("help_title")), icon("next")),
         h("button", { class: "list-row", onclick: () => hello(true) }, icon("refresh"), h("span", { class: "grow" }, t("sync")), icon("next")))),
@@ -5264,108 +5062,7 @@ VIEWS.estado = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Interactive first-launch tour (runs once automatically; replayable from Help/Settings).
-// ---------------------------------------------------------------------------
-const TOUR_STEPS = [
-  {
-    icon: "apps",
-    tone: "info",
-    es: ["Bienvenido a Michiflin AI", "Tu asistente privado dentro de Delta Chat. Tus conversaciones, libros y ajustes locales se guardan únicamente en este dispositivo. La campana arriba muestra avisos sin leer."],
-    en: ["Welcome to Michiflin AI", "Your private assistant inside Delta Chat. Your conversations, books and local settings stay strictly on this device. The bell at the top marks unread notices."],
-  },
-  {
-    icon: "ai",
-    tone: "ai",
-    es: ["IA y Agente autónomo", "Elige entre varios proveedores gratuitos, revisa cuotas en vivo o usa el Agente para combinar búsqueda web, Wikipedia, clima de tu ciudad, tasas y cálculos en un solo paso."],
-    en: ["AI & Autonomous Agent", "Pick from multiple free providers, monitor live quotas, or use the Agent to combine web search, Wikipedia, your city weather, rates and math in one step."],
-  },
-  {
-    icon: "web",
-    tone: "web",
-    es: ["Web, Live y Descargas", "Usa Web para búsquedas rápidas, Live para navegación interactiva y Descargas para gestionar archivos, Kit de archivos y enlaces guardados."],
-    en: ["Web, Live & Downloads", "Use Web for fast search, Live for interactive browsing, and Downloads to manage files, File kit and saved links."],
-  },
-  {
-    icon: "book",
-    tone: "book",
-    es: ["Biblioteca PDF y 15 utilidades", "Descarga libros libres en PDF (o elige EPUB/TXT) y léelos sin conexión con el lector integrado. Además tienes 12 utilidades offline en Apps."],
-    en: ["PDF Library & 15 utilities", "Download open books as PDF (or pick EPUB/TXT) and read them offline with the built-in reader. Plus 12 offline utilities under Apps."],
-  },
-  {
-    icon: "settings",
-    tone: "shield",
-    es: ["Ajustes, Novedades y Ayuda", "Personaliza tema e idioma y consulta las novedades de cada versión en Configuración. Al actualizar la miniapp con /app, el almacenamiento es independiente: exporta antes tus proyectos."],
-    en: ["Settings, What's new & Help", "Customize theme and language and view release notes in Settings. Updating the miniapp with /app uses separate storage: export your projects first."],
-  },
-];
-function onboarding(force = false) {
-  if (!force && (store.get("tour_done", false) || store.get("tour_permanent", false))) return;
-  const es = lang() !== "en";
-  let step = 0, touchX = null;
-  const body = h("div", { class: "quick-tour" });
-  const markDone = () => {
-    store.set("tour_done", true);
-    store.set("changelog.seen", APP_VERSION);
-  };
-  const finish = () => { markDone(); closeSheet(); };
-  const goStep = next => {
-    const clamped = Math.max(0, Math.min(TOUR_STEPS.length - 1, next));
-    if (clamped !== step) { step = clamped; draw(); }
-  };
-  body.addEventListener("touchstart", e => {
-    if (e.touches && e.touches.length === 1) touchX = e.touches[0].clientX;
-  }, { passive: true });
-  body.addEventListener("touchend", e => {
-    if (touchX === null || !e.changedTouches || !e.changedTouches.length) return;
-    const dx = e.changedTouches[0].clientX - touchX;
-    touchX = null;
-    if (dx < -42 && step < TOUR_STEPS.length - 1) goStep(step + 1);
-    else if (dx > 42 && step > 0) goStep(step - 1);
-  }, { passive: true });
-  const draw = () => {
-    const item = TOUR_STEPS[step], last = step === TOUR_STEPS.length - 1;
-    const [heading, copy] = es ? item.es : item.en;
-    const dots = h("div", { class: "tour-dots", role: "tablist", "aria-label": es ? "Pasos del tour" : "Tour steps" },
-      TOUR_STEPS.map((_, idx) => h("button", {
-        type: "button",
-        class: "tour-dot" + (idx === step ? " active" : ""),
-        "aria-label": `${idx + 1} / ${TOUR_STEPS.length}`,
-        "aria-selected": idx === step ? "true" : "false",
-        onclick: () => goStep(idx),
-      })));
-    const panel = h("div", { class: "tour-stage" },
-      h("div", { class: "tour-hero" },
-        h("span", { class: "space-icon tour-icon", "data-tone": item.tone }, icon(item.icon)),
-        h("span", { class: "chip subtle" }, `${step + 1} / ${TOUR_STEPS.length}`)),
-      h("h3", {}, heading),
-      h("p", { class: "tour-copy" }, copy));
-    fill(body,
-      panel,
-      dots,
-      h("div", { class: "tour-actions" },
-        h("button", { class: "btn ghost", onclick: finish }, t("tour_skip")),
-        h("div", { class: "row tight" },
-          step > 0 ? h("button", { class: "btn ghost small", onclick: () => goStep(step - 1) }, icon("back"), es ? "Atrás" : "Back") : null,
-          h("button", { class: "btn primary", onclick: () => { if (last) finish(); else goStep(step + 1); } },
-            last ? t("tour_start") : t("tour_next")))));
-  };
-  draw();
-  openSheet(`${t("quick_tour_title")} · v${APP_VERSION}`, body, markDone);
-}
-
-function maybeShowFirstRunOrChangelog() {
-  const sheet = document.getElementById("sheet");
-  if ((sheet && !sheet.hidden) || !window.webxdc) return;
-  if (!store.get("tour_done", false) && !store.get("tour_permanent", false)) {
-    onboarding(false);
-    return;
-  }
-  const seen = store.get("changelog.seen", "");
-  if (seen !== APP_VERSION) {
-    openWhatsNewSheet(true);
-  }
-}
+// First-launch guided tour lives in webxdc/components/onboarding.js.
 
 // ---------------------------------------------------------------------------
 // Start.
@@ -5427,7 +5124,7 @@ boot();
   document.body.append(cue);
   let frame = 0;
   const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => {
-    cue.hidden = current.view === "live_web" || !!view.querySelector(".book-reader") || view.scrollHeight - view.clientHeight - view.scrollTop < 36;
+    cue.hidden = current.view === "live_web" || current.view === "community" || !!view.querySelector(".book-reader") || view.scrollHeight - view.clientHeight - view.scrollTop < 36;
     cue.querySelector("span").textContent = t("more_below"); cue.setAttribute("aria-label", t("more_below")); cue.title = t("more_below");
   }); };
   view.addEventListener("scroll", update, { passive: true });

@@ -19,7 +19,7 @@ function boot(storage, sent, maximum = 128000, hello = undefined, schedule = set
   ctx.window.addEventListener = () => {};
   const vm = require("vm");
   vm.createContext(ctx);
-  for (const file of ["i18n.js", "core.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "webxdc", file), "utf8"), ctx, { filename: file });
+  for (const file of ["i18n/es.js", "i18n/en.js", "i18n/index.js", "core.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "webxdc", file), "utf8"), ctx, { filename: file });
   return vm.runInContext("bridge", ctx);
 }
 

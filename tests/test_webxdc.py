@@ -16,8 +16,21 @@ os.environ.setdefault("JOB_DIR", "/tmp/michiflin-test/jobs")
 os.environ.setdefault("PREVIEW_DIR", "/tmp/michiflin-test/tmp")
 
 
+I18N_FILES = ("i18n/es.js", "i18n/en.js", "i18n/index.js")
+
+
+def _app_js_files() -> list[Path]:
+    files = sorted(APP.glob("*.js"))
+    for sub in ("i18n", "components", "views"):
+        d = APP / sub
+        if d.is_dir():
+            files.extend(sorted(d.glob("*.js")))
+    return files
+
+
 def dictionaries() -> dict:
-    script = f"{(APP / 'i18n.js').read_text()}\nprocess.stdout.write(JSON.stringify(I18N));"
+    parts = [(APP / rel).read_text() for rel in I18N_FILES]
+    script = "\n".join(parts) + "\nprocess.stdout.write(JSON.stringify(I18N));"
     # Pass the growing dictionary over stdin; a single argv string can exceed
     # the OS per-argument limit even when total argv is otherwise small.
     return json.loads(subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout)
@@ -28,10 +41,11 @@ class Scripts(unittest.TestCase):
     def test_no_global_function_is_defined_twice(self):
         """Scripts share one global scope, so a second definition silently replaces the first."""
         seen: dict[str, str] = {}
-        for path in sorted((ROOT / "webxdc").glob("*.js")):
+        for path in _app_js_files():
+            rel = str(path.relative_to(APP))
             for name in re.findall(r"^(?:async )?function (\w+)\(", path.read_text(), re.M):
-                self.assertNotIn(name, seen, f"{name} in {path.name} and {seen.get(name)}")
-                seen[name] = path.name
+                self.assertNotIn(name, seen, f"{name} in {rel} and {seen.get(name)}")
+                seen[name] = rel
 
     def test_bridge_resends_acks_and_recovers_chunks(self):
         result = subprocess.run(["node", str(ROOT / "tests" / "bridge.js")], capture_output=True, text=True, timeout=60)
@@ -39,9 +53,9 @@ class Scripts(unittest.TestCase):
         self.assertIn("bridge ok", result.stdout)
 
     def test_all_app_scripts_parse(self):
-        for path in sorted(APP.glob("*.js")):
+        for path in _app_js_files():
             result = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True, timeout=20)
-            self.assertEqual(result.returncode, 0, f"{path.name}: {result.stderr[-2000:]}")
+            self.assertEqual(result.returncode, 0, f"{path.relative_to(APP)}: {result.stderr[-2000:]}")
 
     def test_coder_history_diff_and_undo(self):
         result = subprocess.run(["node", str(ROOT / "tests" / "coder_history.js")], capture_output=True, text=True, timeout=20)
@@ -58,17 +72,19 @@ class Translations(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.i18n = dictionaries()
-        cls.code = "\n".join((APP / name).read_text() for name in ("app.js", "core.js", "coder.js", "live.js", "filekit.js"))
+        cls.code = "\n".join((APP / name).read_text() for name in (
+            "app.js", "core.js", "coder.js", "live.js", "filekit.js",
+            "components/changelog.js", "components/onboarding.js",
+            "views/help.js", "views/community.js",
+        ))
 
     def test_same_keys(self):
         self.assertEqual(set(self.i18n["es"]) ^ set(self.i18n["en"]), set())
 
     def test_no_duplicate_translation_keys(self):
-        source = (APP / "i18n.js").read_text()
-        for language, end in (("es", "  en: {"), ("en", "\n};")):
-            start = source.index(f"  {language}: {{")
-            section = source[start:source.index(end, start)]
-            keys = re.findall(r"^\s{4}([a-zA-Z_][a-zA-Z_0-9]*):", section, re.M)
+        for language in ("es", "en"):
+            section = (APP / "i18n" / f"{language}.js").read_text()
+            keys = re.findall(r"^\s{2,4}([a-zA-Z_][a-zA-Z_0-9]*):", section, re.M)
             self.assertEqual(len(keys), len(set(keys)), language)
 
     def test_no_empty_values(self):
@@ -89,7 +105,7 @@ class Translations(unittest.TestCase):
 
         tabs = re.findall(r'\{ id: "(\w+)", icon:', self.code)
         engines = json.loads(re.search(r"const ENGINES = (\[[^\]]+\])", self.code).group(1))
-        helps = re.findall(r'\["(\w+)", "\w+"\]', re.search(r"const HELP = (\[.*?\]);", self.code).group(1))
+        helps = re.findall(r'\["(\w+)", "\w+"\]', re.search(r"(?:const HELP|var HELP_TOPICS) = (\[.*?\]);", self.code).group(1))
         expected = {f"tab_{name}" for name in tabs} | {f"engine_{name}" for name in engines}
         expected |= {f"help_{name}_{part}" for name in helps for part in "tb"}
         expected |= {f"status_{name}" for name in queue.STATUS_LABELS} | {f"op_{name}" for name in miniapp.OPS}

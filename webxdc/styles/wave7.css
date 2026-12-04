@@ -1,0 +1,72 @@
+/* ==========================================================================
+   Wave 7 modular styles — Tour, Changelog ("Novedades"), Help & Reader tones
+   ========================================================================== */
+.quick-tour { display: flex; flex-direction: column; gap: 14px; touch-action: pan-y; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+.tour-stage {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 16px; border-radius: 16px;
+  background: var(--surface-2, rgba(14, 133, 119, .06));
+  border: 1px solid var(--border);
+  animation: tour-fade .22s cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes tour-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.tour-hero { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tour-icon { width: 44px; height: 44px; border-radius: 13px; }
+.quick-tour h3 { margin: 2px 0 0; font-size: 18px; letter-spacing: -.015em; }
+.tour-copy { margin: 0; color: var(--muted); line-height: 1.5; font-size: 14px; }
+.tour-dots { display: flex; justify-content: center; gap: 7px; padding: 2px 0; }
+.tour-dot {
+  width: 8px; height: 8px; padding: 0; border: 0; border-radius: 999px;
+  background: var(--border); cursor: pointer;
+  transition: width .2s ease, background-color .2s ease;
+}
+.tour-dot.active { width: 22px; background: var(--accent, #0e8577); }
+.tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+.settings-whatsnew {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  padding: 13px 14px; margin-bottom: 12px; cursor: pointer;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent, #0e8577) 10%, var(--card)) 0%, var(--card) 75%);
+  border: 1px solid color-mix(in srgb, var(--accent, #0e8577) 28%, var(--border));
+}
+.settings-whatsnew b { display: block; font-size: 15px; }
+.settings-whatsnew small { display: block; margin-top: 2px; line-height: 1.3; }
+
+.cl-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.cl-hero p { margin: 3px 0 0; }
+.cl-release { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.cl-release.is-latest { border-color: color-mix(in srgb, var(--accent, #0e8577) 35%, var(--border)); }
+.cl-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cl-current { font-size: 12px; font-weight: 600; color: var(--accent, #0e8577); }
+.cl-title { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+.cl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cl-list li { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.45; }
+.cl-badge {
+  flex: 0 0 auto; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  padding: 2px 7px; border-radius: 999px; margin-top: 2px;
+  background: color-mix(in srgb, var(--accent, #0e8577) 15%, transparent); color: var(--accent, #0e8577);
+}
+.cl-badge[data-kind="improved"] { background: rgba(59, 130, 246, .15); color: #3b82f6; }
+.cl-badge[data-kind="fixed"] { background: rgba(245, 158, 11, .16); color: #d97706; }
+.whatsnew-sheet { display: flex; flex-direction: column; gap: 10px; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+
+.help-hero { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
+.help-quick-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.help-search { width: 100%; }
+.help-list { display: flex; flex-direction: column; gap: 10px; }
+.help-card-action { margin-top: 10px; display: flex; justify-content: flex-end; }
+.row.tight { gap: 6px; align-items: center; }
+
+.book-fmt-tag.is-pdf {
+  background: color-mix(in srgb, var(--accent, #0e8577) 16%, transparent);
+  color: var(--accent, #0e8577);
+  font-weight: 700;
+}
+.book-progress-pill {
+  background: rgba(59, 130, 246, .14);
+  color: #3b82f6;
+  font-weight: 600;
+}
+.book-alt-fmt-btn { cursor: pointer; font-size: 12px; }
+.book-pdf-canvas[data-tone="sepia"] { filter: sepia(.38) contrast(.96) brightness(.97); }
+.book-pdf-canvas[data-tone="night"] { filter: invert(.9) hue-rotate(180deg) contrast(.94); }

@@ -38,8 +38,14 @@ APP_DIR = Path(__file__).resolve().parent.parent / "webxdc"
 # Keep this historical source list for verifying previously shipped packages.
 # app_package.entries() provides the actual current package names and inputs.
 APP_FILES = (
-    "index.html", "manifest.toml", "icon.png", "avatar.png", "app.css", "i18n.js", "core.js", "qr.js", "mp4.js", "brands.js", "app.js", "live.js", "coder.js",
-    "utilities.js", "book-original.js", "book-epub-worker.js", "books.js", "notifications.js", "filekit-store.js", "filekit-worker.js", "filekit-join.js", "filekit.js",
+    "index.html", "manifest.toml", "icon.png", "avatar.png",
+    "app.css", "styles/wave7.css", "styles/community.css",
+    "i18n/es.js", "i18n/en.js", "i18n/index.js",
+    "core.js", "qr.js", "mp4.js", "brands.js",
+    "components/changelog.js", "components/onboarding.js", "views/help.js", "views/community.js",
+    "app.js", "live.js", "coder.js",
+    "utilities.js", "book-original.js", "book-epub-worker.js", "books.js", "notifications.js",
+    "filekit-store.js", "filekit-worker.js", "filekit-join.js", "filekit.js",
     "vendor/books/fflate.min.js", "vendor/books/jszip.min.js", "vendor/books/epub.min.js", "vendor/books/purify.min.js",
     "vendor/books/pdf.min.mjs", "vendor/books/pdf.worker.min.mjs", "vendor/books/NOTICE.txt", "vendor/books/LICENSE-fflate.txt",
     "vendor/books/LICENSE-jszip.txt", "vendor/books/LICENSE-epubjs.txt", "vendor/books/LICENSE-dompurify.txt", "vendor/books/LICENSE-pdfjs.txt",
@@ -194,7 +200,7 @@ def build() -> Path:
                     # Already-compressed files gain nothing by another DEFLATE pass.
                     info.compress_type = zipfile.ZIP_STORED if name.endswith((".png", ".tar.xz", ".tar.gz")) else zipfile.ZIP_DEFLATED
                     data = (APP_DIR / source).read_bytes()
-                    if name == "app.css":
+                    if name == "app.css" or (name.startswith("styles/") and name.endswith(".css")):
                         data = _minify_css(data)
                     archive.writestr(info, data, compresslevel=9)
             partial.replace(target)
@@ -2882,6 +2888,24 @@ def op_public_groups(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     except Exception:
         raise AppError(tr(locale, "No se pudo confirmar. Usa la miniapp del dueño en su chat individual cifrado; debe estar presente en el grupo con la misma clave. Repite /michiflin activar si la solicitud venció.",
                           "Could not confirm. Use the owner's encrypted individual miniapp; the same owner key must be present in the group. Repeat /michiflin activar if the request expired.")) from None
+
+
+@op("community")
+def op_community(chat_id: int, args: dict[str, Any], locale: str) -> Any:
+    from . import community_chat
+    try:
+        return community_chat.handle_community(chat.sender(), args if isinstance(args, dict) else {}, locale)
+    except community_chat.CommunityError as exc:
+        raise AppError(str(exc)) from None
+
+
+@op("feedback")
+def op_feedback(chat_id: int, args: dict[str, Any], locale: str) -> Any:
+    from . import community_chat
+    try:
+        return community_chat.handle_feedback(chat.sender(), args if isinstance(args, dict) else {}, locale)
+    except community_chat.CommunityError as exc:
+        raise AppError(str(exc)) from None
 
 
 def announce_optional_update(instance_id: int) -> None:
