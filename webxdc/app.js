@@ -667,7 +667,7 @@ function resultsVisible() {
   // A visible WebView can still be covered by its splash, introduction, or a
   // sheet. Do not consume results behind any of them, even in the same view.
   const sheet = $("#sheet");
-  return document.visibilityState !== "hidden" && !$("#splash") && !$(".intro-overlay") && (!sheet || sheet.hidden);
+  return document.visibilityState !== "hidden" && !$("#boot-mark") && !$(".intro-overlay") && (!sheet || sheet.hidden);
 }
 function viewReady() {
   const main = $("#view");
@@ -1343,7 +1343,7 @@ const TILES = [
 
 function tiles(extra = [], omit = []) {
   const list = [...TILES, ...extra].filter(([name]) => !omit.includes(name));
-  const root = h("div", { class: "tiles" });
+  const root = h("div", { class: "tiles", "data-count": String(list.length) });
   const buttons = list.map(([name, label, view, params]) => {
     const count = h("i", { class: "tile-badge", hidden: true });
     const button = h("button", { class: `tile tile-${name}`, onclick: () => openNotifiedView(view, params || {}) },
@@ -1365,13 +1365,17 @@ function tiles(extra = [], omit = []) {
 
 function homeCountdownBanner() {
   const active = cache.jobs.filter(job => !["done", "failed", "cancelled"].includes(job.status)).length;
+  const avatarWrap = h("span", { class: "home-avatar-wrap", "data-bot-status": "unknown" },
+    h("img", { class: "home-avatar", src: "avatar.png", alt: "Michiflin AI", width: "48", height: "48", decoding: "async" }),
+    h("i", { class: "home-avatar-dot", "aria-hidden": "true" }));
   const status = h("span", { class: "home-bot-status", "data-bot-status": "unknown", role: "status" }, t("bot_status_unknown"));
   const root = h("div", { class: "hero home-hero activity-hero home-countdown", role: "group", "aria-label": t("home_banner_countdown") },
     h("div", { class: "home-countdown-head" },
-      h("img", { class: "home-avatar", src: "avatar.png", alt: "Michiflin AI", width: "48", height: "48", decoding: "async" }),
+      avatarWrap,
       h("div", { class: "home-countdown-identity" },
         h("strong", { class: "home-brand" }, "Michiflin AI"),
-        status)),
+        status),
+      cache.admin ? h("span", { class: "home-role-pill" }, icon("shield"), "Admin") : null),
     h("button", { class: "home-countdown-action", type: "button", title: t("countdown_refresh"), onclick: () => hello(true, true) },
       h("span", { class: "home-countdown-label" }, icon("clock"), t("restart_in")),
       h("strong", { class: "home-countdown-value" }, restartCountdown()),
@@ -1394,10 +1398,14 @@ function homeCountdownBanner() {
       unknown: t("bot_status_unknown"),
     };
     status.dataset.botStatus = code;
+    avatarWrap.dataset.botStatus = code;
     status.textContent = labels[code] || labels.unknown;
   };
+  bus.on("bridge", paintStatus);
+  bus.on("hello", paintStatus);
   paintStatus();
   paintCountdown(root);
+  requestAnimationFrame(paintStatus);
   const timer = setInterval(() => {
     if (!root.isConnected) { clearInterval(timer); return; }
     paintStatus();
@@ -1787,7 +1795,11 @@ function homeWeatherBanner() {
     data ? h("div", { class: "weather-banner-body" }, icon(weatherIcon(currentWeather.code, currentWeather.is_day_known === false ? null : (currentWeather.is_day ?? null)), "weather-banner-icon"),
       h("div", { class: "weather-banner-copy" }, h("small", {}, data.place.label),
         h("div", {}, h("strong", {}, weatherValue(currentWeather.temp, "°C")), h("span", {}, weatherDescription(currentWeather))))) :
-      h("div", { class: "weather-banner-copy" }, h("b", {}, saved.city), h("small", {}, t("weather_banner_empty"))),
+      h("div", { class: "weather-banner-copy weather-banner-placeholder" },
+        icon("weather", "weather-banner-placeholder-icon"),
+        h("div", {},
+          saved.city ? h("b", {}, saved.city) : null,
+          h("small", {}, t(saved.city ? "weather_banner_saved_empty" : "weather_banner_empty")))),
     homeForecast(data),
     h("span", { class: "rate-banner-foot" }, last ? [t(old ? "weather_banner_old" : "weather_banner_saved"), " · ", fmtTime(last.at)] : t("weather_source")));
 }
@@ -1801,8 +1813,8 @@ function homeRatesBanner() {
     h("div", { class: "rate-banner-top" }, h("span", { class: "rate-kicker" }, icon("rates"), t("rates_banner_title")),
       h("span", { class: "rate-banner-brand" }, "elTOQUE · ", t("rates_open_tool"), icon("next"))),
     h("span", { class: "rate-banner-grid" },
-      picks.length ? h("span", { class: "rate-banner-values" }, picks.map((code) =>
-        h("span", {}, h("small", {}, rateDisplayCode(code)), h("b", {}, fmtRate(data.rates[code])), h("small", {}, "CUP")))) :
+      picks.length ? h("span", { class: "rate-banner-values", "data-count": String(picks.length) }, picks.map((code) =>
+        h("span", { class: "rate-pill" }, h("small", { class: "rate-code" }, rateDisplayCode(code)), h("b", { class: "rate-num" }, fmtRate(data.rates[code])), h("small", { class: "rate-unit" }, "CUP")))) :
         h("span", { class: "rate-banner-empty" }, t("rates_banner_empty")),
       valid ? rateObservationChart(data) : null),
     h("span", { class: "rate-banner-foot" }, valid ? [t(stale ? "rates_saved_status" : "rates_live_status"), " · ", fmtTime(data.at), " · ", since(data.at)] : t("rates_banner_sub")));
@@ -1817,10 +1829,50 @@ function homeCarousel() {
     homeWeatherBanner,
   ];
   let active = 0;
+  let rotateTimer = 0;
+  const scheduleRotate = () => {
+    clearTimeout(rotateTimer);
+    if (!root.isConnected) return;
+    rotateTimer = setTimeout(() => {
+      if (!root.isConnected) return;
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reduced && document.visibilityState !== "hidden" && !root.contains(document.activeElement)) {
+        active = (active + 1) % slides.length;
+        draw(true);
+      }
+      scheduleRotate();
+    }, 8500);
+  };
+  const selectSlide = (next) => {
+    const idx = ((next % slides.length) + slides.length) % slides.length;
+    if (idx === active) return;
+    active = idx;
+    draw(true);
+    scheduleRotate();
+  };
   const dots = labels.map((key, index) => h("button", { class: "home-banner-dot", type: "button", "aria-label": t(key),
-    title: t(key), onclick: () => { active = index; draw(); } }));
+    title: t(key), onclick: () => selectSlide(index) }));
   const root = h("section", { class: "home-carousel", "aria-label": t("home_banners") }, slot,
-    h("div", { class: "home-banner-controls", role: "group", "aria-label": t("home_banners") }, dots));
+    h("div", { class: "home-carousel-bar" },
+      h("div", { class: "home-banner-controls", role: "group", "aria-label": t("home_banners") }, dots),
+      botLinkChip()));
+  // Smooth horizontal touch swipe between hero banners
+  let touchStartX = 0, touchStartY = 0, swiping = false;
+  slot.addEventListener("touchstart", (ev) => {
+    if (ev.touches.length !== 1) return;
+    touchStartX = ev.touches[0].clientX;
+    touchStartY = ev.touches[0].clientY;
+    swiping = true;
+  }, { passive: true });
+  slot.addEventListener("touchend", (ev) => {
+    if (!swiping || !ev.changedTouches.length) return;
+    swiping = false;
+    const dx = ev.changedTouches[0].clientX - touchStartX;
+    const dy = ev.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      selectSlide(dx < 0 ? active + 1 : active - 1);
+    }
+  }, { passive: true });
   const reserveSpace = () => {
     if (!slot.isConnected || !slot.clientWidth) return;
     // Measure all three real local-data layouts at this exact width, not just
@@ -1839,37 +1891,30 @@ function homeCarousel() {
       slot.style.minHeight = `${height}px`;
     } finally { probe.remove(); }
   };
-  const draw = () => {
+  const draw = (animate = false) => {
     reserveSpace();
-    fill(slot, slides[active]());
+    const card = slides[active]();
+    if (animate) card.classList.add("is-banner-enter");
+    fill(slot, card);
     dots.forEach((dot, index) => {
       dot.classList.toggle("on", index === active);
       if (index === active) dot.setAttribute("aria-current", "true");
       else dot.removeAttribute("aria-current");
     });
   };
-  const refresh = () => { if (slot.isConnected && !slot.contains(document.activeElement)) draw(); };
+  const refresh = () => { if (slot.isConnected && !slot.contains(document.activeElement)) draw(false); };
   ["hello", "rates", "weather_home", "jobs", "notices", "bridge"].forEach((kind) => bus.on(kind, refresh));
   bus.on("home-layout", reserveSpace);
   requestAnimationFrame(reserveSpace);
-  const rotate = () => {
-    if (!root.isConnected) return;
-    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!reduced && document.visibilityState !== "hidden" && !root.contains(document.activeElement)) {
-      active = (active + 1) % slides.length;
-      draw();
-    }
-    if (root.isConnected) setTimeout(rotate, 8000);
-  };
-  draw();
+  draw(false);
   if ("IntersectionObserver" in window) {
     const observer = new IntersectionObserver((entries) => {
-      if (!root.isConnected) { observer.disconnect(); return; }
+      if (!root.isConnected) { observer.disconnect(); clearTimeout(rotateTimer); return; }
       root.classList.toggle("motion-paused", !entries.some((entry) => entry.isIntersecting));
     });
     observer.observe(root);
   }
-  setTimeout(rotate, 8000);
+  requestAnimationFrame(scheduleRotate);
   watchVisibleRates(root);
   watchHomeWeather(root);
   return root;
@@ -1904,7 +1949,6 @@ VIEWS.home = {
   render(main) {
     add(main,
       homeCarousel(),
-      h("div", { class: "row wrap gap", style: "margin:0 0 8px" }, botLinkChip()),
       searchBox({}, false, true),
       section(t("shortcuts"), tiles([], ["health", "rates"])),
       h("button", { class: "card link-card", onclick: () => go("help") }, icon("help"),
@@ -1945,13 +1989,13 @@ function spaceTitle(space) {
 }
 
 function spaceCard(name, title, hint, onclick) {
-  return h("button", { class: "card space-card", onclick }, h("span", { class: "space-icon" }, icon(name)),
+  return h("button", { class: "card space-card", onclick }, h("span", { class: "space-icon", "data-tone": name }, icon(name)),
     h("span", { class: "grow" }, h("b", {}, title), h("small", {}, hint)), icon("next"));
 }
 function notifiedSpaceCard(name, title, hint, view, params = {}) {
   const marker = h("span", { class: "space-badge", hidden: true });
   const button = h("button", { class: "card space-card", onclick: () => openNotifiedView(view, params) },
-    h("span", { class: "space-icon" }, icon(name)), h("span", { class: "grow" }, h("b", {}, title), h("small", {}, hint)), marker, icon("next"));
+    h("span", { class: "space-icon", "data-tone": name }, icon(name)), h("span", { class: "grow" }, h("b", {}, title), h("small", {}, hint)), marker, icon("next"));
   const draw = () => {
     const count = shortcutCount(view, params), total = count.unread;
     marker.hidden = true; marker.textContent = "";
@@ -4374,11 +4418,13 @@ function ownerAccessSection(box, data) {
   };
   const button = h("button", { class: `btn ${data.owner_only ? "primary" : "ghost"} wide`, disabled: data.maintenance && data.owner_only,
     onclick: () => change(!data.owner_only) }, icon(data.owner_only ? "user" : "shield"), t(data.owner_only ? "owner_open" : "owner_close"));
-  const card = h("div", { class: "card stack owner-access" },
+  const card = h("div", { class: `card stack owner-access${data.maintenance ? " is-maintenance" : ""}` },
     h("b", {}, t(data.maintenance ? "owner_maintenance_title" : (data.owner_only ? "owner_on" : data.invite_auto_access ? "owner_invite_off" : "owner_off"))),
     h("p", { class: "muted small" }, t(data.maintenance ? "owner_maintenance" : data.invite_auto_access ? "owner_invite_hint" : "owner_hint")),
-    !data.owner_only ? h("p", { class: "note" }, icon("clock"), data.owner_only_expires
-      ? t("owner_until", { when: new Date(data.owner_only_expires * 1000).toLocaleString() }) : t(data.invite_persistent_open ? "owner_invite_until_closed" : "owner_until_restart")) : null,
+    data.maintenance
+      ? h("p", { class: "note owner-maintenance-note" }, icon("shield"), t("owner_maintenance_note"))
+      : (!data.owner_only ? h("p", { class: "note" }, icon("clock"), data.owner_only_expires
+        ? t("owner_until", { when: new Date(data.owner_only_expires * 1000).toLocaleString() }) : t(data.invite_persistent_open ? "owner_invite_until_closed" : "owner_until_restart")) : null),
     data.owner_only && !data.maintenance ? h("label", { class: "stack small" }, t("owner_duration"), durations) : null,
     button);
   clearTimeout(box._ownerAccessTimer);
@@ -4773,7 +4819,8 @@ function onboarding(force = false) {
 function finishStartup() {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const started = window.__michiflinPaintStart || Date.now();
-    setTimeout(() => {
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const unlock = () => {
       document.getElementById("boot-mark")?.remove();
       const sheet = document.getElementById("sheet");
       if (sheet && !sheet.hidden) {
@@ -4784,7 +4831,16 @@ function finishStartup() {
         document.getElementById("app").inert = false;
       }
       window.__michiflinStartupDone = true;
-    }, Math.max(0, 850 - (Date.now() - started)));
+    };
+    setTimeout(() => {
+      const boot = document.getElementById("boot-mark");
+      if (boot && !reduced) {
+        boot.classList.add("is-leaving");
+        setTimeout(unlock, 190);
+      } else {
+        unlock();
+      }
+    }, Math.max(0, (reduced ? 250 : 720) - (Date.now() - started)));
   }));
 }
 function boot() {

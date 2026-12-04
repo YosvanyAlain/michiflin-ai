@@ -2377,10 +2377,14 @@ def op_rates(chat_id: int, args: dict[str, Any], locale: str) -> Any:
 @op("weather")
 def op_weather(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     try:
+        city = _clean(args.get("city"))[:120]
         place_id = args.get("place_id", 0)
         if type(place_id) is not int or place_id < 0:
             raise tools.WeatherError("place_changed")
-        return weather_home.query(chat.sender(), _clean(args.get("city"))[:120], locale, place_id)
+        if not city and not place_id:
+            raise AppError(tr(locale, "Escribe el nombre de una ciudad para ver el clima.",
+                              "Enter a city name to check the weather."))
+        return weather_home.query(chat.sender(), city, locale, place_id)
     except tools.WeatherError as exc:
         if str(exc) == "not_found":
             raise AppError(tr(locale, "No encontré esa ciudad. Prueba con otro nombre.", "City not found. Try another name.")) from None
