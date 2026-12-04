@@ -1281,7 +1281,9 @@ async function sync(force, quiet = false) {
     const data = await bridge.call("hello", {}, { quiet });
     observeHealth(data.health, started);
     if (typeof data.session === "string" && data.session) store.set("botSession", data.session);
-    Object.assign(cache, { version: data.version, admin: data.admin, models: data.models, health: data.health, settings: data.settings,
+    Object.assign(cache, { version: data.version, admin: data.admin,
+      primary_owner: typeof data.primary_owner === "boolean" ? data.primary_owner : undefined,
+      models: data.models, health: data.health, settings: data.settings,
       maintenance_notice: data.maintenance_notice || null, modes: data.modes || null, lang: lang(), at: now() });
     saveCache();
     rateDerivedApproved = data.rates_derived_allowed === true;
@@ -2116,10 +2118,31 @@ function modelOverview() {
   return box;
 }
 
-function modelSections() {
+function modelSections(filterText = "") {
   const data = cache.models;
   if (!data) return [empty(t("models_none"), "ai")];
+  const q = filterText.trim().toLowerCase();
   const out = [h("p", { class: "muted small" }, icon("clock"), t("quota_reset"), " ", until(data.reset, t("now")))];
+  const renderChoice = (model, provider, showProvider = false) =>
+    h("button", { class: "model-choice" + (modelBroken(model, provider) || model.local_available === false || provider.cooldown > now() ? " off" : ""), onclick: () => go("chat", { space: model.key }) },
+      brandMark(brandOf(model, provider)),
+      h("span", { class: "grow model-choice-meta" },
+        h("b", {}, model.title),
+        showProvider ? h("small", { class: "muted" }, provider.name) : null,
+        h("span", { class: "roles" }, (model.roles || []).map((item) => h("span", { class: "tag" }, role(item))), model.manual ? h("span", { class: "tag" }, t("model_manual")) : null),
+        modelState(model, provider)),
+      icon("next"));
+  if (q) {
+    const hits = [];
+    for (const provider of data.providers || []) {
+      for (const model of provider.models || []) {
+        const hay = `${model.title || ""} ${model.id || ""} ${provider.name || ""} ${(model.roles || []).map(role).join(" ")}`.toLowerCase();
+        if (hay.includes(q)) hits.push(renderChoice(model, provider, true));
+      }
+    }
+    out.push(hits.length ? h("div", { class: "card stack model-flat-hits" }, ...hits) : h("p", { class: "empty small" }, t("model_filter_empty")));
+    return out;
+  }
   for (const provider of data.providers || []) {
     const pinned = data.pin === provider.key;
     const groups = new Map();
@@ -2130,11 +2153,7 @@ function modelSections() {
     }
     const categories = [...groups.entries()].map(([name, models]) => h("details", { class: "model-category" },
       h("summary", {}, h("b", {}, role(name)), h("small", { class: "muted" }, modelCount(models.length)), icon("down", "caret")),
-      h("div", { class: "model-cards" }, models.map((model) =>
-        h("button", { class: "model-choice" + (modelBroken(model, provider) || model.local_available === false || provider.cooldown > now() ? " off" : ""), onclick: () => go("chat", { space: model.key }) },
-          brandMark(brandOf(model, provider)),
-          h("span", { class: "grow" }, h("b", {}, model.title), h("span", { class: "roles" }, (model.roles || []).map((item) => h("span", { class: "tag" }, role(item))), model.manual ? h("span", { class: "tag" }, t("model_manual")) : null)),
-          modelState(model, provider), icon("next"))))));
+      h("div", { class: "model-cards" }, models.map((model) => renderChoice(model, provider)))));
     out.push(h("details", { class: "card provider-card" },
       h("summary", { class: "provider-head" }, brandMark(brandOf(null, provider)),
         h("span", { class: "grow" }, h("b", {}, provider.name), h("small", { class: "muted" }, modelCount((provider.models || []).length))),
@@ -2166,7 +2185,18 @@ VIEWS.ai = {
   title: () => t("tab_ai"),
   render(main) {
     const list = h("div", { class: "stack" });
-    const draw = () => fill(list, ...modelSections());
+    let filterText = "";
+    const filterInput = h("input", {
+      type: "search", class: "model-filter-input", placeholder: t("model_filter_placeholder"),
+      "aria-label": t("model_filter_placeholder"),
+      oninput: (e) => { filterText = e.target.value; draw(); },
+    });
+    const filterBox = h("div", { class: "model-filter" }, icon("search"), filterInput);
+    const draw = () => {
+      const hasProviders = !!((cache.models && cache.models.providers) || []).length;
+      filterBox.hidden = !hasProviders;
+      fill(list, ...modelSections(filterText));
+    };
     bus.on("models", draw);
     draw();
     const refresh = iconButton("refresh", t("refresh"), () => refreshModels(refresh));
@@ -2181,7 +2211,7 @@ VIEWS.ai = {
         notifiedSpaceCard("image", t("tile_images"), t("images_hint"), "images"),
         spaceCard("shield", t("personal_title"), t("personal_short"), () => go("personal_ai")),
         quotaNote()),
-      section(null, headRow(t("models"), refresh), modelOverview(), list));
+      section(null, headRow(t("models"), refresh), modelOverview(), filterBox, list));
   },
 };
 
@@ -2643,34 +2673,62 @@ VIEWS.chat = {
     bus.on("quota", drawMeta);
     bus.on("chat:" + space, drawList);
     const agentPicker = h("div", { class: "stack" });
+    let agentFilter = "";
     const drawAgentPicker = () => {
       if (space !== "smart_agent") return;
       const providerList = (cache.models && cache.models.providers) || [];
       const selected = modelInfo(prefs.agentModel || "");
       const selectedTitle = selected ? `${selected.model.title} · ${selected.provider.name}` : (prefs.agentModel ? t("coder_model_unavailable") : t("model_select_auto"));
-      const pick = (value) => { prefs.agentModel = value; savePrefs(); drawAgentPicker(); };
-      const providers = providerList.map((provider) => {
-        const options = (provider.models || []).filter((model) => (model.roles || []).includes("chat") && !modelBroken(model, provider));
-        if (!options.length) return null;
-        const groups = new Map();
-        for (const model of options) {
-          const category = modelCategory(model);
-          if (!groups.has(category)) groups.set(category, []);
-          groups.get(category).push(model);
+      const pick = (value) => { prefs.agentModel = value; agentFilter = ""; savePrefs(); drawAgentPicker(); };
+      const resultsBox = h("div", { class: "stack" });
+      const drawResults = () => {
+        const q = agentFilter.trim().toLowerCase();
+        if (q) {
+          const hits = [];
+          for (const provider of providerList) {
+            const options = (provider.models || []).filter((model) => (model.roles || []).includes("chat") && !modelBroken(model, provider));
+            for (const model of options) {
+              const hay = `${model.title || ""} ${model.id || ""} ${provider.name || ""} ${(model.roles || []).map(role).join(" ")}`.toLowerCase();
+              if (hay.includes(q)) {
+                hits.push(h("button", { class: "model-choice", "aria-pressed": String(prefs.agentModel === model.key), onclick: () => pick(model.key) },
+                  brandMark(brandOf(model, provider)),
+                  h("span", { class: "grow" }, h("b", {}, model.title), h("small", { class: "muted" }, provider.name)),
+                  prefs.agentModel === model.key ? icon("check") : null));
+              }
+            }
+          }
+          fill(resultsBox, ...(hits.length ? hits : [h("p", { class: "empty small" }, t("model_filter_empty"))]));
+          return;
         }
-        return h("details", { class: "agent-provider" },
-          h("summary", {}, brandMark(brandOf(null, provider)), h("b", { class: "grow" }, provider.name), icon("down", "caret")),
-          [...groups.entries()].map(([category, models]) => h("details", { class: "model-category" },
-            h("summary", {}, h("span", { class: "grow" }, role(category)), icon("down", "caret")),
-            models.map((model) => h("button", { class: "model-choice", "aria-pressed": String(prefs.agentModel === model.key), onclick: () => pick(model.key) },
-              brandMark(brandOf(model, provider)), h("span", { class: "grow" }, model.title), prefs.agentModel === model.key ? icon("check") : null)))));
-      });
+        const providers = providerList.map((provider) => {
+          const options = (provider.models || []).filter((model) => (model.roles || []).includes("chat") && !modelBroken(model, provider));
+          if (!options.length) return null;
+          const groups = new Map();
+          for (const model of options) {
+            const category = modelCategory(model);
+            if (!groups.has(category)) groups.set(category, []);
+            groups.get(category).push(model);
+          }
+          return h("details", { class: "agent-provider" },
+            h("summary", {}, brandMark(brandOf(null, provider)), h("b", { class: "grow" }, provider.name), h("small", { class: "muted" }, modelCount(options.length)), icon("down", "caret")),
+            [...groups.entries()].map(([category, models]) => h("details", { class: "model-category" },
+              h("summary", {}, h("span", { class: "grow" }, role(category)), h("small", { class: "muted" }, modelCount(models.length)), icon("down", "caret")),
+              models.map((model) => h("button", { class: "model-choice", "aria-pressed": String(prefs.agentModel === model.key), onclick: () => pick(model.key) },
+                brandMark(brandOf(model, provider)), h("span", { class: "grow" }, model.title), prefs.agentModel === model.key ? icon("check") : null)))));
+        });
+        fill(resultsBox, ...providers);
+      };
+      drawResults();
+      const filterRow = providerList.length ? h("div", { class: "model-filter compact" }, icon("search"),
+        h("input", { type: "search", class: "model-filter-input", value: agentFilter, placeholder: t("model_filter_placeholder"),
+          "aria-label": t("model_filter_placeholder"), oninput: (e) => { agentFilter = e.target.value; drawResults(); } })) : null;
       fill(agentPicker, h("details", { class: "agent-picker" },
         h("summary", {}, icon("ai"), h("span", { class: "grow" }, h("b", {}, t("agent_model_select")), h("small", { class: "muted" }, selectedTitle)), icon("down", "caret")),
         h("div", { class: "picker-body stack" },
+          filterRow,
           h("button", { class: "model-choice", "aria-pressed": String(!prefs.agentModel), onclick: () => pick("") },
             icon("swap"), h("span", { class: "grow" }, h("b", {}, t("model_select_auto")), h("small", { class: "muted" }, t("agent_model_auto_hint"))),
-            !prefs.agentModel ? icon("check") : null), providers)),
+            !prefs.agentModel ? icon("check") : null), resultsBox)),
         prefs.agentModel && prefs.agentModel.startsWith("personal-") ? contextHelp(t("agent_personal_cost")) : null);
     };
     bus.on("models", drawAgentPicker); drawAgentPicker();
@@ -2844,47 +2902,73 @@ VIEWS.images = {
     const failures = h("div", { class: "stack" });
     const gallery = h("div", { class: "gallery" });
     let drawVersion = 0;
+    let imgFilter = "";
     const drawQuotas = () => {
       const list = (cache.models && cache.models.images) || [];
       if (prefs.imageModel && !list.some((source) => source.key === prefs.imageModel)) prefs.imageModel = "";
       const selected = $("#image-model-selection"), identity = $("#image-model-identity");
       if (selected) selected.textContent = t("choose_image_model", { name: imageSourceLabel(prefs.imageModel || "") });
       if (identity) fill(identity, prefs.imageModel ? imageModelMark(list.find(source => source.key === prefs.imageModel) || {}) : icon("swap"));
-      const pick = (key) => { prefs.imageModel = key; savePrefs(); drawQuotas();
+      const pick = (key) => { prefs.imageModel = key; imgFilter = ""; savePrefs(); drawQuotas();
         const picker = $(".image-model-picker"); if (picker) picker.open = false;
         if (key.startsWith("horde:")) toast(t("img_horde_slow")); };
-      const groups = new Map();
-      for (const source of list) {
-        const provider = source.key.split(":")[0];
-        if (!groups.has(provider)) groups.set(provider, []);
-        groups.get(provider).push(source);
-      }
-      fill(quotas, quotaChip("image"),
-        h("p", { class: "small muted wide" }, t("image_selection", { name: imageSourceLabel(prefs.imageModel || "") })),
-        h("button", { class: "model-choice wide", "aria-pressed": String(!prefs.imageModel), onclick: () => pick("") }, icon("swap"),
-          h("span", { class: "grow" }, t("img_auto")), !prefs.imageModel ? icon("check") : null),
-        [...groups.entries()].map(([provider, sources]) => {
+      const providerNames = { cf: "Cloudflare", hf: "Hugging Face", ovh: "OVHcloud", horde: "AI Horde", pollinations: "Pollinations" };
+      const renderImageChoice = (source, providerLabel = "") => {
+        const resting = source.cooldown > now();
+        const sub = resting ? t("img_resting", { time: fmtTime(source.cooldown) }) :
+          (source.personal ? t("personal_model_badge") : t("local_used_of", { n: source.used, m: source.daily }));
+        return h("button", { class: "model-choice", "aria-pressed": String(prefs.imageModel === source.key),
+          onclick: () => (resting ? toast(t("img_resting", { time: fmtTime(source.cooldown) }), "bad") : pick(source.key)) },
+          imageModelMark(source), h("span", { class: "grow" }, h("b", {}, source.label),
+            h("small", { class: "muted" }, providerLabel ? `${providerLabel} · ${sub}` : sub)),
+          prefs.imageModel === source.key ? icon("check") : null);
+      };
+      const resultsBox = h("div", { class: "stack wide image-provider-list" });
+      const drawResults = () => {
+        const q = imgFilter.trim().toLowerCase();
+        if (q) {
+          const hits = list.filter((source) => {
+            const prov = source.key.split(":")[0];
+            const pname = providerNames[prov] || prov;
+            return `${source.label || ""} ${pname} ${imageFamily(source)}`.toLowerCase().includes(q);
+          }).map((source) => {
+            const prov = source.key.split(":")[0];
+            return renderImageChoice(source, providerNames[prov] || prov.toUpperCase());
+          });
+          fill(resultsBox, ...(hits.length ? hits : [h("p", { class: "empty small" }, t("model_filter_empty"))]));
+          return;
+        }
+        const groups = new Map();
+        for (const source of list) {
+          const provider = source.key.split(":")[0];
+          if (!groups.has(provider)) groups.set(provider, []);
+          groups.get(provider).push(source);
+        }
+        fill(resultsBox, ...[...groups.entries()].map(([provider, sources]) => {
           const families = new Map();
           for (const source of sources) {
             const family = imageFamily(source);
             if (!families.has(family)) families.set(family, []);
             families.get(family).push(source);
           }
-          const providerNames = { cf: "Cloudflare", hf: "Hugging Face", ovh: "OVHcloud", horde: "AI Horde", pollinations: "Pollinations" };
           const providerName = providerNames[provider] || (sources[0].personal ? String(sources[0].label || "").split(" · ")[0] : provider.toUpperCase());
-          return h("details", { class: "card image-provider wide" },
+          return h("details", { class: "image-provider wide" },
             h("summary", {}, brandMark(({ cf: "cloudflare", hf: "huggingface", ovh: "ovh", horde: "aihorde", pollinations: "pollinations" })[provider] || ""), h("b", { class: "grow" }, providerName), h("small", { class: "muted" }, modelCount(sources.length)), icon("down", "caret")),
             h("div", { class: "provider-body stack" }, [...families.entries()].map(([family, options]) =>
               h("details", { class: "image-family" },
                 h("summary", {}, h("b", { class: "grow" }, family), h("small", { class: "muted" }, modelCount(options.length)), icon("down", "caret")),
-                h("div", { class: "model-cards" }, options.map((source) => {
-                  const resting = source.cooldown > now();
-                  return h("button", { class: "model-choice", "aria-pressed": String(prefs.imageModel === source.key),
-                    onclick: () => (resting ? toast(t("img_resting", { time: fmtTime(source.cooldown) }), "bad") : pick(source.key)) },
-                    imageModelMark(source), h("span", { class: "grow" }, h("b", {}, source.label), h("small", { class: "muted" }, resting ? t("img_resting", { time: fmtTime(source.cooldown) }) :
-                      (source.personal ? t("personal_model_badge") : t("local_used_of", { n: source.used, m: source.daily })))), prefs.imageModel === source.key ? icon("check") : null);
-                }))))));
-        }),
+                h("div", { class: "model-cards" }, options.map((source) => renderImageChoice(source)))))));
+        }));
+      };
+      drawResults();
+      const filterRow = list.length ? h("div", { class: "model-filter compact wide" }, icon("search"),
+        h("input", { type: "search", class: "model-filter-input", value: imgFilter, placeholder: t("model_filter_placeholder"),
+          "aria-label": t("model_filter_placeholder"), oninput: (e) => { imgFilter = e.target.value; drawResults(); } })) : null;
+      fill(quotas, quotaChip("image"),
+        filterRow,
+        h("button", { class: "model-choice wide", "aria-pressed": String(!prefs.imageModel), onclick: () => pick("") }, icon("swap"),
+          h("span", { class: "grow" }, t("img_auto")), !prefs.imageModel ? icon("check") : null),
+        resultsBox,
         ...(() => { const spent = list.find((source) => source.key.startsWith("cf:") && source.reason === "quota" && source.cooldown > now());
           return spent ? [contextHelp(t("img_cf_spent", { time: fmtTime(spent.cooldown) }))] : []; })());
     };
@@ -4089,6 +4173,10 @@ function mountGroupSettings(main) {
   const es = lang() !== "en", list = h("div", { class: "stack" });
   add(main, card(h("p", {}, es ? "En el grupo cifrado escribe /michiflin activar. Si tu identidad antigua no tiene una clave global fijada, confirma aquí. Solo se habilitan búsqueda sin IA, tasas y clima; no tus APIs ni datos privados." : "In the encrypted group send /michiflin activar. If the legacy identity has no global owner key pin, confirm here. Only no-AI search, rates and weather are enabled, never personal APIs or data."),
     h("p", { class: "muted small" }, "/buscar consulta · /tasas · /clima ciudad · /ayuda")), list);
+  if (cache.primary_owner === false) {
+    fill(list, h("p", { class: "note", role: "status" }, icon("shield"), t("groups_primary_only")));
+    return;
+  }
   const load = async () => {
     fill(list, loading());
     try {
@@ -4297,7 +4385,7 @@ function perfSection(perf) {
   const diskUsedShare = perf.disk.total ? perf.disk.used / perf.disk.total : 0;
   const cores = perf.cpu.cores || 1;
   return section(t("perf_title"),
-    h("div", { class: "rate-grid" },
+    h("div", { class: "rate-grid admin-stat-grid" },
       statTile("bolt", t("perf_cpu"), `${perf.cpu.percent}%`, t("perf_load", { a: perf.cpu.load[0], b: perf.cpu.load[1], n: cores }),
         perf.cpu.percent > 85 ? "bad" : perf.cpu.percent > 60 ? "warn" : ""),
       statTile("health", t("perf_ram"), `${fmtSize(memoryUsed)} / ${fmtSize(perf.memory.total)}`, t("perf_bot_ram", { size: fmtSize(perf.memory.bot) }),
@@ -4310,13 +4398,16 @@ function perfSection(perf) {
         perf.latency.quick.median > 20 ? "warn" : ""),
       statTile("rates", t("perf_queue"), t("perf_queue_v", { q: perf.queue.queued, d: perf.queue.downloading, s: perf.queue.sending }),
         perf.queue.paused ? t("perf_paused") : t("perf_workers", { n: perf.queue.workers }), perf.queue.paused ? "warn" : "")),
-    h("div", { class: "card kv" },
-      h("span", {}, t("perf_threads")), h("span", {}, String(perf.process.threads)),
-      h("span", {}, t("uptime")), h("span", {}, fmtDuration(perf.process.uptime)),
-      h("span", {}, t("perf_requests")), h("span", {}, t("perf_requests_v", { n: perf.latency.total, e: perf.latency.errors })),
-      h("span", {}, t("sent_day")), h("span", {}, fmtSize(perf.queue.sent)),
-      h("span", {}, t("queue_size")), h("span", {}, fmtSize(perf.queue.bytes)),
-      h("span", {}, t("perf_traffic")), h("span", {}, `↓ ${fmtSize(perf.network.rx)} · ↑ ${fmtSize(perf.network.tx)}`)));
+    h("details", { class: "card admin-subfold" },
+      h("summary", {}, icon("health"), h("b", { class: "grow" }, t("admin_process_details")),
+        h("small", { class: "muted" }, fmtDuration(perf.process.uptime)), icon("down", "caret")),
+      h("div", { class: "kv" },
+        h("span", {}, t("perf_threads")), h("span", {}, String(perf.process.threads)),
+        h("span", {}, t("uptime")), h("span", {}, fmtDuration(perf.process.uptime)),
+        h("span", {}, t("perf_requests")), h("span", {}, t("perf_requests_v", { n: perf.latency.total, e: perf.latency.errors })),
+        h("span", {}, t("sent_day")), h("span", {}, fmtSize(perf.queue.sent)),
+        h("span", {}, t("queue_size")), h("span", {}, fmtSize(perf.queue.bytes)),
+        h("span", {}, t("perf_traffic")), h("span", {}, `↓ ${fmtSize(perf.network.rx)} · ↑ ${fmtSize(perf.network.tx)}`))));
 }
 
 function hostSection(perf) {
@@ -4567,16 +4658,44 @@ function drawAdmin(box, data) {
   const address = field({ type: "email", placeholder: t("admin_address") });
   const person = (entry, ...tools) => h("div", { class: "list-row" }, icon("user"),
     h("span", { class: "grow" }, h("b", { class: "clamp1" }, entry.address), entry.sub ? h("small", { class: "muted" }, entry.sub) : null), ...tools);
-  fill(box,
-    headRow(t("admin_live"), iconButton("refresh", t("refresh"), () => adminOp(box, {}))),
+  const foldCard = (iconName, title, meta, body) =>
+    h("details", { class: "card admin-fold" },
+      h("summary", {}, icon(iconName), h("b", { class: "grow" }, title),
+        meta ? h("small", { class: "muted admin-fold-meta" }, meta) : null, icon("down", "caret")),
+      h("div", { class: "admin-fold-body stack" }, body));
+  const jump = (targetId, label) => h("button", { type: "button", class: "chip action admin-jump",
+    onclick: () => { const el = box.querySelector(`#${targetId}`); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } }, label);
+  const accessWrap = h("div", { id: "admin-sec-access", class: "stack" },
     ownerAccessSection(box, data),
     data.owner_admin ? inviteLinkSection(box) : null,
-    singleGuestSection(box, data),
-    maintenanceSection(data.maintenance_notice || cache.maintenance_notice),
+    singleGuestSection(box, data));
+  const noticeWrap = h("div", { id: "admin-sec-notice", class: "stack" },
+    maintenanceSection(data.maintenance_notice || cache.maintenance_notice));
+  const perfMeta = data.perf && data.perf.host ? [data.perf.host.provider, data.perf.host.number ? `#${data.perf.host.number}` : ""].filter(Boolean).join(" · ") : "";
+  const usageMeta = data.usage ? `${(data.usage.people || []).length}` : "";
+  const sysWrap = (data.perf || data.usage) ? h("div", { id: "admin-sec-system", class: "stack" },
     data.perf ? perfSection(data.perf) : null,
-    data.usage ? usageSection(box, data.usage, data.private_mode, data.preserve_history) : null,
-    data.perf ? hostSection(data.perf) : null,
-    data.perf ? benchSection(box, data.perf) : null,
+    data.usage ? foldCard("rates", data.private_mode ? t("usage_private_title", { n: data.usage.days }) : t("usage_title", { n: data.usage.days }), usageMeta,
+      usageSection(box, data.usage, data.private_mode, data.preserve_history)) : null,
+    data.perf ? foldCard("web", t("host_title"), perfMeta, hostSection(data.perf)) : null,
+    data.perf ? foldCard("bolt", t("bench_title"), data.perf.bench && data.perf.bench.at ? `${data.perf.bench.seconds} s` : "", benchSection(box, data.perf)) : null) : null;
+  const logsWrap = h("div", { id: "admin-sec-logs", class: "stack" }, logSection(box, data));
+  const statusKey = data.maintenance ? "admin_status_maint" : (data.private_mode ? "admin_status_private" : "admin_status_open");
+  const statusTone = data.maintenance ? "warn" : (data.private_mode ? "" : "ok");
+  const navBar = h("div", { class: "admin-jump-bar" },
+    jump("admin-sec-access", t("admin_nav_access")),
+    jump("admin-sec-notice", t("admin_nav_notice")),
+    sysWrap ? jump("admin-sec-system", t("admin_nav_system")) : null,
+    jump("admin-sec-logs", `${t("admin_nav_logs")}${Array.isArray(data.log_entries) && data.log_entries.length ? ` (${data.log_entries.length})` : ""}`));
+  fill(box,
+    h("div", { class: "row between admin-top-row" },
+      h("div", { class: "row" }, h("span", { class: "kicker" }, t("admin_live")),
+        h("span", { class: `badge admin-state-pill ${statusTone}` }, t(statusKey))),
+      iconButton("refresh", t("refresh"), () => adminOp(box, {}))),
+    navBar,
+    accessWrap,
+    noticeWrap,
+    sysWrap,
     section(t(data.private_mode ? "admin_owner" : "admin_users"),
       data.private_mode ? h("p", { class: "note" }, icon("shield"), t(data.invite_auto_access ? "admin_invite_private_note" : "admin_private_note")) : null,
       data.email_key_recovery ? h("p", { class: "note warn", role: "status" }, icon("alert"), t(data.invite_auto_access ? "admin_invite_recovery_warning" : "admin_email_recovery_warning")) : null,
@@ -4601,7 +4720,7 @@ function drawAdmin(box, data) {
         h("input", { type: "checkbox", class: "switch", checked: data.alerts, onchange: (event) => adminOp(box, { do: "alerts", value: event.target.checked }) })),
       h("button", { class: "list-row", onclick: () => adminOp(box, { do: "purge" }, t(data.private_mode || data.preserve_history ? "admin_purge_private_q" : "admin_purge_q")) }, icon("trash"), h("span", { class: "grow" }, t("admin_purge"))),
       h("button", { class: "list-row danger-text", onclick: () => adminOp(box, { do: "restart" }, t("admin_restart_q")) }, icon("refresh"), h("span", { class: "grow" }, t("admin_restart"))))),
-    logSection(box, data));
+    logsWrap);
 }
 
 VIEWS.admin = {

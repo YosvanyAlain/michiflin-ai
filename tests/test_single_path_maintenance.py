@@ -92,7 +92,7 @@ def test_only_two_workflows_with_explicit_non_bot_tools():
     assert 'python bot.py' not in text
     runtime = (ROOT / '.github/workflows/michiflin.yml').read_text()
     assert 'group: michiflin-session' in runtime and 'cancel-in-progress: false' in runtime
-    assert 'Final encrypted backup failed; automatic handover is stopped.' in runtime
+    assert 'Final encrypted backup failed; previous verified backups were kept. Continuing handover.' in runtime
 
 
 def test_summary_schema_is_local_per_call_not_a_change_to_chat(context, monkeypatch):

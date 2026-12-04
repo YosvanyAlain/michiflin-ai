@@ -368,6 +368,8 @@ def overview(locale: str) -> str:
     if config.INVITE_AUTO_ACCESS:
         from . import community
         users = list(config.owner_admin_addresses()) + ([] if private else community.addresses())
+    elif private:
+        users = list(config.owner_admin_addresses())
     else:
         users = (list(config.owner_admin_addresses()) + mode["guests"] if mode["controlled"]
                  else sorted(config.owner_admin_addresses() | config.ALLOWED_SENDERS | set(data["allowed"])))
@@ -411,6 +413,8 @@ def snapshot() -> dict[str, Any]:
     if config.INVITE_AUTO_ACCESS:
         from . import community
         users = list(config.owner_admin_addresses()) + ([] if private else community.addresses())
+    elif private:
+        users = list(config.owner_admin_addresses())
     else:
         users = (list(config.owner_admin_addresses()) + mode["guests"] if mode["controlled"]
                  else sorted(config.owner_admin_addresses() | config.ALLOWED_SENDERS | set(data["allowed"])))

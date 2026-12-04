@@ -192,8 +192,8 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
                   "✨ Michiflin actualizado: nueva interfaz rediseñada, mejor rendimiento y correcciones. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan.",
                   "✨ Michiflin updated: redesigned interface, performance improvements, and bug fixes. Open this miniapp. Older ones no longer connect; local data is kept.")
     elif updated:
-        text = tr(locale, "✨ Michiflin actualizado con nueva interfaz y correcciones. Abre esta miniapp. La anterior queda desactivada; sus datos locales se conservan.",
-                  "✨ Michiflin updated with a redesigned interface and fixes. Open this miniapp. The previous one is retired; local data is kept.")
+        text = tr(locale, "✨ Michiflin actualizado con nueva interfaz y correcciones. Abre esta miniapp cuando quieras: tu app anterior se conserva con sus proyectos e historial (cada copia usa almacenamiento independiente).",
+                  "✨ Michiflin updated with a redesigned interface and fixes. Open this miniapp when ready: your previous app and its projects and history are kept (each copy uses separate storage).")
     else:
         text = ""  # first delivery is the attachment only, with no welcome caption
     if recovery_revision:
@@ -1754,10 +1754,16 @@ def op_hello(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         weather = weather_home.view(chat.sender(), locale)
     except weather_home.WeatherHomeError:
         weather = None  # do not break the entire app if weather state cannot be saved
-    instance_id = int(args.get('_app_instance_id') or 0)
+    try:
+        instance_id = int(args.get('_app_instance_id') or 0)
+    except (TypeError, ValueError):
+        instance_id = 0
     if instance_id:
         announce_optional_update(instance_id)
-    return {"version": __version__, "session": BOOT_SESSION, "admin": admin.is_admin(chat.sender()), "models": models_view(), "health": health_view(),
+    sender = chat.sender()
+    primary_owner = bool(config.OWNER_ADDRESS and sender.strip().casefold() == config.OWNER_ADDRESS.strip().casefold())
+    return {"version": __version__, "session": BOOT_SESSION, "admin": admin.is_admin(sender),
+            "primary_owner": primary_owner, "models": models_view(), "health": health_view(),
             "ui_guidance_dismissed": op_guidance(chat_id, {}, locale)["dismissed"],
             "settings": settings_view(locale), "jobs": jobs_view(chat_id, locale), "quota": usage.quota_view(chat.sender()),
             "maintenance_notice": maintenance.get(), "rates_summary": tools.saved_rates_snapshot(), "weather_home": weather,
@@ -2261,7 +2267,8 @@ def op_music_item(chat_id: int, args: dict[str, Any], locale: str) -> Any:
 @op("read")
 def op_read(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     url = _clean(args.get("url"))
-    number = int(args.get("page") or 1)
+    raw_page = args.get("page")
+    number = 1 if raw_page in (None, "") else _parse_positive_id(raw_page, locale, "Número de página", "page number")
     try:
         from . import net
 
@@ -2287,7 +2294,13 @@ ACTIONS: dict[str, Callable[[int, str, str, int], None]] = {
 @op("action")
 def op_action(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     kind, url = str(args.get("kind") or ""), _clean(args.get("url"))
-    quality = int(args.get("quality") or 0)
+    raw_quality = args.get("quality")
+    if isinstance(raw_quality, bool):
+        raise AppError(tr(locale, "Calidad no válida.", "Invalid quality."))
+    if raw_quality in (None, "", 0, "0"):
+        quality = 0
+    else:
+        quality = _parse_positive_id(raw_quality, locale, "Valor de calidad", "quality")
     if kind == "transcript":
         try:
             title, text = extras.transcript(url, locale)
@@ -2461,7 +2474,9 @@ def op_queue(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     elif action == "retry":
         message = queue.retry(job_id, locale)
     elif action == "resend":
-        message = queue.resend(job_id, int(args.get("part") or 1), locale)
+        raw_part = args.get("part")
+        part = 1 if raw_part in (None, "") else _parse_positive_id(raw_part, locale, "Número de parte", "part number")
+        message = queue.resend(job_id, part, locale)
     elif action == "clear":
         message = queue.clear_finished(chat_id, locale)
     return {"jobs": jobs_view(chat_id, locale), "message": message}
@@ -2826,8 +2841,8 @@ def announce_optional_update(instance_id: int) -> None:
         if not _status_allowed(instance_id):
             return
         sent = _send_status(instance_id, {"t": "push", "kind": "notice", "data": {
-            "kind": "info", "es": "Actualización lista. Ajustes → Sincronización → Pedir app nueva (o /app en el chat). Tus datos se conservan.",
-            "en": "Update ready. Settings → Sync → Get a new app (or /app in chat). Your data is kept."}})
+            "kind": "info", "es": "Actualización lista. Tú decides cuándo cambiar: Ajustes → Sincronización → Pedir app nueva (o /app en el chat). Tus datos se conservan.",
+            "en": "Update ready. You decide when to switch: Settings → Sync → Get a new app (or /app in chat). Your data is kept."}})
         if sent:
             with state.lock:
                 entry['optional_update_notice'] = build_id

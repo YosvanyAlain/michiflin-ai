@@ -2,7 +2,7 @@
 // Private ephemeral browser frames and input travel only through WebXDC realtime.
 // Never save a frame, a password, or a realtime payload in localStorage/updates.
 
-function liveSite(value) {
+const _liveSite = typeof liveSite === "function" ? liveSite : (value) => {
   let url;
   try { url = new URL(value); } catch (error) { throw new Error("bad_url"); }
   if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) throw new Error("bad_url");
@@ -10,7 +10,7 @@ function liveSite(value) {
   const matches = (domain) => host === domain || host.endsWith("." + domain);
   if (["youtube.com", "youtu.be", "youtube-nocookie.com"].some(matches)) return "youtube";
   return "host:" + host;
-}
+};
 
 // Fit the interaction area to the space actually visible within the app.
 // visualViewport can shrink when a phone keyboard overlays the layout viewport;
@@ -204,7 +204,7 @@ VIEWS.live_web = {
   title: (params) => params.name || t("live_title"),
   render(main, params) {
     let site = "";
-    try { site = liveSite(params.url); } catch (error) { add(main, failure(t("live_bad_url"))); return; }
+    try { site = _liveSite(params.url); } catch (error) { add(main, failure(t("live_bad_url"))); return; }
     window.liveWeb.detail = "economy";
     window.liveWeb.browser = "graphical_saved";
     const status = h("div", { class: "note", role: "status" }, t("live_click_start"));
@@ -536,7 +536,7 @@ VIEWS.live_web = {
     });
     const start = h("button", { class: "btn primary", onclick: () => {
       try {
-        liveSite(params.url);
+        _liveSite(params.url);
         activeMode = window.liveWeb.browser;
         window.liveWeb.start(params.url, receive, reportTraffic);
         status.textContent = t("live_wait"); start.disabled = true;
@@ -546,7 +546,7 @@ VIEWS.live_web = {
     const openAddress = () => {
       const value = address.value.trim();
       try {
-        if (value.length > 4096 || liveSite(value) !== site) throw new Error("different_site");
+        if (value.length > 4096 || _liveSite(value) !== site) throw new Error("different_site");
         run("goto", { url: value });
       } catch (error) { status.textContent = t(errKey(error.message)); }
     };

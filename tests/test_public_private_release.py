@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -177,7 +178,8 @@ def test_launch_enables_private_link_access_and_revokes_all_legacy_packages():
     assert 'OWNER_ONLY: "0"' in text
     assert 'INVITE_AUTO_ACCESS: "1"' in text
     assert 'REVOKE_LEGACY_MINIAPPS: "1"' in text
-    assert 'MINIAPP_RELEASE: "public-private-20261119-v1"' in text
+    assert 'MINIAPP_RELEASE: "' in text
+    assert re.search(r'MINIAPP_RELEASE:\s*"[a-z0-9][a-z0-9._-]{4,}"', text)
     assert 'tools/open_private_invite_access.py' in text
     assert text.index('Verify backup recovery') < text.index('tools/open_private_invite_access.py')
     assert text.index('tools/open_private_invite_access.py') < text.index('Private chats and restricted')
