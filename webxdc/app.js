@@ -1514,8 +1514,7 @@ function searchBox(initial = {}, replace = false, compact = false) {
   const options = h("div", { class: "search-options" },
     h("div", { class: "search-selectors" },
       h("div", { class: "stack" }, h("small", { class: "muted" }, t("search_choose_mode")), searchModes),
-      h("div", { class: "stack" }, h("small", { class: "muted" }, t("search_engine")), sources)),
-    contextHelp(t("search_mode_info")));
+      h("div", { class: "stack" }, h("small", { class: "muted" }, t("search_engine")), sources)));
   return h("div", { class: "searchbox" },
     h("div", { class: "search-field" }, icon("search"), input, h("button", { class: "btn primary small", onclick: submit }, t("go"))),
     compact ? h("details", { class: "home-search-options" },
@@ -2120,8 +2119,7 @@ function modelOverview() {
 function modelSections() {
   const data = cache.models;
   if (!data) return [empty(t("models_none"), "ai")];
-  const out = [h("p", { class: "muted small" }, icon("clock"), t("quota_reset"), " ", until(data.reset, t("now"))),
-    contextHelp(t("local_limits_note"))];
+  const out = [h("p", { class: "muted small" }, icon("clock"), t("quota_reset"), " ", until(data.reset, t("now")))];
   for (const provider of data.providers || []) {
     const pinned = data.pin === provider.key;
     const groups = new Map();
@@ -2182,7 +2180,7 @@ VIEWS.ai = {
         notifiedSpaceCard("code", t("coder"), t("coder_hint"), "coder"),
         notifiedSpaceCard("image", t("tile_images"), t("images_hint"), "images"),
         spaceCard("shield", t("personal_title"), t("personal_short"), () => go("personal_ai")),
-        quotaNote(), contextHelp(t("collaboration_safety"))),
+        quotaNote()),
       section(null, headRow(t("models"), refresh), modelOverview(), list));
   },
 };
@@ -2687,9 +2685,7 @@ VIEWS.chat = {
       })) : null;
     // The compact mode bar remains visible while scrolling; the potentially
     // tall model selector and help scroll normally, so they cannot cover chat.
-    const modeOptions = isAgent ? h("div", { class: "stack agent-options" },
-      contextHelp(t("agent_mode_privacy") + (space === "smart_agent" ? " " + t("agent_attach_direct") : "")),
-      space === "smart_agent" ? agentPicker : null) : null;
+    const modeOptions = isAgent && space === "smart_agent" ? h("div", { class: "stack agent-options" }, agentPicker) : null;
     const imageAction = space !== "agent" ? h("button", {
       class: "chip action chat-image-action", title: t("chat_image_note"), onclick: () => {
         const prompt = area.value.trim();
@@ -2919,7 +2915,7 @@ VIEWS.images = {
     bus.on("quota", drawQuotas);
     const picker = h("details", { class: "image-model-picker card" },
       h("summary", {}, h("span", { id: "image-model-identity" }, icon("swap")), h("b", { class: "grow", id: "image-model-selection" }, t("choose_image_model", { name: imageSourceLabel(prefs.imageModel || "") })), icon("down", "caret")), quotas);
-    add(main, contextHelp(t("image_sources_note")), card(area, h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: () => {
+    add(main, card(area, h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: () => {
       const prompt = area.value.trim();
       if (prompt && createImage(prompt)) { area.value = ""; picker.open = false;
         requestAnimationFrame(() => waiting.scrollIntoView({ block: "nearest", behavior: "smooth" })); }
@@ -3475,7 +3471,7 @@ function rateHistory() {
     } finally { loadButton.disabled = false; }
   };
   const loadButton = h("button", { class: "btn primary small", onclick: load }, icon("refresh"), t("history_load"));
-  add(container, contextHelp(t("history_notice")),
+  add(container,
     h("div", { class: "row wrap" }, select(days, [["7", t("history_7")], ["14", t("history_14")], ["30", t("history_30")]], (value) => { days = value; }), loadButton), body,
     h("div", { class: "row wrap" },
       h("button", { class: "btn ghost small", onclick: () => openLiveAddress("https://eltoque.com/tasas-de-cambio-cuba") }, icon("web"), t("history_official")),
@@ -3523,15 +3519,13 @@ VIEWS.rates = {
       const stale = !!data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300);
       fill(board,
         h("div", { class: "rates-summary" },
-          h("div", { class: "row between wrap" }, h("span", { class: "rate-kicker" }, icon("rates"), t("rates_banner_title")),
-            h("span", { class: `rate-status ${stale ? "stale" : "fresh"}` }, h("i"), t(stale ? "rates_saved_status" : "rates_live_status"))),
+          h("div", { class: "row between wrap" }, h("span", { class: `rate-status ${stale ? "stale" : "fresh"}` }, h("i"), t(stale ? "rates_saved_status" : "rates_live_status")),
+            h("small", {}, fmtTime(data.at), " · ", since(data.at))),
           h("strong", {}, "elTOQUE"),
-          h("small", {}, t("rates_consulted"), " ", fmtTime(data.at), " · ", since(data.at), " · ", data.source || "elTOQUE"),
-          h("p", {}, t("rates_reference_note"))),
-        stale ? h("p", { class: "note warn", role: "status" }, icon("alert"), t("rates_saved_warning")) : null,
+          h("small", {}, data.source || "elTOQUE", " · ", t("rates_reference_note"))),
+        stale ? h("p", { class: "note warn compact-note", role: "status" }, icon("alert"), t("rates_saved_status"), " · ", t("rates_consulted"), " ", fmtTime(data.at)) : null,
         h("div", { class: "rate-grid" }, entries.map(([name, value]) => h("div", { class: "card rate" }, h("small", { class: "muted" }, rateLabel(data, name)),
-          h("b", {}, fmtRate(value)), h("small", { class: "muted" }, "CUP")))),
-        h("p", { class: "muted small" }, icon("clock"), t("rates_poll_hint", { minutes: Math.round(Number(data.refresh_seconds || 300) / 60) })));
+          h("b", {}, fmtRate(value)), h("small", { class: "muted" }, "CUP")))));
       if (!convertible.some(([name]) => name === code)) code = convertible.length ? convertible[0][0] : "";
       const allowed = rateDerivedApproved && data.derived_allowed === true && !stale;
       amountInput.disabled = !allowed || !convertible.length;
@@ -3636,7 +3630,7 @@ VIEWS.weather = {
       fill(settings, h("div", { class: "row between wrap" },
         h("div", { class: "stack grow" }, h("b", {}, home.city ? t("weather_default_city", { city: home.city }) : t("weather_choose_city_first")),
           h("small", { class: "muted" }, t(home.auto ? "weather_auto_on" : "weather_auto_off"))), toggle),
-        h("small", { class: "muted" }, t("weather_auto_detail")), h("small", { class: "muted" }, t("weather_privacy")));
+        h("small", { class: "muted" }, t("weather_auto_detail")));
     };
     const draw = (data) => {
       const current = data.current || {};
@@ -3854,7 +3848,11 @@ VIEWS.translate = {
   },
 };
 
-const UTILITIES = [["convert", "tools", "util_convert", "util_convert_hint"], ["time", "clock", "util_time", "util_time_hint"], ["calc", "tools", "util_calc", "util_calc_hint"]];
+const UTILITIES = [
+  ["convert", "swap", "util_convert", "util_convert_hint", "emerald"],
+  ["time", "clock", "util_time", "util_time_hint", "blue"],
+  ["calc", "tools", "util_calc", "util_calc_hint", "amber"],
+];
 
 VIEWS.tools = {
   tab: "apps", title: () => t("tile_tools"),
@@ -3864,8 +3862,10 @@ VIEWS.tools = {
     }
     const definition = UTILITIES.find(item => item[0] === params.tool);
     if (!definition) {
-      add(main, window.LocalUtilities.mount(), h("div", { class: "utility-grid" }, UTILITIES.map(([name, glyph, title, hint]) =>
-        h("button", { class: "card utility-tile", onclick: () => go("tools", { tool: name }) }, icon(glyph), h("b", {}, t(title)), h("small", { class: "muted" }, t(hint))))));
+      add(main, window.LocalUtilities.mount(),
+        section(lang() === "en" ? "Bot tools" : "Con el bot",
+          h("div", { class: "utility-grid", "data-count": String(UTILITIES.length) }, UTILITIES.map(([name, glyph, title, hint, tone]) =>
+            h("button", { class: "card utility-tile", "data-tone": tone, onclick: () => go("tools", { tool: name }) }, icon(glyph), h("b", {}, t(title)), h("small", { class: "muted" }, t(hint)))))));
       return;
     }
     const [name, glyph, title, hint] = definition, box = h("div", { class: "utility-output" });
@@ -4072,10 +4072,10 @@ function botSettings(category = "bot") {
       }
       bus.emit("settings");
     };
-    fill(box, contextHelp(t(cache.admin ? "settings_admin" : "settings_own")),
-      ...cache.settings.map(group => ({ ...group, items: group.items.filter(item => categoryFor(item.key) === category) })).filter(group => group.items.length).map((group) => h("details", { class: "card settings-group", open: true },
-        h("summary", {}, icon("settings"), h("b", { class: "grow" }, group.title), icon("down", "caret")),
-        group.shared ? contextHelp(t("settings_shared")) : null,
+    const filtered = cache.settings.map(group => ({ ...group, items: group.items.filter(item => categoryFor(item.key) === category) })).filter(group => group.items.length);
+    fill(box,
+      ...filtered.map((group) => h("section", { class: "card settings-group settings-group-flat" },
+        h("div", { class: "settings-group-head" }, icon("settings"), h("b", { class: "grow" }, group.title)),
         h("div", { class: "settings" }, group.items.map(settingRow)))),
       cache.admin ? null : h("button", { class: "list-row", onclick: reset }, icon("refresh"), h("span", { class: "grow" }, t("settings_reset")), icon("next")));
   };
@@ -4156,7 +4156,7 @@ VIEWS.settings = {
           prefs.engine = value;
           savePrefs();
         })))),
-      section(t("set_modes"), contextHelp(t("set_modes_hint")), modes),
+      section(t("set_modes"), modes),
       botSettings(),
       section(t("more"), h("div", { class: "card list" },
         cache.admin ? h("button", { class: "list-row", onclick: () => go("admin") }, icon("shield"), h("span", { class: "grow" }, t("tile_admin")), icon("next")) : null,
@@ -4241,9 +4241,15 @@ VIEWS.health = {
     const box = h("div", { class: "stack" });
     const summary = h("div", { class: "status-summary" });
     const draw = () => fill(box, ...(cache.health ? healthCards(cache.health) : [loading()]));
-    const drawSummary = () => fetchView(summary, "estado", {}, (data) => fill(summary,
-      h("div", { class: "card status-brief" }, h("span", { class: "mode-icon status-color" }, icon("status")),
-        h("div", { class: "grow" }, h("b", {}, t("estado_title")), h("p", { role: "status" }, data[lang()] || data.es || "—")))), { fresh: true });
+    const drawSummary = () => fetchView(summary, "estado", {}, (data) => {
+      const liveText = (data && (data[lang()] || data.es || data.en)) || "";
+      const fallback = cache.health
+        ? `${t("bot_status_ok")} · ${cache.health.maintenance ? (lang() === "en" ? "Maintenance mode" : "Modo mantenimiento") : (lang() === "en" ? "Ready" : "Listo")}`
+        : t("bot_status_unknown");
+      fill(summary,
+        h("div", { class: "card status-brief" }, h("span", { class: "mode-icon status-color" }, icon("status")),
+          h("div", { class: "grow" }, h("b", {}, t("estado_title")), h("p", { role: "status" }, liveText || fallback))));
+    }, { fresh: true });
     const refresh = iconButton("refresh", t("refresh"), async () => {
       refresh.classList.add("busy");
       drawSummary();
@@ -4490,7 +4496,7 @@ function maintenanceSection(snapshot) {
       } catch (error) { if (!error.cancelled) toast(error.message, "bad"); }
       finally { save.disabled = false; }
     } }, icon("check"), t("maintenance_save"));
-    fill(holder, contextHelp(t("maintenance_hint")),
+    fill(holder, h("small", { class: "muted" }, t("maintenance_hint")),
       h("label", { class: "setting" }, h("span", { class: "grow" }, t("maintenance_active")), active),
       data.active && data.expires ? h("small", { class: "muted" }, t("maintenance_until", { when: new Date(data.expires * 1000).toLocaleString() })) : null,
       h("label", { class: "stack small" }, t("maintenance_duration"), minutes),
@@ -4682,7 +4688,7 @@ VIEWS.links = {
         addButton.classList.remove("busy");
       }
     };
-    const addButton = h("button", { class: "btn primary small", onclick: onAdd }, icon("plus"), t("done"));
+    const addButton = h("button", { class: "btn primary small", onclick: onAdd }, icon("plus"), t("nota_save"));
     input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); onAdd(); } });
     const load = async () => {
       try {
@@ -4752,7 +4758,7 @@ function modeControl(main, op, title, prefix) {
       h("div", { class: "mode-heading" }, h("span", { class: `mode-icon ${mode}-color` }, icon(mode)), h("h2", {}, title)),
       h("p", { role: "status" }, t(prefix + (active ? "_on" : "_off"))),
       op === "nauta_strict" && data.part_mb != null ? h("p", { class: "muted" }, t("nauta_part", { mb: data.part_mb })) : null,
-      h("small", { class: "muted" }, t("mode_snapshot_hint")), toggle));
+      toggle));
   };
   const load = async () => {
     fill(box, loading());

@@ -3266,6 +3266,271 @@ html[data-boot-theme="dark"] .boot-track {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
 }
+/* ==========================================================================
+   Ola 2 — Precision fixes: buttons, segmented tabs, Settings, Tools, Books
+   ========================================================================== */
+
+/* Global .search-field fix: never clip/squeeze "Consultar", "+ Guardar", "Abrir" */
+.search-field .input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+.search-field .btn.primary,
+.search-field .btn.small {
+  flex: none;
+  width: auto;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 15px;
+  white-space: nowrap;
+  gap: 5px;
+}
+.search-field .btn.primary .ic {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+/* Fix Downloads 3-tab bar: never break words as "Descarga / r" or "guardado / s" */
+.download-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 15px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+.download-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 7px 4px;
+  border-radius: 11px;
+  font-size: clamp(10.5px, 2.95vw, 12px);
+  font-weight: 680;
+  line-height: 1.18;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.download-tabs button .ic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.download-tabs button.on {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .18), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+
+/* Fix FileKit mode tabs ("En este dispositivo" | "Servidor temporal") clipping */
+.kit-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+.kit-mode-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  font-size: clamp(10.5px, 2.95vw, 12.5px);
+  font-weight: 660;
+  line-height: 1.18;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.kit-mode-tabs button .ic {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+/* Fix Settings row with segmented control ("Apariencia" overlapping "Sistema | Claro | Oscuro") */
+.setting:has(.segmented) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.setting:has(.segmented) > .grow {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.setting:has(.segmented) .segmented {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 3px;
+}
+.setting:has(.segmented) .segmented button {
+  min-height: 38px;
+  padding: 6px 6px;
+  font-size: 12.5px;
+}
+
+/* Flat non-collapsible Settings group cards (no fake chevron on 1-item sections) */
+.settings-group-flat {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 720;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+.settings-group-head .ic {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+
+/* Fix Personal AI advanced disclosure spacing ("Dirección..." touching "Nombre del proveedor") */
+.personal-advanced {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.personal-advanced > summary {
+  margin-bottom: 10px;
+  padding: 6px 2px;
+  font-weight: 680;
+  font-size: 13px;
+}
+.personal-advanced[open] > summary {
+  padding-bottom: 8px;
+}
+
+/* Fix Books search bar so input has full comfortable typing width */
+.book-search-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 7px;
+  align-items: center;
+}
+.book-search-row .input {
+  min-width: 0;
+  width: 100%;
+}
+.book-search-row .btn.primary {
+  padding: 0 12px;
+  min-height: 42px;
+  white-space: nowrap;
+}
+@media (max-width: 345px) {
+  .book-search-row .btn.primary { padding: 0 9px; font-size: 12.5px; }
+}
+
+/* Single-line crisp image model picker label */
+.image-model-picker summary b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+}
+
+/* Quieter, sleeker notes (less visual noise across YouTube, Music, Downloads, Tools) */
+.note {
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.38;
+  border-radius: 13px;
+}
+.compact-note {
+  padding: 7px 11px;
+  font-size: 11.5px;
+  gap: 7px;
+  display: flex;
+  align-items: center;
+}
+.compact-note .ic {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+/* Color-coded squircle icons on Offline & Bot Utilities + balanced trailing tile */
+.utility-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.utility-tile {
+  padding: 13px;
+  border-radius: 18px;
+  gap: 7px;
+  align-items: flex-start;
+  text-align: left;
+}
+.utility-tile > .ic:first-child {
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 11px;
+  box-sizing: border-box;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+}
+.utility-tile[data-tone="indigo"] > .ic:first-child { color: #818cf8; background: rgba(129, 140, 248, .15); border-color: rgba(129, 140, 248, .26); }
+.utility-tile[data-tone="amber"] > .ic:first-child { color: #fbbf24; background: rgba(251, 191, 36, .14); border-color: rgba(251, 191, 36, .26); }
+.utility-tile[data-tone="emerald"] > .ic:first-child { color: #34d399; background: rgba(52, 211, 153, .14); border-color: rgba(52, 211, 153, .26); }
+.utility-tile[data-tone="violet"] > .ic:first-child { color: #a78bfa; background: rgba(167, 139, 250, .14); border-color: rgba(167, 139, 250, .26); }
+.utility-tile[data-tone="sky"] > .ic:first-child { color: #38bdf8; background: rgba(56, 189, 248, .14); border-color: rgba(56, 189, 248, .26); }
+.utility-tile[data-tone="blue"] > .ic:first-child { color: #60a5fa; background: rgba(96, 165, 250, .14); border-color: rgba(96, 165, 250, .26); }
+.utility-tile[data-tone="rose"] > .ic:first-child { color: #f472b6; background: rgba(244, 114, 182, .14); border-color: rgba(244, 114, 182, .26); }
+.utility-grid[data-count="3"] .utility-tile:last-child {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.utility-grid[data-count="3"] .utility-tile:last-child small {
+  margin-left: auto;
+}
+@media (min-width: 700px) {
+  .utility-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .utility-grid[data-count="3"] .utility-tile:last-child {
+    grid-column: auto;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .utility-grid[data-count="3"] .utility-tile:last-child small { margin-left: 0; }
+}
+.color-swatch {
+  height: 36px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .22);
+}
+.local-tool-result.is-error {
+  border-color: color-mix(in srgb, #f87171 45%, var(--line));
+  color: #fca5a5;
+}
+:root[data-theme="light"] .local-tool-result.is-error {
+  color: #b91c1c;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .boot-emblem, .boot-glow, .boot-ring-outer, .boot-title, .boot-track, .boot-track::after, .is-banner-enter {
     animation: none !important;

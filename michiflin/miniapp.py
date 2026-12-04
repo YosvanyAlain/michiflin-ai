@@ -189,11 +189,11 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
         return 0
     if announce_release:
         text = tr(locale,
-                  "✨ Michiflin actualizado: biblioteca, Live y panel admin. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan.",
-                  "✨ Michiflin updated: library, Live and admin panel. Open this miniapp. Older ones no longer connect; local data is kept.")
+                  "✨ Michiflin actualizado: nueva interfaz rediseñada, mejor rendimiento y correcciones. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan.",
+                  "✨ Michiflin updated: redesigned interface, performance improvements, and bug fixes. Open this miniapp. Older ones no longer connect; local data is kept.")
     elif updated:
-        text = tr(locale, "✨ Michiflin actualizado (biblioteca, Live, admin). Abre esta miniapp. La anterior queda desactivada; sus datos locales se conservan.",
-                  "✨ Michiflin updated (library, Live, admin). Open this miniapp. The previous one is retired; local data is kept.")
+        text = tr(locale, "✨ Michiflin actualizado con nueva interfaz y correcciones. Abre esta miniapp. La anterior queda desactivada; sus datos locales se conservan.",
+                  "✨ Michiflin updated with a redesigned interface and fixes. Open this miniapp. The previous one is retired; local data is kept.")
     else:
         text = ""  # first delivery is the attachment only, with no welcome caption
     if recovery_revision:
@@ -1423,10 +1423,10 @@ def deliver_update_broadcast(wait: float = 600, step: float = 10) -> bool:
         return False
     if not config.MINIAPP_CURRENT_ONLY:
         return False
-    es = ("Michiflin se actualizó: biblioteca, Live y panel admin. "
+    es = ("Michiflin se actualizó: nueva interfaz rediseñada, mejor rendimiento y correcciones. "
           "Las miniapps anteriores ya no conectan (datos locales intactos). "
           "Escribe /app en este chat privado para la nueva.")
-    en = ("Michiflin was updated: library, Live and admin panel. "
+    en = ("Michiflin was updated: redesigned interface, performance improvements, and bug fixes. "
           "Older miniapps no longer connect (local data kept). "
           "Type /app in this private chat for the new one.")
     deadline = time.time() + wait
@@ -2498,6 +2498,35 @@ def op_health(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     return health_view()
 
 
+def _parse_positive_id(raw: Any, locale: str, es_label: str, en_label: str) -> int:
+    if isinstance(raw, bool):
+        raise AppError(tr(locale, f"{es_label} no válido.", f"Invalid {en_label}."))
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise AppError(tr(locale, f"{es_label} no válido.", f"Invalid {en_label}.")) from None
+    if value <= 0:
+        raise AppError(tr(locale, f"{es_label} requerido.", f"{en_label} required."))
+    return value
+
+
+def _validate_saved_url(raw: str, locale: str) -> str:
+    from urllib.parse import urlparse
+    url = raw.strip()
+    if not url:
+        raise AppError(tr(locale, "URL requerida.", "URL required."))
+    if len(url) > 2048:
+        raise AppError(tr(locale, "El enlace es demasiado largo.", "The link is too long."))
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise AppError(tr(locale, "Solo se permiten enlaces http:// o https:// válidos.",
+                          "Only valid http:// or https:// links are allowed."))
+    if parsed.username or parsed.password:
+        raise AppError(tr(locale, "No se permiten usuario ni contraseña en el enlace.",
+                          "Usernames and passwords in links are not allowed."))
+    return url
+
+
 @op("notas")
 def op_notas(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     """B1: list, add or remove the owner’s notes."""
@@ -2512,9 +2541,7 @@ def op_notas(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         note_id = state.add_note(chat.sender(), text)
         return {"ok": True, "id": note_id}
     if do == "delete":
-        note_id = int(args.get("id") or 0)
-        if not note_id:
-            raise AppError(tr(locale, "ID de nota requerido.", "Note ID required."))
+        note_id = _parse_positive_id(args.get("id"), locale, "ID de nota", "Note ID")
         ok = state.delete_note(chat.sender(), note_id)
         return {"ok": ok}
     if do == "clear":
@@ -2531,10 +2558,8 @@ def op_enlaces(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         links_q = state.list_links(chat.sender())
         return {"links": links_q}
     if do == "add":
-        url = str(args.get("url") or "").strip()
+        url = _validate_saved_url(str(args.get("url") or ""), locale)
         title = str(args.get("title") or "").strip()[:100]
-        if not url:
-            raise AppError(tr(locale, "URL requerida.", "URL required."))
         link_id = state.add_link(chat.sender(), url, title)
         return {"ok": True, "id": link_id}
     if do == "next":
@@ -2543,9 +2568,7 @@ def op_enlaces(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             return {"ok": False, "empty": True}
         return {"ok": True, "link": item}
     if do == "delete":
-        link_id = int(args.get("id") or 0)
-        if not link_id:
-            raise AppError(tr(locale, "ID de enlace requerido.", "Link ID required."))
+        link_id = _parse_positive_id(args.get("id"), locale, "ID de enlace", "Link ID")
         ok = state.remove_link(chat.sender(), link_id)
         return {"ok": ok}
     if do == "clear":

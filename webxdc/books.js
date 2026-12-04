@@ -933,9 +933,7 @@ window.BookShelf = (() => {
         paintSavedTab();
       } catch (_) { /* Keep the last known shelf; never claim an unverified write. */ }
     });
-    add(main, h("div", { class: "book-library-intro" }, h("p", { class: "book-eyebrow" }, t("book_your_books")),
-      h("h2", {}, t("book_library")), h("p", { class: "muted" }, t("book_discover_public_books_save_their_files_and_expor"))),
-      libraryTabs, controls, savedControls, status, shelf, more);
+    add(main, libraryTabs, controls, savedControls, status, shelf, more);
     controls.hidden = active !== "catalogue"; savedControls.hidden = active !== "saved";
     initialShelf = allMeta();
     try { local = new Map((await initialShelf).filter(book => book && typeof book.id === "string" && typeof book.text === "string").map(book => [book.id, book])); shelfLoaded = true; }

@@ -694,13 +694,14 @@ const FileKitUI = (() => {
     };
 
     modeControl = segmented(mode, [["local", t("kit_local"), "file"], ["remote", t("kit_remote"), "downloads"]], changeMode);
+    modeControl.classList.add("kit-mode-tabs");
     add(main, root);
     add(root,
       h("div", { class: "kit-heading" }, h("div", {}, h("h2", {}, t("kit_title")), h("p", { class: "muted small" }, t("kit_archive_hint"))),
         h("button", { class: "chip action", "data-kit-action": "open-join", onclick: () => showJoin() }, icon("join"), t("kit_join"))),
-      modeControl, note, importHint, status,
+      modeControl, note, status,
       card(h("div", { class: "row between" }, h("h3", {}, t("kit_tree")), h("small", { class: "muted" }, t("kit_folder"))),
-        crumbs, selectionBar, h("p", { class: "muted small kit-scroll-hint" }, t("kit_scroll_hint")), tree, tools),
+        crumbs, selectionBar, tree, tools),
       card(h("h3", {}, t("kit_preview")), preview),
       card(h("h3", {}, t("kit_archive")), h("p", { class: "muted small" }, t("kit_archive_hint")),
         h("div", { class: "kit-actions" }, actionButton("kit_create", "join", () => archiveDialog("create"), false, "archive-create"),

@@ -397,8 +397,8 @@ VIEWS.coder = {
       area.placeholder = project.files.length ? t("coder_change") : t("coder_placeholder");
       const parts = [];
       if (!project.files.length && !project.turns.length) {
-        parts.push(card(h("div", { class: "row" }, h("span", { class: "space-icon" }, icon("code")),
-          h("div", { class: "grow" }, h("b", {}, t("coder")), h("small", { class: "muted block" }, t("coder_intro")))),
+        parts.push(card(h("div", { class: "row" }, h("span", { class: "space-icon", "data-tone": "code" }, icon("code")),
+          h("div", { class: "grow" }, h("small", { class: "muted block" }, t("coder_intro")))),
         h("div", { class: "chips" }, ...["coder_ex1", "coder_ex2", "coder_ex3"].map((key) =>
           h("button", { class: "chip", onclick: () => { area.value = t(key); area.dispatchEvent(new Event("input")); area.focus(); } }, t(key))))));
       }
@@ -445,7 +445,7 @@ VIEWS.coder = {
     bus.on("coder", draw);
     bus.on("models", drawPicker);
     bus.on("quota", drawPicker);
-    add(main, body, contextHelp(t("collaboration_safety")), card(area, pickRow, h("small", { class: "muted block" }, t("coder_privacy")), h("div", { class: "row end" },
+    add(main, body, card(area, pickRow, h("div", { class: "row end" },
       h("button", { class: "btn primary", onclick: send }, icon("send"), " ", t("coder_send")))));
     drawPicker();
     draw();
