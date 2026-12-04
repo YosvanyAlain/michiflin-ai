@@ -32,15 +32,15 @@ from .util import tr
 _lock = threading.RLock()
 
 ROOMS: tuple[dict[str, Any], ...] = (
-    {"id": "anuncios", "es": "Anuncios", "en": "Announcements", "admin_only": True,
+    {"id": "anuncios", "es": "Anuncios", "en": "Announcements", "admin_only": True, "default_locked": True, "default_ttl": 168,
      "desc_es": "Novedades oficiales y avisos del administrador.",
      "desc_en": "Official releases and admin notices."},
-    {"id": "general", "es": "General", "en": "General", "admin_only": False,
-     "desc_es": "Charla abierta con alias privado. Sin correos visibles.",
-     "desc_en": "Open chat with private aliases. No emails visible."},
-    {"id": "ayuda", "es": "Ayuda y tips", "en": "Help & tips", "admin_only": False,
-     "desc_es": "Dudas, trucos, sugerencias y soporte entre usuarios.",
-     "desc_en": "Questions, tips, suggestions and peer help."},
+    {"id": "general", "es": "General", "en": "General", "admin_only": False, "default_locked": False, "default_ttl": 72,
+     "desc_es": "Charla abierta con alias privado.",
+     "desc_en": "Open chat with private aliases."},
+    {"id": "ayuda", "es": "Guías y notas", "en": "Guides & notes", "admin_only": False, "default_locked": True, "default_ttl": 168,
+     "desc_es": "Solo lectura: notas, guías y avisos útiles.",
+     "desc_en": "Read-only: guides, tips and useful notices."},
 )
 ROOM_IDS = frozenset(r["id"] for r in ROOMS)
 ALLOWED_REACTIONS = ("👍", "❤️", "😂", "🔥", "👀")
@@ -97,12 +97,18 @@ def _store() -> dict[str, Any]:
     for meta in ROOMS:
         rid = meta["id"]
         room = rooms.setdefault(rid, {})
-        room.setdefault("ttl_hours", 72)
+        room.setdefault("ttl_hours", int(meta.get("default_ttl") or 72))
         room.setdefault("slow_mode", 0)
-        room.setdefault("locked", False)
+        room.setdefault("locked", bool(meta.get("default_locked")))
         room.setdefault("block_links", False)
         room.setdefault("pinned", [])
         room.setdefault("messages", [])
+        room.setdefault("removed", [])
+    # One-time v6.2 migration: default both non-General rooms to read-only (admin can still toggle anytime).
+    if not root.get("rooms_ro_v2"):
+        rooms["anuncios"]["locked"] = True
+        rooms["ayuda"]["locked"] = True
+        root["rooms_ro_v2"] = True
     root.setdefault("reports", [])
     root.setdefault("audit", [])
     return root
@@ -269,15 +275,23 @@ def _purge_expired(root: dict[str, Any], now: float) -> bool:
     for rid in ROOM_IDS:
         room = root["rooms"][rid]
         ttl = int(room.get("ttl_hours") or 72) * 3600
+        pinned_set = set(room.get("pinned") or [])
         msgs = room.get("messages") or []
         kept: list[dict[str, Any]] = []
+        room_changed = False
         for m in msgs:
+            # Strip any legacy deleted tombstones so zero ghost notices remain.
+            if m.get("deleted"):
+                room_changed = True
+                continue
+            # Keep pinned admin/staff messages (without an explicit burn timer) from expiring away.
+            is_pinned_sticky = m.get("id") in pinned_set and not m.get("burn")
             exp = float(m.get("expires_at") or (float(m.get("at") or 0) + ttl))
-            if exp <= now:
+            if not is_pinned_sticky and exp <= now:
                 media = m.get("media")
                 if isinstance(media, dict) and media.get("id"):
                     _delete_temp_image(str(media["id"]))
-                changed = True
+                room_changed = True
                 continue
             kept.append(m)
         if len(kept) > MAX_MESSAGES_PER_ROOM:
@@ -286,8 +300,9 @@ def _purge_expired(root: dict[str, Any], now: float) -> bool:
                 if isinstance(media, dict) and media.get("id"):
                     _delete_temp_image(str(media["id"]))
             kept = kept[-MAX_MESSAGES_PER_ROOM:]
+            room_changed = True
+        if room_changed:
             changed = True
-        if changed:
             room["messages"] = kept
             alive_ids = {m["id"] for m in kept}
             room["pinned"] = [pid for pid in (room.get("pinned") or []) if pid in alive_ids]
@@ -594,17 +609,19 @@ def handle_community(address: str, args: dict[str, Any], locale: str = "es") -> 
                                         "You do not have permission to delete this message."))
             if isinstance(m.get("media"), dict):
                 _delete_temp_image(str(m["media"].get("id") or ""))
-            m["text"] = ""
-            m["media"] = None
-            m["poll"] = None
-            m["deleted"] = True
-            m["seq"] = _bump_seq(root)
-            if m["uid"] != uid:
-                _audit(root, uid, prof["alias"], "delete", f"#{room_id} @{m['alias']} ({m['id']})")
             room = root["rooms"][room_id]
-            room["pinned"] = [pid for pid in (room.get("pinned") or []) if pid != m["id"]]
+            mid = m["id"]
+            room["messages"] = [x for x in room["messages"] if x.get("id") != mid]
+            room["pinned"] = [pid for pid in (room.get("pinned") or []) if pid != mid]
+            seq = _bump_seq(root)
+            rem = room.setdefault("removed", [])
+            rem.append({"id": mid, "seq": seq})
+            if len(rem) > 120:
+                del rem[:-120]
+            if m["uid"] != uid:
+                _audit(root, uid, prof["alias"], "delete", f"#{room_id} @{m['alias']} ({mid})")
             state.save()
-            return {"ok": True, "seq": m["seq"]}
+            return {"ok": True, "seq": seq, "removed_id": mid}
 
         if action == "react":
             _require_profile(uid, root, locale)
@@ -665,7 +682,7 @@ def handle_community(address: str, args: dict[str, Any], locale: str = "es") -> 
                 "msg_id": m["id"],
                 "target_uid": m["uid"],
                 "target_alias": m["alias"],
-                "snippet": (m.get("text") or "🖼️/📊")[:120],
+                "snippet": (m.get("text") or tr(locale, "Adjunto", "Attachment"))[:120],
                 "by_alias": prof["alias"],
                 "reason": reason,
                 "open": True,
@@ -676,7 +693,7 @@ def handle_community(address: str, args: dict[str, Any], locale: str = "es") -> 
             return {"ok": True}
 
         # --- Moderation actions (Admin / Mod only) ---
-        if action in {"pin", "unpin", "mute", "shadow_mute", "ban", "unban", "purge_user", "room_config", "set_mod", "mod_queue", "resolve_report"}:
+        if action in {"pin", "unpin", "mute", "shadow_mute", "ban", "unban", "purge_user", "clear_room", "reset_all", "room_config", "set_mod", "mod_queue", "resolve_report"}:
             if not _is_staff(role):
                 raise CommunityError(tr(locale, "Requiere permisos de moderación.", "Moderation privileges required."))
             actor_alias = (profile or {}).get("alias") or ("Admin" if role == "admin" else "Mod")
@@ -754,22 +771,85 @@ def handle_community(address: str, args: dict[str, Any], locale: str = "es") -> 
                 room = root["rooms"].get(room_id)
                 if not target or not room:
                     raise CommunityError(tr(locale, "Parámetros inválidos.", "Invalid parameters."))
-                removed = 0
+                removed_ids: list[str] = []
+                drop_set: set[str] = set()
                 for m in reversed(room["messages"]):
-                    if removed >= count:
+                    if len(drop_set) >= count:
                         break
-                    if m.get("uid") == target and not m.get("deleted"):
+                    if m.get("uid") == target:
                         if isinstance(m.get("media"), dict):
                             _delete_temp_image(str(m["media"].get("id") or ""))
-                        m["text"] = ""
-                        m["media"] = None
-                        m["poll"] = None
-                        m["deleted"] = True
-                        m["seq"] = _bump_seq(root)
-                        removed += 1
-                _audit(root, uid, actor_alias, "purge", f"#{room_id} {target} ({removed} msgs)")
+                        drop_set.add(m["id"])
+                        removed_ids.append(m["id"])
+                if drop_set:
+                    room["messages"] = [x for x in room["messages"] if x.get("id") not in drop_set]
+                    room["pinned"] = [pid for pid in (room.get("pinned") or []) if pid not in drop_set]
+                    seq = _bump_seq(root)
+                    rem = room.setdefault("removed", [])
+                    for rid_item in removed_ids:
+                        rem.append({"id": rid_item, "seq": seq})
+                    if len(rem) > 120:
+                        del rem[:-120]
+                _audit(root, uid, actor_alias, "purge", f"#{room_id} {target} ({len(removed_ids)} msgs)")
                 state.save()
-                return {"ok": True, "removed": removed}
+                return {"ok": True, "removed": len(removed_ids), "removed_ids": removed_ids}
+
+            if action == "clear_room":
+                if role != "admin":
+                    raise CommunityError(tr(locale, "Solo el administrador principal puede vaciar una sala.",
+                                            "Only the main administrator can clear a room."))
+                room_id = str(args.get("room") or "general").lower()
+                room = root["rooms"].get(room_id)
+                if not room:
+                    raise CommunityError(tr(locale, "Sala desconocida.", "Unknown room."))
+                old_ids = []
+                for m in room.get("messages") or []:
+                    old_ids.append(m.get("id"))
+                    if isinstance(m.get("media"), dict):
+                        _delete_temp_image(str(m["media"].get("id") or ""))
+                room["messages"] = []
+                room["pinned"] = []
+                seq = _bump_seq(root)
+                rem = room.setdefault("removed", [])
+                for oid in old_ids[-120:]:
+                    if oid:
+                        rem.append({"id": oid, "seq": seq})
+                if len(rem) > 120:
+                    del rem[:-120]
+                _audit(root, uid, actor_alias, "clear_room", f"#{room_id} ({len(old_ids)} msgs)")
+                state.save()
+                return {"ok": True, "cleared": len(old_ids), "seq": seq}
+
+            if action == "reset_all":
+                if role != "admin":
+                    raise CommunityError(tr(locale, "Solo el administrador principal puede reiniciar la comunidad.",
+                                            "Only the main administrator can reset the community."))
+                for meta in ROOMS:
+                    rm = root["rooms"][meta["id"]]
+                    for m in rm.get("messages") or []:
+                        if isinstance(m.get("media"), dict):
+                            _delete_temp_image(str(m["media"].get("id") or ""))
+                    rm["messages"] = []
+                    rm["pinned"] = []
+                    rm["removed"] = []
+                    rm["locked"] = bool(meta.get("default_locked"))
+                    rm["ttl_hours"] = int(meta.get("default_ttl") or 72)
+                    rm["slow_mode"] = 0
+                    rm["block_links"] = False
+                root["reports"] = []
+                root["audit"] = []
+                if args.get("clear_bans"):
+                    root["bans"] = {}
+                    root["banned_keys"] = []
+                    root["mutes"] = {}
+                    root["shadows"] = []
+                if args.get("include_feedback"):
+                    fb_root = _fb_store()
+                    fb_root["items"] = []
+                    fb_root["seq"] = 0
+                seq = _bump_seq(root)
+                state.save()
+                return {"ok": True, "seq": seq}
 
             if action == "room_config":
                 room_id = str(args.get("room") or "general").lower()
@@ -846,7 +926,11 @@ def handle_community(address: str, args: dict[str, Any], locale: str = "es") -> 
             pm = _find_msg(root, room_id, pid)
             if pm and not pm.get("deleted"):
                 pinned_msgs.append({"id": pm["id"], "alias": pm["alias"],
-                                    "snippet": (pm.get("text") or "📊 Encuesta")[:110]})
+                                    "snippet": (pm.get("text") or tr(locale, "Encuesta", "Poll"))[:110]})
+        removed_ids = [
+            str(r.get("id")) for r in (room.get("removed") or [])
+            if since_seq > 0 and int(r.get("seq") or 0) > since_seq and r.get("id")
+        ]
         rooms_out = []
         for meta in ROOMS:
             rm = root["rooms"][meta["id"]]
@@ -875,7 +959,8 @@ def handle_community(address: str, args: dict[str, Any], locale: str = "es") -> 
             "room": room_id,
             "rooms": rooms_out,
             "pinned": pinned_msgs,
-            "messages": [_public_message(m, uid, now) for m in visible[-120:]],
+            "messages": [_public_message(m, uid, now) for m in visible[-120:] if not m.get("deleted")],
+            "removed_ids": removed_ids,
             "me": _public_profile(uid, profile, role, root, now),
             "banned": banned,
             "member_count": len(root.get("profiles") or {}),
@@ -986,6 +1071,28 @@ def handle_feedback(address: str, args: dict[str, Any], locale: str = "es") -> d
             state.save()
             return {"ok": True, "ticket": _public_ticket(ticket, uid, is_owner)}
 
+        if action == "delete":
+            if not is_owner:
+                raise CommunityError(tr(locale, "Solo el administrador puede eliminar tickets.",
+                                        "Only the administrator can delete tickets."))
+            tid = str(args.get("id") or "").strip().upper()
+            before = len(items)
+            fb["items"] = [x for x in items if x.get("id") != tid]
+            if len(fb["items"]) == before:
+                raise CommunityError(tr(locale, "Ticket no encontrado.", "Ticket not found."))
+            state.save()
+            return {"ok": True, "deleted": tid}
+
+        if action == "clear_all":
+            if not is_owner:
+                raise CommunityError(tr(locale, "Solo el administrador puede vaciar los tickets.",
+                                        "Only the administrator can clear all tickets."))
+            cleared = len(items)
+            fb["items"] = []
+            fb["seq"] = 0
+            state.save()
+            return {"ok": True, "cleared": cleared}
+
         # Default: list (owner sees all; users see only their own tickets)
         visible = list(reversed(items)) if is_owner else [x for x in reversed(items) if x.get("uid") == uid]
         changed = False
@@ -1001,10 +1108,16 @@ def handle_feedback(address: str, args: dict[str, Any], locale: str = "es") -> d
                 state.save()
             except Exception:
                 pass
+        counts = {"all": len(visible), "open": 0, "closed": 0, "idea": 0, "bug": 0, "ai": 0, "other": 0}
+        for x in visible:
+            counts["open" if x.get("status") == "open" else "closed"] += 1
+            cat = x.get("category") if x.get("category") in {"idea", "bug", "ai", "other"} else "other"
+            counts[cat] += 1
         return {
             "admin": is_owner,
             "tickets": [_public_ticket(x, uid, is_owner) for x in visible[:80]],
             "open_count": sum(1 for x in items if x.get("status") == "open"),
+            "counts": counts,
         }
 
 

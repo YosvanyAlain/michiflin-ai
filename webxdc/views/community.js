@@ -4,9 +4,18 @@
    Comunidad (alias-only ephemeral group chat) & Private Feedback tickets
    Lazy-loaded on first open — users who never open this view receive ZERO
    Delta Chat status updates and ZERO notifications.
+   Wave 9: Mobile-first full-height layout, SVG-only UI icons, monogram avatars,
+   true hard-delete sync, and category-grouped Admin Feedback inbox.
    ========================================================================== */
 window.CommunityApp = (() => {
-  const MAX_IMG_BYTES = 62000; // slightly under server 65536 cap
+  const MAX_IMG_BYTES = 62000; // under server 65536 cap
+  const BURN_CYCLE = ["", "15m", "1h", "24h"];
+  const CATEGORIES = [
+    { id: "idea", glyph: "bulb", key: "comm_cat_idea" },
+    { id: "bug", glyph: "bug", key: "comm_cat_bug" },
+    { id: "ai", glyph: "ai", key: "comm_cat_ai" },
+    { id: "other", glyph: "chatDots", key: "comm_cat_other" },
+  ];
   const mediaCache = new Map(); // id -> dataURL | "expired"
   let pollTimer = null;
 
@@ -14,11 +23,24 @@ window.CommunityApp = (() => {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
+  function roomGlyph(id) {
+    if (id === "anuncios") return "megaphone";
+    if (id === "ayuda") return "book";
+    return "chatDots";
+  }
+
+  function initialsFor(alias) {
+    const clean = String(alias || "?").replace(/^@+/, "").trim();
+    if (!clean) return "?";
+    const parts = clean.split(/[._\-\s]+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
+  }
+
   function fmtTime(ts) {
     if (!ts) return "";
     try {
-      const d = new Date(ts * 1000);
-      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     } catch (_) { return ""; }
   }
 
@@ -36,6 +58,10 @@ window.CommunityApp = (() => {
   }
   function saveIgnored(set) {
     store.set("comm.ignored", [...set].slice(0, 100));
+  }
+
+  function catMeta(id) {
+    return CATEGORIES.find(c => c.id === id) || CATEGORIES[3];
   }
 
   // Client-side EXIF-stripping compressor: resizes to <= 720px and encodes WebP/JPEG <= 62 KB.
@@ -91,6 +117,16 @@ window.CommunityApp = (() => {
     return p;
   }
 
+  function roleBadge(role) {
+    if (role === "admin") {
+      return h("span", { class: "comm-role is-admin" }, icon("shield"), "Admin");
+    }
+    if (role === "mod") {
+      return h("span", { class: "comm-role is-mod" }, icon("star"), "Mod");
+    }
+    return null;
+  }
+
   function mount(main, params = {}) {
     stopPolling();
     const es = lang() !== "en";
@@ -106,77 +142,78 @@ window.CommunityApp = (() => {
     let pendingImg = null;
     let pendingBurn = "";
     let filterText = "";
+    let searchOpen = false;
     const ignored = getIgnored();
 
-    const bodyBox = h("div", { class: "comm-shell" });
+    const bodyBox = h("div", { class: "comm-body" });
     const topTabs = segmented(activeTab, [
-      ["chat", es ? "Salas" : "Rooms"],
-      ["feedback", "Feedback"],
+      ["chat", t("comm_rooms")],
+      ["feedback", t("feedback_title")],
     ], val => {
       activeTab = val;
-      if (val === "chat") renderChatShell();
+      if (val === "chat") renderChatShell(true);
       else { stopPolling(); renderFeedbackTab(); }
     });
-    add(shell, topTabs, bodyBox);
+    add(shell, h("div", { class: "comm-top" }, topTabs), bodyBox);
     fill(main, shell);
 
     // -----------------------------------------------------------------------
-    // Profile editor sheet (first-join opt-in or rename/avatar)
+    // Profile editor sheet (alias + accent color, monogram avatar)
     // -----------------------------------------------------------------------
-    function openProfileSheet(me, colors, emojis, required = false) {
+    function openProfileSheet(me, colors, required = false) {
       let chosenColor = (me && me.color) || "teal";
-      let chosenEmoji = (me && me.emoji) || (me && me.role === "admin" ? "🛡️" : "😺");
       const aliasInput = field({
         type: "text", maxlength: "20", value: (me && me.alias) || "",
         placeholder: es ? "Tu alias (ej. Luna_92)" : "Your alias (e.g. Luna_92)",
         "aria-label": "Alias",
       });
+      const previewAv = h("span", { class: "comm-avatar", "data-color": chosenColor }, initialsFor((me && me.alias) || "?"));
+      const previewName = h("b", {}, (me && me.alias) ? "@" + me.alias : (es ? "@alias" : "@alias"));
+      const updatePreview = () => {
+        const v = aliasInput.value.trim();
+        previewAv.dataset.color = chosenColor;
+        previewAv.textContent = initialsFor(v || "?");
+        previewName.textContent = v ? "@" + v : "@alias";
+      };
+      aliasInput.addEventListener("input", updatePreview);
       const colorRow = h("div", { class: "comm-swatches" });
-      const drawColors = () => fill(colorRow, ...(colors || ["teal", "blue", "violet", "rose", "amber"]).map(c =>
+      const drawColors = () => fill(colorRow, ...(colors || ["teal", "blue", "violet", "rose", "amber", "emerald", "indigo", "slate"]).map(c =>
         h("button", {
           type: "button", class: "comm-swatch" + (c === chosenColor ? " active" : ""),
           "data-color": c, "aria-label": c,
-          onclick: () => { chosenColor = c; drawColors(); },
+          onclick: () => { chosenColor = c; drawColors(); updatePreview(); },
         })));
-      const emojiRow = h("div", { class: "comm-emoji-grid" });
-      const drawEmojis = () => fill(emojiRow, ...(emojis || ["😺", "🦊", "🦉", "🌟", "🚀", "💬"]).map(em =>
-        h("button", {
-          type: "button", class: "comm-emoji-pick" + (em === chosenEmoji ? " active" : ""),
-          onclick: () => { chosenEmoji = em; drawEmojis(); },
-        }, em)));
-      drawColors(); drawEmojis();
+      drawColors();
       const saveBtn = h("button", {
         class: "btn primary wide", onclick: async () => {
           const val = aliasInput.value.trim();
           if (val.length < 3) return toast(es ? "Mínimo 3 caracteres." : "Minimum 3 characters.", "bad");
           saveBtn.disabled = true;
           try {
-            const res = await bridge.call("community", { do: "set_profile", alias: val, color: chosenColor, emoji: chosenEmoji });
+            const res = await bridge.call("community", { do: "set_profile", alias: val, color: chosenColor });
             if (stateSnap && res.profile) stateSnap.me = res.profile;
-            toast(es ? "Perfil privado guardado." : "Private profile saved.", "ok");
+            toast(es ? "Alias guardado." : "Alias saved.", "ok");
             closeSheet();
             renderChatShell(true);
           } catch (err) {
             toast(err.message || (es ? "No se pudo guardar." : "Could not save."), "bad");
           } finally { saveBtn.disabled = false; }
         }
-      }, es ? "Guardar alias privado" : "Save private alias");
+      }, es ? "Guardar alias" : "Save alias");
       const content = h("div", { class: "comm-onboard" },
-        h("p", { class: "muted small" }, es
-          ? "Tu correo electrónico y clave nunca son visibles. Los demás solo verán este alias."
-          : "Your email address and key are never visible. Others will only see this alias."),
+        h("div", { class: "comm-avatar-preview" }, previewAv, h("div", {}, previewName,
+          h("div", { class: "muted small" }, es ? "Solo se muestra este alias." : "Only this alias is shown."))),
         h("label", {}, h("small", { class: "muted" }, "Alias (3–20)"), aliasInput),
-        h("div", {}, h("small", { class: "muted" }, es ? "Color" : "Color"), colorRow),
-        h("div", {}, h("small", { class: "muted" }, "Avatar"), emojiRow),
+        h("div", {}, h("small", { class: "muted" }, "Color"), colorRow),
         saveBtn);
-      openSheet(required ? (es ? "Elige tu alias" : "Pick your alias") : (es ? "Mi perfil en Comunidad" : "My Community profile"), content);
+      openSheet(required ? (es ? "Elige tu alias" : "Pick your alias") : (es ? "Mi perfil" : "My profile"), content);
     }
 
     // -----------------------------------------------------------------------
     // Poll builder sheet
     // -----------------------------------------------------------------------
     function openPollSheet() {
-      const qIn = field({ type: "text", maxlength: "160", placeholder: es ? "Pregunta de la encuesta…" : "Poll question…" });
+      const qIn = field({ type: "text", maxlength: "160", placeholder: es ? "Pregunta…" : "Question…" });
       const opts = [0, 1, 2, 3].map(i => field({
         type: "text", maxlength: "60",
         placeholder: (es ? `Opción ${i + 1}` : `Option ${i + 1}`) + (i < 2 ? " *" : ""),
@@ -195,15 +232,15 @@ window.CommunityApp = (() => {
           finally { sendBtn.disabled = false; }
         }
       }, es ? "Publicar encuesta" : "Publish poll");
-      openSheet(es ? "Nueva encuesta rápida" : "New quick poll", h("div", { class: "comm-onboard" }, qIn, ...opts, sendBtn));
+      openSheet(es ? "Nueva encuesta" : "New poll", h("div", { class: "comm-onboard" }, qIn, ...opts, sendBtn));
     }
 
     // -----------------------------------------------------------------------
-    // Admin / Mod panel sheet
+    // Admin / Mod panel sheet (SVG icons only)
     // -----------------------------------------------------------------------
     async function openModSheet(roomMeta) {
       const box = h("div", { class: "comm-onboard" }, h("p", { class: "muted small" }, t("loading")));
-      openSheet(es ? "🛡️ Moderación de sala" : "🛡️ Room moderation", box);
+      openSheet(t("comm_mod_title"), box);
       const isAdmin = stateSnap && stateSnap.me && stateSnap.me.role === "admin";
       try {
         const q = await bridge.call("community", { do: "mod_queue" });
@@ -219,14 +256,22 @@ window.CommunityApp = (() => {
           await bridge.call("community", { do: "room_config", room: activeRoom, slow_mode: Number(v) });
           toast(t("done"), "ok"); syncRoom(true);
         });
-        const lockBtn = h("button", { class: "btn ghost small", onclick: async () => {
+        const lockBtn = h("button", { class: "btn ghost small comm-sheet-btn", onclick: async () => {
           await bridge.call("community", { do: "room_config", room: activeRoom, locked: !roomMeta.locked });
           toast(t("done"), "ok"); closeSheet(); syncRoom(true);
-        } }, roomMeta.locked ? (es ? "🔓 Desbloquear sala" : "🔓 Unlock room") : (es ? "🔒 Solo lectura" : "🔒 Lock room"));
-        const linkBtn = h("button", { class: "btn ghost small", onclick: async () => {
+        } }, icon(roomMeta.locked ? "unlock" : "lock"),
+          roomMeta.locked ? (es ? "Abrir sala" : "Unlock room") : t("comm_readonly"));
+        const linkBtn = h("button", { class: "btn ghost small comm-sheet-btn", onclick: async () => {
           await bridge.call("community", { do: "room_config", room: activeRoom, block_links: !roomMeta.block_links });
           toast(t("done"), "ok"); closeSheet(); syncRoom(true);
-        } }, roomMeta.block_links ? (es ? "🔗 Permitir enlaces" : "🔗 Allow links") : (es ? "🚫 Bloquear enlaces" : "🚫 Block links"));
+        } }, icon(roomMeta.block_links ? "link" : "noLink"),
+          roomMeta.block_links ? (es ? "Permitir enlaces" : "Allow links") : (es ? "Bloquear enlaces" : "Block links"));
+        const clearBtn = isAdmin ? h("button", { class: "btn ghost small comm-sheet-btn comm-danger", onclick: async () => {
+          if (await confirmBox(t("comm_clear_room"), t("comm_clear_room_q"), t("delete"))) {
+            await bridge.call("community", { do: "clear_room", room: activeRoom });
+            toast(t("done"), "ok"); closeSheet(); syncRoom(true);
+          }
+        } }, icon("trash"), t("comm_clear_room")) : null;
 
         const repNodes = (q.reports || []).length
           ? q.reports.map(r => h("div", { class: "card" },
@@ -234,16 +279,16 @@ window.CommunityApp = (() => {
             h("p", { class: "small" }, `"${r.snippet}"`),
             h("small", { class: "muted" }, `${es ? "Por" : "By"} @${r.by_alias}: ${r.reason}`),
             h("div", { class: "row wrap tight" },
-              h("button", { class: "btn ghost small", onclick: async () => {
+              h("button", { class: "btn ghost small comm-sheet-btn", onclick: async () => {
                 await bridge.call("community", { do: "delete", room: r.room, id: r.msg_id }).catch(() => {});
                 await bridge.call("community", { do: "resolve_report", id: r.id });
                 toast(t("done"), "ok"); openModSheet(roomMeta);
-              } }, es ? "Borrar msg" : "Delete msg"),
-              h("button", { class: "btn ghost small", onclick: async () => {
+              } }, icon("trash"), es ? "Borrar" : "Delete"),
+              h("button", { class: "btn ghost small comm-sheet-btn", onclick: async () => {
                 await bridge.call("community", { do: "mute", uid: r.target_uid, duration: "24h" });
                 await bridge.call("community", { do: "resolve_report", id: r.id });
                 toast("Mute 24h", "ok"); openModSheet(roomMeta);
-              } }, "Mute 24h"),
+              } }, icon("clock"), "24h"),
               h("button", { class: "btn ghost small", onclick: async () => {
                 await bridge.call("community", { do: "resolve_report", id: r.id });
                 openModSheet(roomMeta);
@@ -251,14 +296,14 @@ window.CommunityApp = (() => {
           : [h("p", { class: "muted small" }, es ? "Sin reportes pendientes." : "No open reports.")];
 
         const banNodes = (q.bans || []).map(b => h("div", { class: "row" },
-          h("span", { class: "grow small" }, `@${b.alias} (${b.uid})`),
+          h("span", { class: "grow small" }, `@${b.alias}`),
           h("button", { class: "btn ghost small", onclick: async () => {
             await bridge.call("community", { do: "unban", uid: b.uid });
             toast(t("done"), "ok"); openModSheet(roomMeta);
           } }, es ? "Desbanear" : "Unban")));
 
         const modNodes = isAdmin ? (q.mods || []).map(md => h("div", { class: "row" },
-          h("span", { class: "grow small" }, `⭐ @${md.alias}`),
+          h("span", { class: "grow small comm-sheet-btn" }, icon("star"), `@${md.alias}`),
           h("button", { class: "btn ghost small", onclick: async () => {
             await bridge.call("community", { do: "set_mod", uid: md.uid, enabled: false });
             toast(t("done"), "ok"); openModSheet(roomMeta);
@@ -268,32 +313,32 @@ window.CommunityApp = (() => {
           h("div", { class: "small muted" }, `${fmtDate(a.at)} · @${a.by} · ${a.action}: ${a.detail}`));
 
         fill(box,
-          h("div", { class: "card" },
-            h("b", {}, `#${roomMeta.name}`),
-            h("div", { class: "setting" }, h("span", { class: "grow" }, es ? "Auto-eliminación sala" : "Room retention"), ttlSel),
+          h("div", { class: "card comm-onboard" },
+            h("div", { class: "comm-sheet-btn" }, icon(roomGlyph(roomMeta.id)), h("b", {}, roomMeta.name)),
+            h("div", { class: "setting" }, h("span", { class: "grow" }, t("comm_burn")), ttlSel),
             h("div", { class: "setting" }, h("span", { class: "grow" }, es ? "Modo lento" : "Slow mode"), slowSel),
-            h("div", { class: "row wrap tight" }, lockBtn, linkBtn)),
-          h("h4", {}, es ? `Reportes abiertos (${(q.reports || []).length})` : `Open reports (${(q.reports || []).length})`),
+            h("div", { class: "row wrap tight" }, lockBtn, linkBtn, clearBtn)),
+          h("h4", {}, es ? `Reportes (${(q.reports || []).length})` : `Reports (${(q.reports || []).length})`),
           ...repNodes,
-          banNodes.length ? h("h4", {}, es ? "Usuarios baneados" : "Banned users") : null,
+          banNodes.length ? h("h4", {}, es ? "Baneados" : "Banned") : null,
           ...banNodes,
           modNodes.length ? h("h4", {}, es ? "Moderadores" : "Moderators") : null,
           ...modNodes,
-          auditNodes.length ? h("details", { class: "card" }, h("summary", {}, es ? "Registro de auditoría" : "Audit log"), ...auditNodes) : null);
+          auditNodes.length ? h("details", { class: "card" }, h("summary", {}, es ? "Auditoría" : "Audit log"), ...auditNodes) : null);
       } catch (err) {
         fill(box, h("p", { class: "note bad" }, err.message || "Error"));
       }
     }
 
     // -----------------------------------------------------------------------
-    // User/message context sheet (reactions, reply, edit, delete, report, mod)
+    // Message context sheet (SVG icons only)
     // -----------------------------------------------------------------------
     function openMsgMenu(m) {
       const me = (stateSnap && stateSnap.me) || {};
       const staff = me.role === "admin" || me.role === "mod";
       const rxList = (stateSnap && stateSnap.reactions) || ["👍", "❤️", "😂", "🔥", "👀"];
       const items = [
-        h("div", { class: "row wrap tight" }, ...rxList.map(em => h("button", {
+        h("div", { class: "row wrap tight", style: "padding:6px 4px 10px" }, ...rxList.map(em => h("button", {
           class: "btn ghost small", onclick: async () => {
             closeSheet();
             try {
@@ -303,101 +348,145 @@ window.CommunityApp = (() => {
           }
         }, em))),
         h("button", { class: "list-row", onclick: () => {
-          closeSheet(); replyTo = { id: m.id, alias: m.alias, snippet: (m.text || "🖼️/📊").slice(0, 70) }; editingMsg = null; paintComposeBars();
-        } }, icon("next"), h("span", { class: "grow" }, es ? "Responder" : "Reply")),
+          closeSheet();
+          replyTo = { id: m.id, alias: m.alias, snippet: (m.text || (m.poll ? t("comm_poll") : t("comm_photo"))).slice(0, 70) };
+          editingMsg = null;
+          paintComposeBars();
+          if (composerInput && !composerBox.hidden) composerInput.focus();
+        } }, icon("reply"), h("span", { class: "grow" }, t("comm_reply"))),
       ];
       if (m.me && (Date.now() / 1000 - m.at) <= 295) {
         items.push(h("button", { class: "list-row", onclick: () => {
-          closeSheet(); editingMsg = m; replyTo = null; composerInput.value = m.text || ""; composerInput.focus(); paintComposeBars();
-        } }, icon("code"), h("span", { class: "grow" }, es ? "Editar (≤ 5 min)" : "Edit (≤ 5 min)")));
+          closeSheet(); editingMsg = m; replyTo = null;
+          if (composerInput) { composerInput.value = m.text || ""; autoGrow(); composerInput.focus(); }
+          paintComposeBars();
+        } }, icon("edit"), h("span", { class: "grow" }, t("comm_edit"))));
       }
       if (m.me || staff) {
-        items.push(h("button", { class: "list-row", onclick: async () => {
+        items.push(h("button", { class: "list-row comm-danger", onclick: async () => {
           closeSheet();
-          if (await confirmBox(t("delete"), es ? "¿Eliminar este mensaje para todos?" : "Delete this message for everyone?", t("delete"))) {
-            try { await bridge.call("community", { do: "delete", room: activeRoom, id: m.id }); syncRoom(false); }
-            catch (e) { toast(e.message || "Error", "bad"); }
+          if (await confirmBox(t("delete"), t("comm_delete_q"), t("delete"))) {
+            try {
+              await bridge.call("community", { do: "delete", room: activeRoom, id: m.id });
+              msgMap.delete(m.id);
+              paintFeed();
+              syncRoom(false);
+            } catch (e) { toast(e.message || "Error", "bad"); }
           }
-        } }, icon("trash"), h("span", { class: "grow" }, es ? "Eliminar para todos" : "Delete for everyone")));
+        } }, icon("trash"), h("span", { class: "grow" }, t("comm_delete"))));
       }
       if (!m.me) {
         items.push(h("button", { class: "list-row", onclick: () => {
           closeSheet();
           if (ignored.has(m.uid)) ignored.delete(m.uid); else ignored.add(m.uid);
           saveIgnored(ignored); paintFeed();
-          toast(ignored.has(m.uid) ? (es ? `@${m.alias} ignorado localmente` : `Ignored @${m.alias} locally`) : (es ? `Ya ves a @${m.alias}` : `Unignored @${m.alias}`), "ok");
-        } }, icon("shield"), h("span", { class: "grow" }, ignored.has(m.uid) ? (es ? `Dejar de ignorar @${m.alias}` : `Unignore @${m.alias}`) : (es ? `Ignorar a @${m.alias}` : `Ignore @${m.alias}`))));
+          toast(ignored.has(m.uid)
+            ? (es ? `@${m.alias} ignorado` : `Ignored @${m.alias}`)
+            : (es ? `Ya ves a @${m.alias}` : `Unignored @${m.alias}`), "ok");
+        } }, icon("eyeOff"), h("span", { class: "grow" }, ignored.has(m.uid)
+          ? (es ? `Mostrar a @${m.alias}` : `Unignore @${m.alias}`)
+          : (es ? `Ignorar a @${m.alias}` : `Ignore @${m.alias}`))));
         items.push(h("button", { class: "list-row", onclick: async () => {
           closeSheet();
-          try { await bridge.call("community", { do: "report", room: activeRoom, id: m.id, reason: es ? "Reportado por usuario" : "Reported by user" }); toast(es ? "Reporte enviado a moderación." : "Report sent to moderation.", "ok"); }
-          catch (e) { toast(e.message || "Error", "bad"); }
-        } }, icon("alert"), h("span", { class: "grow" }, es ? "Reportar mensaje" : "Report message")));
+          try {
+            await bridge.call("community", { do: "report", room: activeRoom, id: m.id, reason: es ? "Reportado" : "Reported" });
+            toast(es ? "Reporte enviado." : "Report sent.", "ok");
+          } catch (e) { toast(e.message || "Error", "bad"); }
+        } }, icon("alert"), h("span", { class: "grow" }, t("comm_report"))));
       }
       if (staff) {
         items.push(h("button", { class: "list-row", onclick: async () => {
           closeSheet();
           await bridge.call("community", { do: "pin", room: activeRoom, id: m.id });
-          toast(es ? "Mensaje fijado." : "Pinned.", "ok"); syncRoom(true);
-        } }, icon("bolt"), h("span", { class: "grow" }, es ? "📌 Fijar en la sala" : "📌 Pin in room")));
+          toast(es ? "Fijado." : "Pinned.", "ok"); syncRoom(true);
+        } }, icon("pin"), h("span", { class: "grow" }, t("comm_pin"))));
         if (!m.me && m.role !== "admin") {
           items.push(h("button", { class: "list-row", onclick: async () => {
             closeSheet();
             await bridge.call("community", { do: "mute", uid: m.uid, duration: "1h" });
-            toast(`@${m.alias} silenciado 1 h`, "ok");
+            toast(`@${m.alias} · 1h`, "ok");
           } }, icon("clock"), h("span", { class: "grow" }, es ? `Silenciar @${m.alias} (1 h)` : `Mute @${m.alias} (1h)`)));
           items.push(h("button", { class: "list-row", onclick: async () => {
             closeSheet();
-            await bridge.call("community", { do: "purge_user", room: activeRoom, uid: m.uid, count: 15 });
-            toast(es ? "Mensajes purgados." : "Messages purged.", "ok"); syncRoom(false);
+            const r = await bridge.call("community", { do: "purge_user", room: activeRoom, uid: m.uid, count: 15 });
+            (r.removed_ids || []).forEach(id => msgMap.delete(id));
+            paintFeed();
+            toast(es ? "Mensajes purgados." : "Messages purged.", "ok");
           } }, icon("trash"), h("span", { class: "grow" }, es ? `Purgar últimos 15 de @${m.alias}` : `Purge last 15 from @${m.alias}`)));
           items.push(h("button", { class: "list-row", onclick: async () => {
             closeSheet();
             await bridge.call("community", { do: "shadow_mute", uid: m.uid, enabled: true });
-            toast(`Shadow-mute -> @${m.alias}`, "ok");
-          } }, icon("shield"), h("span", { class: "grow" }, `Shadow-mute @${m.alias}`)));
+            toast(`Shadow-mute · @${m.alias}`, "ok");
+          } }, icon("eyeOff"), h("span", { class: "grow" }, `Shadow-mute @${m.alias}`)));
           if (me.role === "admin") {
             const isMod = m.role === "mod";
             items.push(h("button", { class: "list-row", onclick: async () => {
               closeSheet();
               await bridge.call("community", { do: "set_mod", uid: m.uid, enabled: !isMod });
               toast(t("done"), "ok"); syncRoom(true);
-            } }, icon("users"), h("span", { class: "grow" }, isMod ? (es ? `Quitar ⭐ Mod` : `Remove ⭐ Mod`) : (es ? `Nombrar ⭐ Mod` : `Promote to ⭐ Mod`))));
+            } }, icon("star"), h("span", { class: "grow" }, isMod
+              ? (es ? "Quitar moderador" : "Remove moderator")
+              : (es ? "Nombrar moderador" : "Promote to moderator"))));
           }
-          items.push(h("button", { class: "list-row", onclick: async () => {
+          items.push(h("button", { class: "list-row comm-danger", onclick: async () => {
             closeSheet();
-            if (await confirmBox("Ban", es ? `¿Expulsar a @${m.alias} de la comunidad?` : `Ban @${m.alias} from community?`, "Ban")) {
+            if (await confirmBox("Ban", es ? `¿Expulsar a @${m.alias}?` : `Ban @${m.alias}?`, "Ban")) {
               await bridge.call("community", { do: "ban", uid: m.uid, reason: "Moderación" });
               toast(`@${m.alias} baneado`, "ok"); syncRoom(true);
             }
-          } }, icon("alert"), h("span", { class: "grow" }, es ? `🚫 Banear @${m.alias}` : `🚫 Ban @${m.alias}`)));
+          } }, icon("ban"), h("span", { class: "grow" }, es ? `Banear @${m.alias}` : `Ban @${m.alias}`)));
         }
       }
       openSheet(`@${m.alias}`, h("div", { class: "card list" }, ...items));
     }
 
     // -----------------------------------------------------------------------
-    // Chat DOM refs & renderers
+    // Chat DOM refs & helpers
     // -----------------------------------------------------------------------
-    let roomsBar, metaBar, pinBar, feedEl, replyBar, imgBar, composerBox, composerInput, sendBtn, statusLine, searchInput;
+    let roomsBar, metaBar, searchWrap, searchInput, pinBar, feedEl, dockEl,
+        replyBar, imgBar, composerBox, composerInput, burnBtn, sendBtn, statusLine;
+
+    function autoGrow() {
+      if (!composerInput) return;
+      composerInput.style.height = "auto";
+      composerInput.style.height = Math.min(96, Math.max(34, composerInput.scrollHeight)) + "px";
+    }
+
+    function paintBurnBtn() {
+      if (!burnBtn) return;
+      burnBtn.classList.toggle("active", !!pendingBurn);
+      burnBtn.title = `${t("comm_burn")}: ${pendingBurn || t("comm_burn_room")}`;
+      burnBtn.setAttribute("aria-label", burnBtn.title);
+      fill(burnBtn, icon("clock"), pendingBurn ? h("span", { class: "comm-burn-pill" }, pendingBurn) : null);
+    }
 
     function paintComposeBars() {
       if (!replyBar || !imgBar) return;
       if (editingMsg) {
         replyBar.hidden = false;
-        fill(replyBar, h("span", {}, (es ? "Editando: " : "Editing: ") + (editingMsg.text || "").slice(0, 60)),
-          h("button", { type: "button", class: "comm-msg-act", onclick: () => { editingMsg = null; composerInput.value = ""; paintComposeBars(); } }, "✕"));
+        fill(replyBar,
+          h("span", {}, (es ? "Editando: " : "Editing: ") + (editingMsg.text || "").slice(0, 60)),
+          h("button", { type: "button", class: "comm-more-btn", "aria-label": t("close"), onclick: () => {
+            editingMsg = null; composerInput.value = ""; autoGrow(); paintComposeBars();
+          } }, icon("close")));
       } else if (replyTo) {
         replyBar.hidden = false;
-        fill(replyBar, h("span", {}, `↩ @${replyTo.alias}: ${replyTo.snippet}`),
-          h("button", { type: "button", class: "comm-msg-act", onclick: () => { replyTo = null; paintComposeBars(); } }, "✕"));
+        fill(replyBar,
+          h("span", {}, `@${replyTo.alias}: ${replyTo.snippet}`),
+          h("button", { type: "button", class: "comm-more-btn", "aria-label": t("close"), onclick: () => {
+            replyTo = null; paintComposeBars();
+          } }, icon("close")));
       } else {
         replyBar.hidden = true; replyBar.replaceChildren();
       }
       if (pendingImg) {
         imgBar.hidden = false;
-        fill(imgBar, h("img", { src: pendingImg.dataUrl, alt: "" }),
-          h("span", {}, `${Math.round(pendingImg.bytes / 1024)} KB · ${es ? "temporal 4 h" : "temp 4h"}`),
-          h("button", { type: "button", class: "comm-msg-act", onclick: () => { pendingImg = null; paintComposeBars(); } }, "✕"));
+        fill(imgBar,
+          h("img", { src: pendingImg.dataUrl, alt: "" }),
+          h("span", {}, `${Math.max(1, Math.round(pendingImg.bytes / 1024))} KB · 4h`),
+          h("button", { type: "button", class: "comm-more-btn", "aria-label": t("close"), onclick: () => {
+            pendingImg = null; paintComposeBars();
+          } }, icon("close")));
       } else {
         imgBar.hidden = true; imgBar.replaceChildren();
       }
@@ -405,21 +494,21 @@ window.CommunityApp = (() => {
 
     async function loadMediaInto(box, media) {
       if (media.expired) {
-        fill(box, h("span", { class: "comm-media-expired" }, es ? "🖼️ Imagen temporal expirada" : "🖼️ Temporary image expired"));
+        fill(box, h("span", { class: "comm-media-expired" }, icon("image"), es ? "Imagen expirada" : "Image expired"));
         return;
       }
       const cached = mediaCache.get(media.id);
       if (cached === "expired") {
-        fill(box, h("span", { class: "comm-media-expired" }, es ? "🖼️ Imagen temporal expirada" : "🖼️ Temporary image expired"));
+        fill(box, h("span", { class: "comm-media-expired" }, icon("image"), es ? "Imagen expirada" : "Image expired"));
         return;
       }
       if (cached) {
         fill(box, h("img", { class: "comm-media-img", src: cached, alt: "", onclick: () =>
-          openSheet(es ? "Imagen temporal (4 h)" : "Temporary image (4h)", h("img", { src: cached, style: "width:100%;border-radius:12px" })) }));
+          openSheet(t("comm_photo"), h("img", { src: cached, style: "width:100%;border-radius:12px" })) }));
         return;
       }
-      const btn = h("button", { class: "btn ghost small", onclick: async () => {
-        btn.disabled = true; btn.textContent = es ? "Cargando…" : "Loading…";
+      const btn = h("button", { class: "btn ghost small comm-sheet-btn", onclick: async () => {
+        btn.disabled = true; btn.textContent = t("loading");
         try {
           const r = await bridge.call("community", { do: "get_media", id: media.id });
           if (r && !r.expired && r.data) {
@@ -430,34 +519,41 @@ window.CommunityApp = (() => {
             mediaCache.set(media.id, "expired");
             loadMediaInto(box, { ...media, expired: true });
           }
-        } catch (_) { btn.disabled = false; btn.textContent = es ? "Reintentar imagen" : "Retry image"; }
-      } }, `🖼️ ${es ? "Ver imagen" : "View image"} (${Math.max(1, Math.round(media.size / 1024))} KB)`);
+        } catch (_) {
+          btn.disabled = false;
+          fill(btn, icon("image"), es ? "Reintentar" : "Retry");
+        }
+      } }, icon("image"), `${es ? "Ver imagen" : "View image"} (${Math.max(1, Math.round(media.size / 1024))} KB)`);
       fill(box, btn);
     }
 
     function paintFeed(scrollBottom = false) {
       if (!feedEl) return;
       const list = [...msgMap.values()]
+        .filter(m => !m.deleted)
         .filter(m => !ignored.has(m.uid))
         .filter(m => !filterText || (m.text + " " + m.alias).toLocaleLowerCase().includes(filterText))
         .sort((a, b) => a.at - b.at || a.seq - b.seq);
       if (!list.length) {
-        fill(feedEl, h("p", { class: "empty small" }, filterText
-          ? (es ? "Sin mensajes que coincidan." : "No matching messages.")
-          : (es ? "Aún no hay mensajes en esta sala. ¡Rompe el hielo!" : "No messages here yet. Start the conversation!")));
+        fill(feedEl, h("div", { class: "comm-empty-state" },
+          h("span", { class: "comm-empty-ic" }, icon(filterText ? "search" : roomGlyph(activeRoom))),
+          h("span", {}, filterText ? t("comm_no_match") : t("comm_empty"))));
         return;
       }
       const nodes = list.map(m => {
-        const cls = "comm-msg" + (m.me ? " is-me" : "") + (m.deleted ? " is-deleted" : "");
-        if (m.deleted) {
-          return h("div", { class: cls }, h("div", { class: "comm-bubble" }, es ? "🗑️ Mensaje eliminado" : "🗑️ Message deleted"));
-        }
-        const badge = m.role === "admin" ? h("span", { class: "comm-role is-admin" }, "🛡️ Admin")
-          : m.role === "mod" ? h("span", { class: "comm-role is-mod" }, "⭐ Mod") : null;
+        const cls = "comm-msg" + (m.me ? " is-me" : "");
         const header = h("div", { class: "comm-author" },
-          h("span", { class: "comm-avatar", "data-color": m.color || "teal" }, m.emoji || "💬"),
-          h("b", {}, m.alias), badge);
-        const quote = m.reply ? h("div", { class: "comm-quote" }, `↩ @${m.reply.alias}: ${m.reply.snippet}`) : null;
+          h("div", { class: "comm-author-left" },
+            h("span", { class: "comm-avatar", "data-color": m.color || "teal" }, initialsFor(m.alias)),
+            h("b", {}, m.alias),
+            roleBadge(m.role)),
+          h("button", {
+            type: "button", class: "comm-more-btn", "aria-label": t("comm_more"),
+            onclick: () => openMsgMenu(m),
+          }, icon("more")));
+        const quote = m.reply
+          ? h("div", { class: "comm-quote" }, icon("reply"), h("span", {}, `@${m.reply.alias}: ${m.reply.snippet}`))
+          : null;
         const textNode = m.text ? renderTextWithMentions(m.text) : null;
         let mediaNode = null;
         if (m.media) {
@@ -468,7 +564,7 @@ window.CommunityApp = (() => {
         if (m.poll) {
           const total = m.poll.total || 0;
           pollNode = h("div", { class: "comm-poll" },
-            h("div", { class: "comm-poll-q" }, `📊 ${m.poll.q}`),
+            h("div", { class: "comm-poll-q" }, icon("chart"), h("span", {}, m.poll.q)),
             ...(m.poll.options || []).map(opt => {
               const pct = total ? Math.round(opt.n * 100 / total) : 0;
               return h("button", {
@@ -480,7 +576,8 @@ window.CommunityApp = (() => {
                   } catch (e) { toast(e.message || "Error", "bad"); }
                 }
               }, h("span", { class: "comm-poll-bar", style: `width:${pct}%` }),
-                h("span", {}, opt.label), h("span", { class: "muted small" }, `${pct}% (${opt.n})`));
+                h("span", {}, opt.label),
+                h("span", { class: "muted small" }, `${pct}% (${opt.n})`));
             }),
             h("small", { class: "muted" }, `${total} ${es ? (total === 1 ? "voto" : "votos") : (total === 1 ? "vote" : "votes")}`));
         }
@@ -496,14 +593,11 @@ window.CommunityApp = (() => {
             }
           }, em, String(info.n)))) : null;
         const foot = h("div", { class: "comm-foot" },
-          m.burn ? h("span", { class: "comm-burn-tag" }, `⏱ ${m.burn}`) : null,
+          m.burn ? h("span", { class: "comm-burn-tag" }, icon("clock"), m.burn) : null,
           m.edited ? h("span", {}, es ? "editado" : "edited") : null,
           h("span", {}, fmtTime(m.at)));
-        const actions = h("div", { class: "comm-msg-actions" },
-          h("button", { class: "comm-msg-act", onclick: () => openMsgMenu(m) }, "⋯ " + (es ? "Opciones" : "More")));
         return h("div", { class: cls, "data-msg-id": m.id },
-          h("div", { class: "comm-bubble" }, header, quote, textNode, mediaNode, pollNode, rxRow, foot),
-          actions);
+          h("div", { class: "comm-bubble" }, header, quote, textNode, mediaNode, pollNode, rxRow, foot));
       });
       fill(feedEl, ...nodes);
       if (scrollBottom) feedEl.scrollTop = feedEl.scrollHeight;
@@ -519,66 +613,126 @@ window.CommunityApp = (() => {
         const wasAtBottom = !feedEl || (feedEl.scrollHeight - feedEl.clientHeight - feedEl.scrollTop < 60);
         stateSnap = res;
         lastSeq = Number(res.seq || lastSeq);
+        const removed = Array.isArray(res.removed_ids) ? res.removed_ids : [];
+        removed.forEach(id => msgMap.delete(id));
         const incoming = Array.isArray(res.messages) ? res.messages : [];
-        incoming.forEach(m => msgMap.set(m.id, m));
-        // Paint room pills
+        incoming.forEach(m => {
+          if (m.deleted) msgMap.delete(m.id);
+          else msgMap.set(m.id, m);
+        });
+        // Room pills (SVG icons + lock indicator on read-only rooms)
         const rooms = res.rooms || [];
         const currentMeta = rooms.find(r => r.id === activeRoom) || rooms[0];
-        fill(roomsBar, ...rooms.map(r => h("button", {
-          type: "button", class: "comm-room-pill" + (r.id === activeRoom ? " active" : ""),
-          onclick: () => {
-            if (r.id === activeRoom) return;
-            activeRoom = r.id; store.set("comm.room", activeRoom);
-            replyTo = null; editingMsg = null; paintComposeBars();
-            syncRoom(true);
-          }
-        }, (r.admin_only ? "📢 " : "# ") + r.name, h("small", {}, String(r.count || 0)))));
-        // Meta bar
+        fill(roomsBar, ...rooms.map(r => {
+          const isRo = r.admin_only || r.locked;
+          return h("button", {
+            type: "button", class: "comm-room-pill" + (r.id === activeRoom ? " active" : ""),
+            onclick: () => {
+              if (r.id === activeRoom) return;
+              activeRoom = r.id; store.set("comm.room", activeRoom);
+              replyTo = null; editingMsg = null; paintComposeBars();
+              syncRoom(true);
+            }
+          },
+          icon(roomGlyph(r.id)),
+          h("span", {}, r.name),
+          isRo ? icon("lock", "comm-lock-ic") : null,
+          r.count ? h("small", {}, String(r.count)) : null);
+        }));
+
+        // Compact 1-line meta/tools bar
         const me = res.me || {};
         const staff = me.role === "admin" || me.role === "mod";
-        const flags = [];
+        const stats = [
+          h("span", { class: "comm-meta-stat", title: `${res.member_count || 0} ${t("comm_members")}` },
+            icon("users"), String(res.member_count || 0)),
+        ];
         if (currentMeta) {
-          flags.push(`⏳ ${currentMeta.ttl_hours}h`);
-          if (currentMeta.slow_mode) flags.push(`🐢 ${currentMeta.slow_mode}s`);
-          if (currentMeta.locked) flags.push("🔒");
-          if (currentMeta.block_links) flags.push(es ? "sin enlaces" : "no links");
+          stats.push(h("span", { class: "comm-meta-stat", title: `${t("comm_burn")}: ${currentMeta.ttl_hours}h` },
+            icon("clock"), `${currentMeta.ttl_hours}h`));
+          if (currentMeta.slow_mode) {
+            stats.push(h("span", { class: "comm-meta-stat" }, icon("timer"), `${currentMeta.slow_mode}s`));
+          }
+          if (currentMeta.locked || currentMeta.admin_only) {
+            stats.push(h("span", { class: "comm-meta-stat", title: t("comm_readonly") }, icon("lock")));
+          }
         }
+        const searchToggle = h("button", {
+          type: "button", class: "comm-icon-sm" + (searchOpen ? " active" : ""),
+          "aria-label": t("comm_search_ph"),
+          onclick: () => {
+            searchOpen = !searchOpen;
+            searchWrap.hidden = !searchOpen;
+            searchToggle.classList.toggle("active", searchOpen);
+            if (searchOpen) searchInput.focus();
+            else if (filterText) { filterText = ""; searchInput.value = ""; paintFeed(); }
+          },
+        }, icon("search"));
         fill(metaBar,
-          h("span", {}, `${res.member_count || 0} ${es ? "miembros" : "members"} · ${flags.join(" · ")}`),
-          h("div", { class: "row tight" },
-            staff && currentMeta ? h("button", { class: "btn ghost small", onclick: () => openModSheet(currentMeta) },
-              `🛡️ ${es ? "Mod" : "Mod"}` + (res.open_reports ? ` (${res.open_reports})` : "")) : null,
-            h("button", { class: "btn ghost small", onclick: () => openProfileSheet(me, res.colors, res.emojis, false) },
-              me.alias ? `${me.emoji || "💬"} @${me.alias}` : (es ? "Elegir alias" : "Pick alias")),
-            h("button", { class: "icon-btn", "aria-label": t("refresh"), onclick: () => syncRoom(false) }, icon("refresh"))));
-        // Pinned message
+          h("div", { class: "comm-meta-info" }, ...stats),
+          h("div", { class: "comm-meta-actions" },
+            searchToggle,
+            staff && currentMeta ? h("button", {
+              type: "button", class: "comm-chip-btn is-mod",
+              onclick: () => openModSheet(currentMeta),
+            }, icon("shield"), h("span", {}, t("comm_mod")),
+              res.open_reports ? h("span", { class: "comm-badge-dot" }, String(res.open_reports)) : null) : null,
+            h("button", {
+              type: "button", class: "comm-chip-btn",
+              onclick: () => openProfileSheet(me, res.colors, false),
+            }, icon("user"), h("span", {}, me.alias ? `@${me.alias}` : "Alias")),
+            h("button", {
+              type: "button", class: "comm-icon-sm", "aria-label": t("refresh"),
+              onclick: () => syncRoom(false),
+            }, icon("refresh"))));
+
+        // Pinned message bar
         const pins = res.pinned || [];
         if (pins.length) {
           pinBar.hidden = false;
-          fill(pinBar, h("b", {}, "📌"), h("span", {}, `@${pins[0].alias}: ${pins[0].snippet}`));
-        } else { pinBar.hidden = true; }
-        // Status & composer gating
-        const readOnly = res.banned || (currentMeta && currentMeta.admin_only && me.role !== "admin")
+          fill(pinBar, icon("pin"), h("span", {}, `@${pins[0].alias}: ${pins[0].snippet}`));
+          pinBar.onclick = () => {
+            const target = feedEl && feedEl.querySelector(`[data-msg-id="${pins[0].id}"]`);
+            if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+          };
+        } else {
+          pinBar.hidden = true;
+        }
+
+        // Composer vs read-only / alias prompt (always pinned at bottom!)
+        const readOnly = res.banned
+          || (currentMeta && currentMeta.admin_only && me.role !== "admin")
           || (currentMeta && currentMeta.locked && !staff);
         if (res.banned) {
           composerBox.hidden = true;
-          statusLine.textContent = es ? "Tu acceso a la comunidad está suspendido." : "Your community access is suspended.";
+          statusLine.hidden = false;
+          fill(statusLine, h("div", { class: "comm-readonly-bar" }, icon("ban"),
+            es ? "Acceso suspendido." : "Access suspended."));
         } else if (!me.alias) {
           composerBox.hidden = true;
-          fill(statusLine, h("button", { class: "btn primary wide", onclick: () => openProfileSheet(me, res.colors, res.emojis, true) },
-            icon("users"), " ", es ? "Elegir alias privado para escribir" : "Pick a private alias to chat"));
+          statusLine.hidden = false;
+          fill(statusLine, h("button", {
+            class: "btn primary wide comm-sheet-btn",
+            style: "justify-content:center",
+            onclick: () => openProfileSheet(me, res.colors, true),
+          }, icon("user"), t("comm_pick_alias")));
         } else if (readOnly) {
           composerBox.hidden = true;
-          statusLine.textContent = currentMeta && currentMeta.admin_only
-            ? (es ? "📢 Solo el administrador publica en Anuncios." : "📢 Only the admin can post in Announcements.")
-            : (es ? "🔒 Sala en modo solo lectura." : "🔒 Room is in read-only mode.");
+          statusLine.hidden = false;
+          fill(statusLine, h("div", { class: "comm-readonly-bar" }, icon("lock"),
+            currentMeta && currentMeta.admin_only ? t("comm_admin_only") : t("comm_readonly")));
         } else {
           composerBox.hidden = false;
-          statusLine.textContent = "";
+          statusLine.hidden = true;
+          statusLine.replaceChildren();
         }
         paintFeed(full || (wasAtBottom && incoming.length > 0));
       } catch (err) {
-        if (full && statusLine) statusLine.textContent = err.message || (es ? "No se pudo sincronizar." : "Could not sync.");
+        if (full && statusLine) {
+          statusLine.hidden = false;
+          fill(statusLine, h("div", { class: "comm-readonly-bar" }, icon("alert"),
+            err.message || (es ? "No se pudo sincronizar." : "Could not sync.")));
+        }
       } finally { syncingNow = false; }
     }
 
@@ -586,18 +740,29 @@ window.CommunityApp = (() => {
       stopPolling();
       roomsBar = h("div", { class: "comm-rooms" });
       metaBar = h("div", { class: "comm-meta-bar" });
+      searchInput = field({
+        type: "search", placeholder: t("comm_search_ph"), "aria-label": t("comm_search_ph"),
+        value: filterText,
+      });
+      searchInput.addEventListener("input", () => {
+        filterText = searchInput.value.trim().toLocaleLowerCase();
+        paintFeed();
+      });
+      searchWrap = h("div", { class: "comm-search-wrap", hidden: !searchOpen }, searchInput);
       pinBar = h("div", { class: "comm-pin-banner", hidden: true });
-      searchInput = field({ type: "search", placeholder: es ? "Filtrar mensajes cargados…" : "Filter loaded messages…", "aria-label": es ? "Filtrar" : "Filter" });
-      searchInput.addEventListener("input", () => { filterText = searchInput.value.trim().toLocaleLowerCase(); paintFeed(); });
-      feedEl = h("div", { class: "comm-feed" }, h("p", { class: "empty small" }, t("loading")));
-      statusLine = h("div", { class: "muted small", role: "status" });
+      feedEl = h("div", { class: "comm-feed" },
+        h("div", { class: "comm-empty-state" }, h("span", {}, t("loading"))));
+
+      statusLine = h("div", { role: "status", hidden: true });
       replyBar = h("div", { class: "comm-reply-bar", hidden: true });
       imgBar = h("div", { class: "comm-img-preview", hidden: true });
       composerInput = h("textarea", {
         maxlength: "800", rows: "1",
-        placeholder: es ? "Escribe un mensaje… (@alias para mencionar)" : "Write a message… (@alias to mention)",
-        "aria-label": es ? "Mensaje" : "Message",
+        placeholder: t("comm_write_ph"),
+        "aria-label": t("comm_write_ph"),
       });
+      composerInput.addEventListener("input", autoGrow);
+
       const imgFile = h("input", { type: "file", accept: "image/*", hidden: true });
       imgFile.addEventListener("change", async () => {
         const f = imgFile.files && imgFile.files[0]; imgFile.value = "";
@@ -606,16 +771,21 @@ window.CommunityApp = (() => {
           pendingImg = await compressImage(f);
           paintComposeBars();
         } catch (_) {
-          toast(es ? "No se pudo comprimir la imagen por debajo de 64 KB." : "Could not compress image under 64 KB.", "bad");
+          toast(es ? "Imagen mayor a 64 KB tras comprimir." : "Image still over 64 KB after compression.", "bad");
         }
       });
-      const burnSel = select(pendingBurn, [
-        ["", es ? "⏱ Auto: sala" : "⏱ Auto: room"],
-        ["15m", "⏱ 15 min"],
-        ["1h", "⏱ 1 h"],
-        ["24h", "⏱ 24 h"],
-      ], v => { pendingBurn = v; });
-      burnSel.setAttribute("aria-label", es ? "Auto-eliminación" : "Auto-delete");
+
+      burnBtn = h("button", {
+        type: "button", class: "comm-tool-btn",
+        onclick: () => {
+          const idx = BURN_CYCLE.indexOf(pendingBurn);
+          pendingBurn = BURN_CYCLE[(idx + 1) % BURN_CYCLE.length];
+          paintBurnBtn();
+          toast(`${t("comm_burn")}: ${pendingBurn || t("comm_burn_room")}`, "ok");
+        },
+      });
+      paintBurnBtn();
+
       const doSend = async () => {
         const text = composerInput.value.trim();
         if (!text && !pendingImg) return;
@@ -629,11 +799,12 @@ window.CommunityApp = (() => {
             const payload = { do: "send", room: activeRoom, text, burn: pendingBurn };
             if (replyTo) payload.reply_to = replyTo.id;
             if (pendingImg) payload.image = pendingImg.b64;
-            const r = await bridge.call("community", payload);
+            const r = await bridge.call("community", { ...payload });
             if (r.message) { msgMap.set(r.message.id, r.message); lastSeq = Math.max(lastSeq, r.seq || 0); }
             replyTo = null; pendingImg = null;
           }
           composerInput.value = "";
+          autoGrow();
           paintComposeBars();
           paintFeed(true);
         } catch (err) {
@@ -643,18 +814,32 @@ window.CommunityApp = (() => {
       composerInput.addEventListener("keydown", e => {
         if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSend(); }
       });
-      sendBtn = h("button", { class: "btn primary small", onclick: doSend }, es ? "Enviar" : "Send");
-      composerBox = h("div", { class: "card comm-composer", hidden: true },
+      sendBtn = h("button", {
+        type: "button", class: "comm-send-btn", "aria-label": t("comm_send"), title: t("comm_send"),
+        onclick: doSend,
+      }, icon("send"));
+
+      composerBox = h("div", { class: "comm-composer", hidden: true },
         replyBar, imgBar,
-        h("div", { class: "comm-compose-row" }, composerInput, sendBtn),
-        h("div", { class: "comm-compose-tools" },
-          h("button", { type: "button", class: "btn ghost small", onclick: () => imgFile.click() }, "🖼️ " + (es ? "Foto (4h)" : "Photo (4h)")),
-          h("button", { type: "button", class: "btn ghost small", onclick: openPollSheet }, "📊 " + (es ? "Encuesta" : "Poll")),
-          burnSel, imgFile));
-      const privacyNote = h("p", { class: "muted small" }, es
-        ? "🔒 Cero correos visibles · Pull-only: sin notificaciones si no entras · Fotos temporales fuera del backup."
-        : "🔒 Zero emails visible · Pull-only: no notifications unless opened · Temp photos excluded from backups.");
-      fill(bodyBox, roomsBar, metaBar, pinBar, searchInput, feedEl, statusLine, composerBox, privacyNote);
+        h("div", { class: "comm-compose-row" },
+          h("button", {
+            type: "button", class: "comm-tool-btn", "aria-label": t("comm_photo"), title: t("comm_photo"),
+            onclick: () => imgFile.click(),
+          }, icon("image")),
+          h("button", {
+            type: "button", class: "comm-tool-btn", "aria-label": t("comm_poll"), title: t("comm_poll"),
+            onclick: openPollSheet,
+          }, icon("chart")),
+          burnBtn,
+          composerInput,
+          sendBtn,
+          imgFile));
+
+      dockEl = h("div", { class: "comm-dock" }, statusLine, composerBox);
+      fill(bodyBox,
+        h("div", { class: "comm-top" }, roomsBar, metaBar, searchWrap, pinBar),
+        feedEl,
+        dockEl);
       syncRoom(forceFull);
       pollTimer = setInterval(() => {
         if (bodyBox.isConnected && activeTab === "chat" && document.visibilityState !== "hidden") syncRoom(false);
@@ -663,84 +848,192 @@ window.CommunityApp = (() => {
     }
 
     // -----------------------------------------------------------------------
-    // Private Feedback ticket tab
+    // Private Feedback tab
+    //   - Admin: clean category-grouped Inbox cards (NO self-submit form!)
+    //   - Member: compact ticket submit card + own ticket list
     // -----------------------------------------------------------------------
     async function renderFeedbackTab() {
-      const catSel = select("idea", [
-        ["idea", es ? "💡 Sugerencia" : "💡 Suggestion"],
-        ["bug", es ? "🐞 Error / fallo" : "🐞 Bug report"],
-        ["ai", es ? "🤖 Problema con IA" : "🤖 AI issue"],
-        ["other", es ? "💬 Otro" : "💬 Other"],
-      ], () => {});
-      const txt = h("textarea", {
-        rows: "3", maxlength: "1200",
-        placeholder: es ? "Cuéntanos tu idea, fallo o comentario. Tu correo nunca se expone." : "Share your idea, bug or note. Your email is never exposed.",
-      });
-      const listBox = h("div", { class: "comm-shell" }, h("p", { class: "muted small" }, t("loading")));
-      const submitBtn = h("button", {
-        class: "btn primary", onclick: async () => {
-          const val = txt.value.trim();
-          if (val.length < 5) return toast(es ? "Escribe al menos 5 caracteres." : "Write at least 5 characters.", "bad");
-          submitBtn.disabled = true;
-          try {
-            await bridge.call("feedback", { do: "submit", category: catSel.value, text: val, version: (typeof APP_VERSION !== "undefined" ? APP_VERSION : "") });
-            txt.value = "";
-            toast(es ? "Feedback enviado al administrador." : "Feedback sent to administrator.", "ok");
+      const scroller = h("div", { class: "comm-fb-scroll" },
+        h("div", { class: "comm-empty-state" }, h("span", {}, t("loading"))));
+      fill(bodyBox, scroller);
+
+      let adminCat = "all";
+      let adminStatus = "open";
+      let selectedCat = "idea";
+      let cachedResp = null;
+
+      function renderTicketCard(tk, isAdmin) {
+        const cm = catMeta(tk.category);
+        const replyInput = field({
+          type: "text", maxlength: "1000",
+          placeholder: t("comm_fb_reply_ph"),
+          "aria-label": t("comm_fb_reply_ph"),
+        });
+        const replyBtn = h("button", {
+          class: "btn ghost small comm-sheet-btn",
+          onclick: async () => {
+            const v = replyInput.value.trim();
+            if (!v) return;
+            replyBtn.disabled = true;
+            try {
+              await bridge.call("feedback", { do: "reply", id: tk.id, text: v });
+              loadTickets();
+            } catch (e) { toast(e.message || "Error", "bad"); }
+            finally { replyBtn.disabled = false; }
+          },
+        }, icon("send"), t("comm_reply"));
+        const statusBtn = (isAdmin || tk.mine) ? h("button", {
+          class: "btn ghost small",
+          onclick: async () => {
+            await bridge.call("feedback", { do: tk.status === "open" ? "close" : "reopen", id: tk.id });
             loadTickets();
-          } catch (e) { toast(e.message || "Error", "bad"); }
-          finally { submitBtn.disabled = false; }
+          },
+        }, tk.status === "open" ? t("comm_fb_close") : t("comm_fb_reopen")) : null;
+        const delBtn = isAdmin ? h("button", {
+          type: "button", class: "comm-icon-sm comm-danger", "aria-label": t("delete"), title: t("delete"),
+          onclick: async () => {
+            if (await confirmBox(t("delete"), t("comm_fb_delete_q"), t("delete"))) {
+              await bridge.call("feedback", { do: "delete", id: tk.id });
+              toast(t("done"), "ok");
+              loadTickets();
+            }
+          },
+        }, icon("trash")) : null;
+
+        return h("article", { class: "card fb-card", "data-cat": cm.id },
+          h("div", { class: "fb-head" },
+            h("span", { class: "chip subtle" }, tk.id),
+            h("span", { class: "fb-cat-tag", "data-cat": cm.id }, icon(cm.glyph), t(cm.key)),
+            h("span", { class: "muted" }, `@${tk.alias}`),
+            tk.version ? h("small", { class: "muted" }, `v${tk.version}`) : null,
+            h("span", { class: "chip" + (tk.status === "open" ? " ok" : " subtle") },
+              tk.status === "open" ? t("comm_fb_status_open") : t("comm_fb_status_closed")),
+            h("small", { class: "muted", style: "margin-left:auto" }, fmtDate(tk.at))),
+          h("p", { class: "comm-text" }, tk.text),
+          ...(tk.replies || []).map(rp => h("div", { class: "fb-reply" + (rp.by === "admin" ? " is-admin" : "") },
+            h("div", { class: "fb-reply-head" },
+              rp.by === "admin" ? icon("shield") : icon("user"),
+              h("b", {}, rp.by === "admin" ? "Admin" : `@${rp.alias}`),
+              h("small", { class: "muted" }, "· " + fmtDate(rp.at))),
+            h("p", { class: "comm-text" }, rp.text))),
+          tk.can_reply
+            ? h("div", { class: "fb-actions" },
+                h("div", { class: "fb-reply-field" }, replyInput),
+                replyBtn, statusBtn, delBtn)
+            : (isAdmin ? h("div", { class: "fb-actions" }, statusBtn, delBtn) : null));
+      }
+
+      function paintFeedback() {
+        if (!cachedResp || !scroller.isConnected) return;
+        const isAdmin = !!cachedResp.admin;
+        const tickets = cachedResp.tickets || [];
+        const counts = cachedResp.counts || {
+          all: tickets.length,
+          open: tickets.filter(x => x.status === "open").length,
+          closed: tickets.filter(x => x.status !== "open").length,
+          idea: tickets.filter(x => x.category === "idea").length,
+          bug: tickets.filter(x => x.category === "bug").length,
+          ai: tickets.filter(x => x.category === "ai").length,
+          other: tickets.filter(x => x.category === "other").length,
+        };
+
+        if (isAdmin) {
+          // ADMIN VIEW: Inbox grouped & filterable by category & status (zero submit form!)
+          const statusSeg = segmented(adminStatus, [
+            ["open", `${t("comm_fb_open")} (${counts.open || 0})`],
+            ["closed", `${t("comm_fb_closed")} (${counts.closed || 0})`],
+            ["all", `${t("comm_fb_all")} (${counts.all || 0})`],
+          ], v => { adminStatus = v; paintFeedback(); });
+
+          const catStrip = h("div", { class: "fb-cats" },
+            h("button", {
+              type: "button", class: "fb-cat-pill" + (adminCat === "all" ? " active" : ""),
+              onclick: () => { adminCat = "all"; paintFeedback(); },
+            }, h("span", {}, t("comm_fb_all")), h("small", {}, String(counts.all || 0))),
+            ...CATEGORIES.map(c => h("button", {
+              type: "button", class: "fb-cat-pill" + (adminCat === c.id ? " active" : ""),
+              onclick: () => { adminCat = c.id; paintFeedback(); },
+            }, icon(c.glyph), h("span", {}, t(c.key)), h("small", {}, String(counts[c.id] || 0)))));
+
+          const filtered = tickets
+            .filter(tk => adminStatus === "all" || tk.status === adminStatus)
+            .filter(tk => adminCat === "all" || tk.category === adminCat);
+
+          const headCard = h("div", { class: "card fb-inbox-head" },
+            h("div", { class: "row" },
+              h("span", { class: "space-icon home-comm-icon", "data-tone": "info" }, icon("shield")),
+              h("div", {},
+                h("b", {}, t("comm_fb_inbox")),
+                h("small", { class: "muted" }, t("comm_fb_inbox_sub")))),
+            h("button", {
+              type: "button", class: "comm-icon-sm", "aria-label": t("refresh"),
+              onclick: loadTickets,
+            }, icon("refresh")));
+
+          const cards = filtered.length
+            ? filtered.map(tk => renderTicketCard(tk, true))
+            : [h("div", { class: "comm-empty-state" },
+                h("span", { class: "comm-empty-ic" }, icon("check")),
+                h("span", {}, t("comm_fb_empty")))];
+
+          fill(scroller, headCard, statusSeg, catStrip, ...cards);
+          return;
         }
-      }, es ? "Enviar ticket privado" : "Send private ticket");
-      const form = h("div", { class: "card comm-onboard" },
-        h("b", {}, es ? "Feedback directo al administrador" : "Direct feedback to administrator"),
-        h("p", { class: "muted small" }, es
-          ? "Comunicación privada por número de ticket (#FB-NNN) y alias. Recibirás aquí las respuestas."
-          : "Private ticket channel (#FB-NNN) using aliases only. Replies appear right here."),
-        catSel, txt, submitBtn);
-      fill(bodyBox, form, listBox);
+
+        // REGULAR MEMBER VIEW: Clean compact submit form + own tickets
+        const catRow = h("div", { class: "fb-cats" });
+        const drawCatRow = () => fill(catRow, ...CATEGORIES.map(c => h("button", {
+          type: "button", class: "fb-cat-pill" + (selectedCat === c.id ? " active" : ""),
+          onclick: () => { selectedCat = c.id; drawCatRow(); },
+        }, icon(c.glyph), h("span", {}, t(c.key)))));
+        drawCatRow();
+
+        const txt = h("textarea", {
+          rows: "3", maxlength: "1200",
+          placeholder: t("comm_fb_ph"),
+          "aria-label": t("comm_fb_ph"),
+        });
+        const submitBtn = h("button", {
+          class: "btn primary comm-sheet-btn",
+          style: "justify-content:center",
+          onclick: async () => {
+            const val = txt.value.trim();
+            if (val.length < 5) return toast(es ? "Mínimo 5 caracteres." : "Minimum 5 characters.", "bad");
+            submitBtn.disabled = true;
+            try {
+              await bridge.call("feedback", {
+                do: "submit", category: selectedCat, text: val,
+                version: (typeof APP_VERSION !== "undefined" ? APP_VERSION : ""),
+              });
+              txt.value = "";
+              toast(es ? "Enviado al administrador." : "Sent to administrator.", "ok");
+              loadTickets();
+            } catch (e) { toast(e.message || "Error", "bad"); }
+            finally { submitBtn.disabled = false; }
+          },
+        }, icon("send"), t("comm_send"));
+
+        const form = h("div", { class: "card comm-onboard" },
+          h("div", {},
+            h("b", {}, t("comm_fb_new")),
+            h("small", { class: "muted", style: "display:block;margin-top:2px" }, t("comm_fb_new_sub"))),
+          catRow, txt, submitBtn);
+
+        const cards = tickets.length
+          ? tickets.map(tk => renderTicketCard(tk, false))
+          : [h("div", { class: "comm-empty-state" },
+              h("span", { class: "comm-empty-ic" }, icon("chatDots")),
+              h("span", {}, t("comm_fb_empty")))];
+
+        fill(scroller, form, ...cards);
+      }
 
       async function loadTickets() {
         try {
-          const r = await bridge.call("feedback", { do: "list" });
-          const tickets = r.tickets || [];
-          if (!tickets.length) {
-            fill(listBox, h("p", { class: "empty small" }, es ? "Aún no hay tickets." : "No tickets yet."));
-            return;
-          }
-          const catIcon = { bug: "🐞", idea: "💡", ai: "🤖", other: "💬" };
-          fill(listBox, ...tickets.map(tk => {
-            const replyInput = field({ type: "text", maxlength: "1000", placeholder: es ? "Responder ticket…" : "Reply to ticket…" });
-            const replyBtn = h("button", { class: "btn ghost small", onclick: async () => {
-              const v = replyInput.value.trim();
-              if (!v) return;
-              replyBtn.disabled = true;
-              try {
-                await bridge.call("feedback", { do: "reply", id: tk.id, text: v });
-                loadTickets();
-              } catch (e) { toast(e.message || "Error", "bad"); }
-              finally { replyBtn.disabled = false; }
-            } }, es ? "Responder" : "Reply");
-            const statusBtn = (r.admin || tk.mine) ? h("button", { class: "btn ghost small", onclick: async () => {
-              await bridge.call("feedback", { do: tk.status === "open" ? "close" : "reopen", id: tk.id });
-              loadTickets();
-            } }, tk.status === "open" ? (es ? "Cerrar" : "Close") : (es ? "Reabrir" : "Reopen")) : null;
-            return h("article", { class: "card fb-card" },
-              h("div", { class: "fb-head" },
-                h("span", { class: "chip subtle" }, tk.id),
-                h("span", {}, `${catIcon[tk.category] || "💬"} @${tk.alias}`),
-                tk.version ? h("small", { class: "muted" }, `v${tk.version}`) : null,
-                h("span", { class: "chip" + (tk.status === "open" ? " ok" : " subtle") },
-                  tk.status === "open" ? (es ? "Abierto" : "Open") : (es ? "Cerrado" : "Closed")),
-                h("small", { class: "muted" }, fmtDate(tk.at))),
-              h("p", { class: "comm-text" }, tk.text),
-              ...(tk.replies || []).map(rp => h("div", { class: "fb-reply" + (rp.by === "admin" ? " is-admin" : "") },
-                h("b", {}, rp.by === "admin" ? "🛡️ Admin" : `@${rp.alias}`), " · ",
-                h("small", { class: "muted" }, fmtDate(rp.at)),
-                h("p", { class: "comm-text" }, rp.text))),
-              tk.can_reply ? h("div", { class: "row wrap tight" }, h("div", { style: "flex:1 1 180px;min-width:0" }, replyInput), replyBtn, statusBtn) : (r.admin ? statusBtn : null));
-          }));
+          cachedResp = await bridge.call("feedback", { do: "list" });
+          paintFeedback();
         } catch (e) {
-          fill(listBox, h("p", { class: "note bad" }, e.message || "Error"));
+          fill(scroller, h("p", { class: "note bad" }, e.message || "Error"));
         }
       }
       loadTickets();
@@ -754,7 +1047,7 @@ window.CommunityApp = (() => {
 })();
 
 VIEWS.community = {
-  tab: "apps",
+  tab: "home",
   title: () => t("community_title"),
   render(main, params) { window.CommunityApp.mount(main, params || {}); },
 };

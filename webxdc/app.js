@@ -55,7 +55,7 @@ function installLazyView(name, scripts, tab, titleKey) {
 installLazyView("coder", ["brands.js", "coder.js"], "ai", "coder");
 installLazyView("live_web", ["live.js"], "web", "live_title");
 installLazyView("books", ["book-original.js", "books.js"], "apps", "tile_books");
-installLazyView("community", ["views/community.js"], "apps", "community_title");
+installLazyView("community", ["views/community.js"], "home", "community_title");
 
 // Keep the latest request markers in memory as well: local storage may reject
 // a marker after the bridge has already saved and sent the tracked request.
@@ -2011,6 +2011,12 @@ VIEWS.home = {
     add(main,
       homeCarousel(),
       searchBox({}, false, true),
+      h("button", { class: "card link-card home-community-card", onclick: () => go("community") },
+        h("span", { class: "space-icon home-comm-icon", "data-tone": "info" }, icon("chatDots")),
+        h("span", { class: "grow" },
+          h("b", {}, t("community_title")),
+          h("small", {}, t("community_home_sub"))),
+        icon("next")),
       section(t("shortcuts"), tiles([], ["health", "rates"])),
       h("button", { class: "card link-card", onclick: () => go("help") }, icon("help"),
         h("span", { class: "grow" }, h("b", {}, t("help_title")), h("small", {}, t("help_sub"))), icon("next")));
@@ -3567,10 +3573,7 @@ VIEWS.music_item = {
 VIEWS.apps = {
   title: () => t("tab_apps"),
   render(main) {
-    const extra = [
-      ["users", "tile_community", "community"],
-      ["live", "tile_live", "web", { section: "live" }],
-    ];
+    const extra = [["live", "tile_live", "web", { section: "live" }]];
     if (cache.admin) extra.push(["shield", "tile_admin", "admin"]);
     add(main, tiles(extra), h("p", { class: "note" }, icon("info"), t("apps_hint")));
   },
@@ -4327,7 +4330,7 @@ function mountGroupSettings(main) {
       ? "Para conversar con otros usuarios sin exponer correos ni saturar tu chat, usa la app privada Comunidad dentro de la miniapp (sin notificaciones si no entras)."
       : "To chat with other users without exposing emails or flooding your chat, use the private Community app inside the miniapp (zero notifications unless opened)."),
     h("div", { class: "row wrap tight" },
-      h("button", { class: "btn primary small", onclick: () => go("community") }, icon("users"), " ", t("tile_community")),
+      h("button", { class: "btn primary small", onclick: () => go("community") }, icon("chatDots"), " ", t("tile_community")),
       h("button", { class: "btn ghost small", onclick: () => go("community", { tab: "feedback" }) }, icon("info"), " ", t("feedback_send")))));
 }
 
@@ -4385,7 +4388,7 @@ VIEWS.settings = {
       section(t("more"), h("div", { class: "card list" },
         cache.admin ? h("button", { class: "list-row", onclick: () => go("admin") }, icon("shield"), h("span", { class: "grow" }, t("tile_admin")), icon("next")) : null,
         h("button", { class: "list-row", onclick: () => go("changelog") }, icon("info"), h("span", { class: "grow" }, lang() === "en" ? "What's new" : "Novedades"), h("span", { class: "chip subtle" }, "v" + (cache.version || APP_VERSION)), icon("next")),
-        h("button", { class: "list-row", onclick: () => go("community", { tab: "feedback" }) }, icon("users"), h("span", { class: "grow" }, t("feedback_send")), icon("next")),
+        h("button", { class: "list-row", onclick: () => go("community", { tab: "feedback" }) }, icon("chatDots"), h("span", { class: "grow" }, t("feedback_send")), icon("next")),
         h("button", { class: "list-row", onclick: () => onboarding(true) }, icon("apps"), h("span", { class: "grow" }, t("tour_again")), icon("next")),
         h("button", { class: "list-row", onclick: () => go("help") }, icon("help"), h("span", { class: "grow" }, t("help_title")), icon("next")),
         h("button", { class: "list-row", onclick: () => hello(true) }, icon("refresh"), h("span", { class: "grow" }, t("sync")), icon("next")))),

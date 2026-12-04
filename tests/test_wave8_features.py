@@ -128,7 +128,7 @@ class TestMultiRelayIdentity:
 class TestGroupAutoLeave:
     def test_workflow_disables_public_groups_and_enables_auto_leave(self):
         wf = (ROOT / ".github" / "workflows" / "michiflin.yml").read_text()
-        assert 'MINIAPP_RELEASE: "ui-premium-20261204-v13"' in wf
+        assert 'MINIAPP_RELEASE: "ui-premium-20261204-v14"' in wf
         assert 'GROUP_PUBLIC_TOOLS: "0"' in wf
         assert 'AUTO_LEAVE_GROUPS: "1"' in wf
 
@@ -287,7 +287,7 @@ class TestModularPackage:
     def test_version_and_modular_xdc_entries(self, monkeypatch, tmp_path):
         import michiflin
         from michiflin import config, miniapp
-        assert michiflin.__version__ == "6.1.0"
+        assert michiflin.__version__ == "6.2.0"
         monkeypatch.setattr(config, "TEMP_ROOT", tmp_path)
         xdc = miniapp.build()
         assert xdc.exists()
@@ -302,3 +302,84 @@ class TestModularPackage:
         }
         assert expected.issubset(names), f"Missing: {expected - names}"
         assert "i18n.js" not in names
+
+
+class TestWave9CommunityPolishAndKeylessAI:
+    def test_hard_delete_leaves_zero_tombstones_and_notifies_delta_sync(self, monkeypatch, tmp_path):
+        from michiflin import community_chat, config
+        state = _fresh_state(monkeypatch, tmp_path)
+        monkeypatch.setattr(config, "OWNER_ADDRESS", "admin@x.org")
+        community_chat.handle_community("u1@x.org", {"do": "set_profile", "alias": "Usuario1"})
+        sent = community_chat.handle_community("u1@x.org", {"do": "send", "room": "general", "text": "Borrable"})
+        mid = sent["message"]["id"]
+        seq_before = sent["seq"]
+
+        # Delete -> completely absent from storage & full sync, returned in removed_ids on delta sync
+        community_chat.handle_community("u1@x.org", {"do": "delete", "room": "general", "id": mid})
+        assert all(m["id"] != mid for m in state.data["community_chat"]["rooms"]["general"]["messages"])
+        full = community_chat.handle_community("u2@x.org", {"do": "sync", "room": "general", "since_seq": 0})
+        assert full["messages"] == []
+        delta = community_chat.handle_community("u2@x.org", {"do": "sync", "room": "general", "since_seq": seq_before})
+        assert mid in delta["removed_ids"]
+        assert delta["messages"] == []
+
+    def test_two_non_general_rooms_readonly_by_default_and_pinned_sticky(self, monkeypatch, tmp_path):
+        from michiflin import community_chat, config
+        state = _fresh_state(monkeypatch, tmp_path)
+        monkeypatch.setattr(config, "OWNER_ADDRESS", "admin@x.org")
+        community_chat.handle_community("admin@x.org", {"do": "set_profile", "alias": "Admin"})
+        community_chat.handle_community("member@x.org", {"do": "set_profile", "alias": "Miembro"})
+
+        for ro_room in ("anuncios", "ayuda"):
+            with pytest.raises(community_chat.CommunityError):
+                community_chat.handle_community("member@x.org", {"do": "send", "room": ro_room, "text": "no"})
+            posted = community_chat.handle_community("admin@x.org", {"do": "send", "room": ro_room, "text": f"Aviso en {ro_room}"})
+            assert posted["message"]["role"] == "admin"
+
+        # Pin announcement and backdate expires_at -> pinned without burn survives TTL!
+        pin_id = state.data["community_chat"]["rooms"]["anuncios"]["messages"][0]["id"]
+        community_chat.handle_community("admin@x.org", {"do": "pin", "room": "anuncios", "id": pin_id})
+        state.data["community_chat"]["rooms"]["anuncios"]["messages"][0]["expires_at"] = time.time() - 999
+        sync = community_chat.handle_community("member@x.org", {"do": "sync", "room": "anuncios"})
+        assert len(sync["messages"]) == 1 and sync["messages"][0]["id"] == pin_id
+
+        # General stays writable for regular member
+        g = community_chat.handle_community("member@x.org", {"do": "send", "room": "general", "text": "Hola general"})
+        assert g["message"]["text"] == "Hola general"
+
+    def test_admin_reset_all_and_feedback_counts_delete(self, monkeypatch, tmp_path):
+        from michiflin import community_chat, config
+        _fresh_state(monkeypatch, tmp_path)
+        monkeypatch.setattr(config, "OWNER_ADDRESS", "admin@x.org")
+        community_chat.handle_community("admin@x.org", {"do": "set_profile", "alias": "Admin"})
+        community_chat.handle_community("u@x.org", {"do": "set_profile", "alias": "UserA"})
+        community_chat.handle_community("u@x.org", {"do": "send", "room": "general", "text": "msg"})
+        t1 = community_chat.handle_feedback("u@x.org", {"do": "submit", "category": "bug", "text": "Bug demo 123"})["ticket"]["id"]
+        t2 = community_chat.handle_feedback("u@x.org", {"do": "submit", "category": "idea", "text": "Idea demo 123"})["ticket"]["id"]
+
+        listed = community_chat.handle_feedback("admin@x.org", {"do": "list"})
+        assert listed["counts"]["all"] == 2
+        assert listed["counts"]["bug"] == 1 and listed["counts"]["idea"] == 1
+        assert listed["counts"]["open"] == 2
+
+        # Regular user cannot delete ticket or reset community
+        with pytest.raises(community_chat.CommunityError):
+            community_chat.handle_feedback("u@x.org", {"do": "delete", "id": t1})
+        with pytest.raises(community_chat.CommunityError):
+            community_chat.handle_community("u@x.org", {"do": "reset_all"})
+
+        community_chat.handle_feedback("admin@x.org", {"do": "delete", "id": t1})
+        assert len(community_chat.handle_feedback("admin@x.org", {"do": "list"})["tickets"]) == 1
+
+        community_chat.handle_community("admin@x.org", {"do": "reset_all", "include_feedback": True})
+        assert community_chat.handle_community("admin@x.org", {"do": "sync", "room": "general"})["messages"] == []
+        assert community_chat.handle_feedback("admin@x.org", {"do": "list"})["tickets"] == []
+
+    def test_blockrun_keyless_provider_registered(self, monkeypatch):
+        from michiflin import ai, config
+        monkeypatch.setattr(config, "FREE_GATEWAYS", True)
+        ai.build_registry()
+        assert "blockrun" in ai._providers
+        mkeys = [m.model for m in ai._providers["blockrun"].models]
+        assert "nvidia/nemotron-3.5-bolt" in mkeys
+

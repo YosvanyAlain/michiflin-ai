@@ -243,7 +243,15 @@ def build_registry() -> None:
             _m("kilo", "cohere/north-mini-code:free", "code,long", 400, label="North Mini Code"),
             _m("kilo", "kilo-auto/free", "chat,code,long", 400, 0.5, "Kilo Auto Free"),
         ]
-        providers += [llm7, kilo]
+        # BlockRun free anonymous models (zero API key, no account/card required).
+        blockrun = Provider("blockrun", "BlockRun · anonymous", "openai", "https://blockrun.ai/v1", daily=600)
+        blockrun.models = [
+            _m("blockrun", "nvidia/nemotron-3.5-bolt", "chat,fast,code,long", 200, label="Nemotron 3.5 Bolt"),
+            _m("blockrun", "nvidia/nemotron-3.5-lightning", "chat,reason,code,long", 150, label="Nemotron 3.5 Lightning"),
+            _m("blockrun", "stepfun/step-5-preview", "chat,reason,code,long", 150, label="Step 5 Preview"),
+            _m("blockrun", "thinkingmachines/inkling-2-small", "chat,reason,fast", 100, label="Inkling 2 Small"),
+        ]
+        providers += [llm7, kilo, blockrun]
     providers.extend(_extra_providers())
     with _lock:
         _providers.clear()
@@ -280,7 +288,7 @@ def _extra_providers() -> list[Provider]:
         return []
     found: list[Provider] = []
     reserved = {"gemini", "groq", "mistral", "zai", "openrouter", "cloudflare", "ghmodels",
-                "bazaarlink", "orcarouter", "sambanova", "nvidia", "cohere", "llm7", "kilo", "ovh"}
+                "bazaarlink", "orcarouter", "sambanova", "nvidia", "cohere", "llm7", "kilo", "ovh", "blockrun"}
     for item in items:
         try:
             if not isinstance(item, dict):

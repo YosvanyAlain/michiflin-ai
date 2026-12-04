@@ -3,14 +3,28 @@
 /* ==========================================================================
    Version changelog ("Novedades") — modular component (Wave 8)
    ========================================================================== */
-var APP_VERSION = "6.1.0";
+var APP_VERSION = "6.2.0";
 var APP_CHANGELOG = [
+  {
+    version: "6.2.0",
+    date: "2026-12",
+    headline: { es: "Comunidad rediseñada para móvil, iconos SVG y BlockRun gratuito", en: "Mobile-first Community redesign, SVG icons & free BlockRun AI" },
+    items: [
+      { kind: "improved", es: "Comunidad movida a su propia tarjeta destacada en la pantalla principal con icono de chat SVG (sin emojis).", en: "Community moved to its own dedicated card on the Home screen with a crisp SVG chat icon (no emojis)." },
+      { kind: "improved", es: "Diseño móvil a pantalla completa: barra de escritura fija siempre visible sin hacer scroll, buscador plegable e interfaz limpia sin textos innecesarios.", en: "Full-height mobile chat layout: sticky composer always visible without scrolling, collapsible search bar and clutter-free interface." },
+      { kind: "improved", es: "Todos los iconos de Comunidad y Feedback reemplazados por iconos vectoriales SVG coherentes en claro y oscuro, con avatares de iniciales.", en: "All Community and Feedback UI icons replaced with crisp monochrome SVG vectors matching light and dark themes, with monogram avatars." },
+      { kind: "improved", es: "Feedback para administrador convertido en bandeja de tarjetas filtrable por categoría y estado (sin formulario confuso de auto-envío).", en: "Admin Feedback redesigned as a clean card inbox filterable by category and status (no confusing self-submit form)." },
+      { kind: "improved", es: "Salas Anuncios y Guías y notas en modo solo lectura por defecto; solo General queda abierta para conversar.", en: "Announcements and Guides & notes rooms set to read-only by default; General stays open for chatting." },
+      { kind: "fixed", es: "Eliminación real de mensajes: al borrar un mensaje desaparece por completo sin dejar marcas de 'Mensaje eliminado' para otros usuarios.", en: "True hard-delete for messages: deleted messages vanish completely without leaving 'Message deleted' stubs for others." },
+      { kind: "new", es: "Proveedor gratuito sin clave BlockRun (Nemotron 3.5 Bolt/Lightning, Step 5 Preview, Inkling 2) integrado automáticamente.", en: "Keyless free AI gateway BlockRun (Nemotron 3.5 Bolt/Lightning, Step 5 Preview, Inkling 2) added automatically." },
+    ],
+  },
   {
     version: "6.1.0",
     date: "2026-12",
     headline: { es: "Comunidad privada, Feedback, multi-relay y arquitectura modular", en: "Private Community, Feedback, multi-relay & modular architecture" },
     items: [
-      { kind: "new", es: "App Comunidad dentro de la miniapp: salas #anuncios, #general y #ayuda-y-feedback con alias privado (cero correos visibles), pull-only sin notificaciones si no entras, auto-eliminación de mensajes, encuestas, reacciones, respuestas, imágenes temporales ≤ 64 KB fuera del backup y moderación avanzada (🛡️ Admin / ⭐ Mod).", en: "In-miniapp Community app: #announcements, #general and #help-and-tips rooms with private aliases (zero emails visible), pull-only with no notifications unless you join, disappearing messages, polls, reactions, replies, temporary ≤ 64 KB images excluded from backups, and advanced moderation (🛡️ Admin / ⭐ Mod)." },
+      { kind: "new", es: "App Comunidad dentro de la miniapp: salas #anuncios, #general y #ayuda con alias privado (cero correos visibles), pull-only sin notificaciones si no entras, auto-eliminación de mensajes, encuestas, reacciones, respuestas, imágenes temporales ≤ 64 KB fuera del backup y moderación avanzada (Admin / Mod).", en: "In-miniapp Community app: #announcements, #general and #help rooms with private aliases (zero emails visible), pull-only with no notifications unless you join, disappearing messages, polls, reactions, replies, temporary ≤ 64 KB images excluded from backups, and advanced moderation (Admin / Mod)." },
       { kind: "new", es: "Sistema privado de Feedback por tickets (#FB-NNN) accesible desde Ayuda, Ajustes y Comunidad — responde el admin sin exponer correos.", en: "Private ticket-based Feedback (#FB-NNN) accessible from Help, Settings and Community — admin replies without exposing emails." },
       { kind: "fixed", es: "Soporte completo multi-relay de Delta Chat 2.62+: usuarios con 3–4 relays que rotan dirección mantienen acceso y miniapp intactos mediante su huella OpenPGP verificada.", en: "Full Delta Chat 2.62+ multi-relay support: users with 3–4 relays rotating addresses keep access and miniapp bound via verified OpenPGP fingerprint." },
       { kind: "improved", es: "Bot enfocado 100% en chat privado y miniapp: deja de interactuar en grupos públicos y sale automáticamente en silencio si alguien lo agrega.", en: "Bot focused 100% on direct chats and miniapp: stops replying in public groups and silently leaves automatically if added." },
