@@ -57,6 +57,8 @@ jobs:
       OWNER_ADDRESS: ${{ secrets.OWNER_ADDRESS }}
       # Explicit backup admin; email-based rekeying is a separately opted-in risk.
       OWNER_BACKUP_ADDRESS: ${{ secrets.OWNER_BACKUP_ADDRESS }}
+      # Optional comma-separated additional admin addresses (e.g. temporary QA admin).
+      OWNER_EXTRA_ADDRESSES: ${{ secrets.OWNER_EXTRA_ADDRESSES }}
       EMAIL_KEY_RECOVERY: ${{ vars.EMAIL_KEY_RECOVERY || '0' }}
       # Owner-authorized public contact link, never a public shared miniapp.
       # Everyone joins their own encrypted private chat; admin powers stay private.
@@ -95,6 +97,9 @@ jobs:
       BOT_VERIFIED_CONTACTS_ONLY: ${{ vars.BOT_VERIFIED_CONTACTS_ONLY || '0' }}
       OWNER_PGP_FINGERPRINT: ${{ secrets.OWNER_PGP_FINGERPRINT }}
       MAINTENANCE_MODE: ${{ vars.MAINTENANCE_MODE || '0' }}
+      MAINTENANCE_BROADCAST_ID: ${{ vars.MAINTENANCE_BROADCAST_ID || '' }}
+      MAINTENANCE_BROADCAST_ES: ${{ vars.MAINTENANCE_BROADCAST_ES || '' }}
+      MAINTENANCE_BROADCAST_EN: ${{ vars.MAINTENANCE_BROADCAST_EN || '' }}
       # The fresh identity never inherits a previous contact allow-list,
       # mailbox profile list or proactive notice.
       MAILBOX_PROFILES_JSON: ${{ vars.CLEAN_IDENTITY_EPOCH == '' && secrets.MAILBOX_PROFILES_JSON || '' }}

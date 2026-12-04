@@ -1468,6 +1468,76 @@ def deliver_update_broadcast(wait: float = 600, step: float = 10) -> bool:
         return sent > 0
 
 
+def _maintenance_broadcast_eligible(address: str) -> bool:
+    """Check whether an address belongs to an authorized chat even during MAINTENANCE_MODE."""
+    if not address or admin.is_blocked(address):
+        return False
+    if admin.is_admin(address):
+        return True
+    if config.INVITE_AUTO_ACCESS:
+        from . import community
+        return community.allowed(address)
+    return address in config.ALLOWED_SENDERS or admin.is_allowed(address)
+
+
+def deliver_maintenance_broadcast(wait: float = 600, step: float = 10) -> bool:
+    """Send a single one-shot maintenance notice to authorized private chats.
+
+    Gated by MAINTENANCE_BROADCAST_ID so restarts never repeat the message.
+    """
+    bid = (config.MAINTENANCE_BROADCAST_ID or "").strip()
+    if not bid:
+        return False
+    flag = "maintenance_broadcast:" + bid[:80]
+    if state.flag(flag) == "1":
+        return False
+    es = (config.MAINTENANCE_BROADCAST_ES or "").strip() or (
+        "🛠️ Michiflin AI entra en mantenimiento temporal para recibir mejoras importantes "
+        "en el bot y la miniapp. Te avisaremos en cuanto vuelva a estar disponible."
+    )
+    en = (config.MAINTENANCE_BROADCAST_EN or "").strip() or (
+        "🛠️ Michiflin AI is entering temporary maintenance for major upgrades to the bot "
+        "and mini app. We will let you know as soon as it is back online."
+    )
+    deadline = time.time() + wait
+    while True:
+        if not chat.ready():
+            if time.time() >= deadline:
+                return False
+            time.sleep(step)
+            continue
+        with state.lock:
+            chats: dict[int, str] = {}
+            for entry in _apps().values():
+                if not isinstance(entry, dict):
+                    continue
+                try:
+                    chat_id = int(entry.get("chat") or 0)
+                except (TypeError, ValueError):
+                    continue
+                address = str(entry.get("addr") or "").strip().casefold()
+                if not chat_id or not _maintenance_broadcast_eligible(address):
+                    continue
+                locale = "en" if str(entry.get("locale") or "").strip().lower() == "en" else "es"
+                chats[chat_id] = locale
+        if not chats:
+            if time.time() >= deadline:
+                state.set_flag(flag, "1")
+                return False
+            time.sleep(step)
+            continue
+        sent = 0
+        for chat_id, locale in chats.items():
+            try:
+                chat.text(chat_id, en if locale == "en" else es)
+                sent += 1
+            except Exception as exc:
+                log.warning("maintenance broadcast failed for a chat: %s", exc.__class__.__name__)
+        state.set_flag(flag, "1")
+        log.info("maintenance broadcast sent to %s chats for %s", sent, bid[:80])
+        return sent > 0
+
+
 def deliver_owner_notice(wait: float = 600, step: float = 10) -> bool:
     """Show the deployer's OWNER_NOTICE once in the owner's app; retried until the chat is ready."""
     text = config.OWNER_NOTICE.strip()

@@ -29,11 +29,20 @@ def env_list(name: str, default: str = "") -> list[str]:
 
 # Access control: an empty allow-list locks the bot. The backup administrator
 # is an explicit exception; arbitrary allow-listed guests are never admins.
+_EMAIL_RE = re.compile(r"[^\s@]{1,128}@[^\s@]{1,255}")
 OWNER_ADDRESS = env("OWNER_ADDRESS").lower()
 OWNER_BACKUP_ADDRESS = env("OWNER_BACKUP_ADDRESS").lower()
-if OWNER_BACKUP_ADDRESS and not re.fullmatch(r"[^\s@]{1,128}@[^\s@]{1,255}", OWNER_BACKUP_ADDRESS):
+if OWNER_BACKUP_ADDRESS and not _EMAIL_RE.fullmatch(OWNER_BACKUP_ADDRESS):
     raise RuntimeError("invalid OWNER_BACKUP_ADDRESS; refusing to start")
+OWNER_EXTRA_ADDRESSES: tuple[str, ...] = tuple(dict.fromkeys(
+    item.lower() for item in env_list("OWNER_EXTRA_ADDRESSES")
+))
+if any(not _EMAIL_RE.fullmatch(item) for item in OWNER_EXTRA_ADDRESSES):
+    raise RuntimeError("invalid OWNER_EXTRA_ADDRESSES; refusing to start")
 MAINTENANCE_MODE = env("MAINTENANCE_MODE", "0").lower() in {"1", "true", "yes", "on"}
+MAINTENANCE_BROADCAST_ID = env("MAINTENANCE_BROADCAST_ID")
+MAINTENANCE_BROADCAST_ES = env("MAINTENANCE_BROADCAST_ES")
+MAINTENANCE_BROADCAST_EN = env("MAINTENANCE_BROADCAST_EN")
 # Still private: only the configured owner and explicitly named backup admin.
 OWNER_ONLY = env("OWNER_ONLY", "0").lower() in {"1", "true", "yes", "on"}
 # Separate opt-in: a completed, directly verified SecureJoin automatically
@@ -47,20 +56,28 @@ if OWNER_ADDRESS:
     ALLOWED_SENDERS.add(OWNER_ADDRESS)
 if not OWNER_ADDRESS and not (OWNER_ONLY or MAINTENANCE_MODE) and len(ALLOWED_SENDERS) == 1:
     OWNER_ADDRESS = next(iter(ALLOWED_SENDERS))
-ADMIN_ADDRESSES = ({OWNER_ADDRESS, OWNER_BACKUP_ADDRESS} - {""}) if OWNER_ADDRESS else set(ALLOWED_SENDERS)
+ADMIN_ADDRESSES = (({OWNER_ADDRESS, OWNER_BACKUP_ADDRESS, *OWNER_EXTRA_ADDRESSES} - {""})
+                   if OWNER_ADDRESS else set(ALLOWED_SENDERS))
 if OWNER_BACKUP_ADDRESS and not OWNER_ADDRESS:
     raise RuntimeError("OWNER_BACKUP_ADDRESS requires OWNER_ADDRESS; refusing to start")
+if OWNER_EXTRA_ADDRESSES and not OWNER_ADDRESS:
+    raise RuntimeError("OWNER_EXTRA_ADDRESSES requires OWNER_ADDRESS; refusing to start")
 MAILBOX_PROFILES_JSON = env("MAILBOX_PROFILES_JSON")
 
 
 def is_owner_admin(address: str) -> bool:
-    """The designated owner or the separately configured backup administrator."""
+    """The designated owner or an explicitly configured backup/extra administrator."""
     address = str(address or "").strip().casefold()
-    return bool(address and OWNER_ADDRESS and address in {OWNER_ADDRESS.casefold(), OWNER_BACKUP_ADDRESS.casefold()})
+    if not address or not OWNER_ADDRESS:
+        return False
+    allowed = {OWNER_ADDRESS.casefold(), OWNER_BACKUP_ADDRESS.casefold(),
+               *(item.casefold() for item in OWNER_EXTRA_ADDRESSES)}
+    allowed.discard("")
+    return address in allowed
 
 
 def owner_admin_addresses() -> set[str]:
-    return {address for address in (OWNER_ADDRESS, OWNER_BACKUP_ADDRESS) if address}
+    return {address for address in (OWNER_ADDRESS, OWNER_BACKUP_ADDRESS, *OWNER_EXTRA_ADDRESSES) if address}
 
 # Opaque deployment epoch: miniapps built under another epoch are rejected (no migration path).
 BOT_EPOCH = env("BOT_EPOCH") or env("RUNNING_SHA", "local")[:12]
