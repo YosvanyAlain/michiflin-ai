@@ -1816,7 +1816,7 @@ function homeRatesBanner() {
     h("span", { class: "rate-banner-grid" },
       picks.length ? h("span", { class: "rate-banner-values", "data-count": String(picks.length) }, picks.map((code) =>
         h("span", { class: "rate-pill" }, h("small", { class: "rate-code" }, rateDisplayCode(code)), h("b", { class: "rate-num" }, fmtRate(data.rates[code])), h("small", { class: "rate-unit" }, "CUP")))) :
-        h("span", { class: "rate-banner-empty" }, t("rates_banner_empty")),
+        h("span", { class: "rate-banner-empty" }, icon("rates", "rate-banner-empty-icon"), h("span", {}, t("rates_banner_empty"))),
       valid ? rateObservationChart(data) : null),
     h("span", { class: "rate-banner-foot" }, valid ? [t(stale ? "rates_saved_status" : "rates_live_status"), " · ", fmtTime(data.at), " · ", since(data.at)] : t("rates_banner_sub")));
 }
@@ -1855,8 +1855,7 @@ function homeCarousel() {
     title: t(key), onclick: () => selectSlide(index) }));
   const root = h("section", { class: "home-carousel", "aria-label": t("home_banners") }, slot,
     h("div", { class: "home-carousel-bar" },
-      h("div", { class: "home-banner-controls", role: "group", "aria-label": t("home_banners") }, dots),
-      botLinkChip()));
+      h("div", { class: "home-banner-controls", role: "group", "aria-label": t("home_banners") }, dots)));
   // Smooth horizontal touch swipe between hero banners
   let touchStartX = 0, touchStartY = 0, swiping = false;
   slot.addEventListener("touchstart", (ev) => {
@@ -1919,30 +1918,6 @@ function homeCarousel() {
   watchVisibleRates(root);
   watchHomeWeather(root);
   return root;
-}
-
-function botLinkChip() {
-  const chip = h("span", { class: "chip", role: "status" });
-  const draw = () => {
-    const state = (typeof bridge !== "undefined" && bridge.linkState) ? bridge.linkState() : { code: "unknown" };
-    const map = {
-      ok: ["ok", "link_ok"],
-      waiting: ["warn", "link_waiting"],
-      idle: ["", "link_idle"],
-      stale: ["warn", "link_stale"],
-      unknown: ["", "link_unknown"],
-    };
-    const [tone, key] = map[state.code] || map.unknown;
-    chip.className = `chip ${tone}`.trim();
-    fill(chip, icon(state.code === "ok" ? "check" : state.code === "stale" || state.code === "waiting" ? "clock" : "info"), t(key));
-  };
-  bus.on("bridge", draw);
-  if (typeof bridge !== "undefined" && bridge.watchers) {
-    // bridge.changed already fans out; also refresh periodically
-  }
-  const timer = setInterval(() => { if (!chip.isConnected) return clearInterval(timer); draw(); }, 15000);
-  draw();
-  return chip;
 }
 
 VIEWS.home = {

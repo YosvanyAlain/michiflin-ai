@@ -27,7 +27,7 @@ def test_direct_home_settings_and_separate_tools(engine, width):
             assert page.locator('#view h2').count() >= 1
             assert page.locator('#view').evaluate('el=>el.scrollWidth <= el.clientWidth+1')
         page.evaluate("go('tools')")
-        assert page.locator('.utility-tile').count() == 10
+        assert page.locator('.utility-tile').count() == 15
         assert page.locator('.utility-card,.local-tool-card').count() == 0
         page.locator('.utility-tile').first.click()
         assert page.locator('.utility-workspace').count() == 1

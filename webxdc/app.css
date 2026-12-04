@@ -3740,6 +3740,165 @@ html[data-boot-theme="dark"] .boot-track {
   gap: 8px;
 }
 
+/* Wave 4: Centered carousel dots (no duplicate bot status chip), sleek <=210px default hero, cohesive empty rates banner, dark-mode polish */
+.home-carousel {
+  gap: 6px;
+}
+.home-carousel-bar {
+  justify-content: center;
+  min-height: 22px;
+  padding: 0;
+}
+.home-carousel-bar .home-banner-controls {
+  justify-content: center;
+  gap: 4px;
+}
+.home-carousel-bar .home-banner-dot {
+  height: 22px;
+}
+.home-banner-slot > :is(.hero, .rate-banner, .weather-banner) {
+  min-height: 158px;
+  padding: 12px 14px 11px;
+  gap: 8px;
+}
+.home-countdown {
+  padding: 12px 14px 11px;
+  gap: 7px;
+}
+.home-countdown-head {
+  gap: 10px;
+}
+.home-avatar-wrap {
+  width: 40px;
+  height: 40px;
+}
+.home-avatar-dot {
+  width: 11px;
+  height: 11px;
+}
+.home-countdown-action {
+  padding: 7px 11px;
+  border-radius: 13px;
+  gap: 1px;
+}
+.home-countdown-label {
+  font-size: 10.5px;
+}
+.home-countdown-label .ic {
+  width: 12px;
+  height: 12px;
+}
+.home-countdown-value {
+  font-size: clamp(20px, 5.4vw, 27px);
+  line-height: 1.12;
+}
+.home-countdown-value::first-letter {
+  text-transform: uppercase;
+}
+.home-countdown-refresh {
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+.home-countdown-meta {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.home-countdown .home-countdown-queue {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 11px;
+  white-space: nowrap;
+  flex: none;
+}
+.home-countdown-updated {
+  margin-left: auto;
+  font-size: 10.5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 350px) {
+  .home-countdown-meta {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .home-countdown .home-countdown-queue {
+    padding: 3px 8px;
+    font-size: 10.5px;
+  }
+  .home-countdown-updated {
+    font-size: 10px;
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: right;
+  }
+}
+
+/* Cohesive frosted empty state for elTOQUE home banner matching Weather banner */
+.rate-banner {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px 11px;
+  gap: 8px;
+}
+.rate-banner-empty {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .10);
+  border: 1px solid rgba(255, 255, 255, .18);
+  color: rgba(242, 255, 253, .92);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+  text-align: left;
+  box-sizing: border-box;
+}
+.rate-banner-empty-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  opacity: .9;
+}
+
+/* Dark-mode contrast polish for Wave 3 filter bars & admin telemetry cards */
+:root[data-theme="dark"] .model-filter {
+  background: color-mix(in srgb, var(--surface) 92%, #ffffff 4%);
+  border-color: rgba(255, 255, 255, .12);
+}
+:root[data-theme="dark"] .model-filter.compact {
+  background: rgba(255, 255, 255, .05);
+  border-color: rgba(255, 255, 255, .10);
+}
+:root[data-theme="dark"] .model-filter:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, #ffffff 10%);
+}
+:root[data-theme="dark"] .admin-jump {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+:root[data-theme="dark"] .admin-fold,
+:root[data-theme="dark"] .admin-subfold {
+  border-color: rgba(255, 255, 255, .09);
+}
+:root[data-theme="dark"] .owner-access.is-maintenance {
+  border-color: color-mix(in srgb, #f59e0b 48%, transparent);
+  background: color-mix(in srgb, #f59e0b 8%, var(--surface));
+}
+:root[data-theme="dark"] .owner-maintenance-note {
+  background: rgba(245, 158, 11, .12);
+  border-color: rgba(245, 158, 11, .28);
+  color: #fde68a;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .boot-emblem, .boot-glow, .boot-ring-outer, .boot-title, .boot-track, .boot-track::after, .is-banner-enter {
     animation: none !important;
