@@ -397,10 +397,9 @@ VIEWS.coder = {
       area.placeholder = project.files.length ? t("coder_change") : t("coder_placeholder");
       const parts = [];
       if (!project.files.length && !project.turns.length) {
-        parts.push(card(h("div", { class: "row" }, h("span", { class: "space-icon", "data-tone": "code" }, icon("code")),
-          h("div", { class: "grow" }, h("small", { class: "muted block" }, t("coder_intro")))),
-        h("div", { class: "chips" }, ...["coder_ex1", "coder_ex2", "coder_ex3"].map((key) =>
-          h("button", { class: "chip", onclick: () => { area.value = t(key); area.dispatchEvent(new Event("input")); area.focus(); } }, t(key))))));
+        parts.push(h("div", { class: "coder-empty-head" },
+          h("span", { class: "space-icon", "data-tone": "code" }, icon("code")),
+          h("p", { class: "muted small grow" }, t("coder_intro"))));
       }
       const selected = activeNoticeId && store.get("notices", []).find((item) => item.id === activeNoticeId && item.target?.view === "coder");
       const wanted = selected && selected.resultId;

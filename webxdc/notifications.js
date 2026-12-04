@@ -47,7 +47,7 @@ function notificationCenter() {
   }
   const visibleRows = () => store.get("notices", []).filter(n => (showHidden ? !!n.hidden : !n.hidden) && (category === "all" || (n.category || "home") === category));
   const draw = () => {
-    const key = JSON.stringify([showHidden, category, store.get("notices", []).map(n => [n.id, n.text, !!n.hidden]), cache.maintenance_notice]);
+    const key = JSON.stringify([showHidden, category, store.get("notices", []).map(n => [n.id, n.text, !!n.hidden, !!n.unread]), cache.maintenance_notice]);
     if (key === lastKey) { scheduleRead(); return; }
     lastKey = key; revision += 1;
     const scroll = $("#sheet .sheet-body")?.scrollTop || 0;
@@ -77,10 +77,21 @@ function notificationCenter() {
         if (item.target) { closeSheet(); openNotice(item); }
         else row.classList.toggle("actions-open");
       };
-      const row = h("div", { class: `notice-center-row ${item.hidden ? "notice-hidden" : ""}`, "data-center-notice-id": item.id },
+      const tone = item.kind === "bad" ? "bad" : item.kind === "warn" ? "warn" : item.kind === "ok" ? "ok" : item.unread ? "info" : "done";
+      const tabIds = new Set(TABS.map(tb => tb.id));
+      const catLabel = item.category && item.category !== "home"
+        ? (tabIds.has(item.category) ? t("tab_" + item.category) : item.category === "media" ? t("tab_downloads") : item.category === "system" ? (lang() === "en" ? "System" : "Sistema") : "")
+        : "";
+      const row = h("div", { class: `notice-center-row ${item.unread ? "is-unread" : ""} ${item.hidden ? "notice-hidden" : ""}`, "data-center-notice-id": item.id, "data-tone": tone },
         h("button", { class: "notice-center-main notice", "data-notice-id": item.id, "data-center-focus": "open-" + item.id, onclick: open },
-          icon(item.kind === "bad" ? "alert" : item.unread ? "bell" : "check"),
-          h("span", { class: "grow" }, h("span", { class: "notice-center-text" }, item.text), h("small", { class: "muted" }, fmtTime(item.ts)))), actions);
+          h("span", { class: `notice-badge-ic ${tone}` }, icon(item.kind === "bad" || item.kind === "warn" ? "alert" : item.unread ? "bell" : "check")),
+          h("span", { class: "grow" },
+            h("span", { class: "notice-center-text" }, item.text),
+            h("span", { class: "notice-center-meta" },
+              catLabel ? h("span", { class: "notice-cat-pill" }, catLabel) : null,
+              h("small", { class: "muted" }, fmtTime(item.ts)),
+              item.unread && !item.hidden ? h("i", { class: "notice-unread-dot", "aria-hidden": "true" }) : null)),
+          item.target ? icon("next", "notice-go-ic") : null), actions);
       row.style.touchAction = "pan-y";
       row.addEventListener("pointerdown", event => { if (event.isPrimary !== false) start = { x: event.clientX, y: event.clientY }; });
       row.addEventListener("pointerup", event => {
@@ -95,7 +106,13 @@ function notificationCenter() {
       row.addEventListener("pointercancel", () => { start = null; });
       list.append(row);
     }
-    if (!rows.length) list.append(h("p", { class: "empty" }, t("notices_none")));
+    if (!rows.length) list.append(h("div", { class: "notice-empty-state" }, icon("bell"), h("p", { class: "muted small" }, t("notices_none"))));
+    const unreadCount = store.get("notices", []).filter(n => !n.hidden && n.unread).length;
+    const markAllRead = unreadCount ? h("button", { class: "icon-btn", "data-center-focus": "readall",
+      "aria-label": t("notification_mark_read"), title: t("notification_mark_read"), onclick: () => {
+        const next = store.get("notices", []).map(n => (!n.hidden && n.unread) ? { ...n, unread: false } : n);
+        if (store.set("notices", next)) { jobBadge(); bus.emit("notices"); }
+      } }, icon("checkAll")) : null;
     const clearAll = h("button", { class: "icon-btn", "data-center-focus": "clear", disabled: !store.get("notices", []).length,
       "aria-label": t("notification_delete_all"), title: t("notification_delete_all"), onclick: async () => {
         // Capture all current IDs, including hidden rows. New arrivals during
@@ -105,7 +122,7 @@ function notificationCenter() {
         if (yes && store.set("notices", store.get("notices", []).filter(n => !ids.has(n.id)))) bus.emit("notices");
         notificationCenter();
       } }, icon("trash"));
-    fill(body, h("div", { class: "row notification-center-tools" }, filter, hiddenToggle, clearAll),
+    fill(body, h("div", { class: "row notification-center-tools" }, filter, hiddenToggle, markAllRead, clearAll),
       cache.maintenance_notice?.active ? h("p", { class: "note warn" }, lang() === "en" ? cache.maintenance_notice.en : cache.maintenance_notice.es) : null, list);
     if (focused) {
       const next = [...body.querySelectorAll("[data-center-focus]")].find(n => n.dataset.centerFocus === focused);

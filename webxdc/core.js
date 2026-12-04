@@ -104,6 +104,22 @@ const ICONS = {
   nauta: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6M4 17l5-4M20 17l-5-4"/>',
   killswitch: '<path d="M12 3v9"/><path d="M7.1 5.8a8 8 0 1 0 9.8 0"/><circle cx="12" cy="12" r="1"/>',
   status: '<circle cx="12" cy="12" r="9"/><path d="M5 12h3l2-4 3 8 2-4h4"/>',
+  live: '<rect x="2.5" y="4" width="19" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/><circle cx="12" cy="11" r="2.2"/><path d="M8.5 8.5a5 5 0 0 0 0 5M15.5 8.5a5 5 0 0 1 0 5"/>',
+  checkAll: '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
+  grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
+  strip: '<rect x="2.5" y="5" width="6.5" height="14" rx="1.5"/><rect x="11" y="5" width="6.5" height="14" rx="1.5"/><path d="M20 6v12"/>',
+  hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14.5 8.5 17 11"/>',
+  palette: '<path d="M12 2a10 10 0 0 0 0 20 1.8 1.8 0 0 0 1.8-1.8c0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2a1.8 1.8 0 0 1 1.8-1.8H17a5 5 0 0 0 5-5c0-4.9-4.5-9-10-9z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/><circle cx="17" cy="11" r="1"/>',
+  percent: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  braces: '<path d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/>',
+  fingerprint: '<path d="M12 10a2 2 0 0 0-2 2c0 1.8-.3 4-1 6M14 13.1c0 2.1-.3 4.3-1 6.4M7.5 10a4.5 4.5 0 0 1 9 0v1.5M5 12a7 7 0 0 1 13.7-2M17 16c0 1.2-.2 2.4-.5 3.5M4.5 16.5c.3-1.2.5-2.6.5-4.5"/>',
+  calc: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 6.5h8v3H8zM8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01M16 16.5h.01"/>',
+  timer: '<path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/>',
+  encode: '<path d="m7 8-4 4 4 4M17 8l4 4-4 4M14 4l-4 16"/>',
+  slug: '<path d="M4 7h16M4 12h10M4 17h14M18 11l3 3-3 3"/>',
+  textdoc: '<path d="M4 6h16M4 10h16M4 14h10M4 18h12"/>',
+  ruler: '<path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4zM7.5 10.5l2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2"/>',
 };
 
 function icon(name, extra = "") {

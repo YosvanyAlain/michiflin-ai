@@ -1000,7 +1000,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 }""")
                 page.locator('.tab[data-tab="web"]:visible').click()
                 self.assertTrue(page.get_by_text("Buscar en internet" if language == "es" else "Search the web", exact=True).is_visible())
-                self.assertTrue(page.get_by_text("Abrir una dirección en Live" if language == "es" else "Open an address in Live", exact=True).is_visible())
+                self.assertEqual(page.locator(".live-entry-field").count(), 0)
                 for name in ("YouTube", "Instagram", "Facebook", "TikTok", "DeepSeek Chat", "Arena.ai", "Revolico", "Z.AI"):
                     self.assertEqual(page.get_by_text(name, exact=True).count(), 0, name)
                 self.assertTrue(page.evaluate("'youtube' in VIEWS && !['accounts', 'youtube_account', 'facebook_account', 'tiktok_account'].some(k => k in VIEWS)"))
@@ -1011,10 +1011,12 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 self.assertTrue(page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth"))
                 screenshot_if_requested(page, language + "-web-simplified")
 
+                page.locator('.web-mode-switch [data-key="live"]').click()
+                self.assertTrue(page.get_by_text("Abrir una dirección en Live" if language == "es" else "Open an address in Live", exact=True).is_visible())
                 manual = page.get_by_label("Dirección para Live" if language == "es" else "Address for Live")
                 manual.fill("http://example.org/")
                 manual.press("Enter")
-                page.get_by_text("Usa una dirección HTTPS" if language == "es" else "Use a public HTTPS address", exact=False).wait_for()
+                page.get_by_text("URL HTTPS pública, sin usuario" if language == "es" else "Public HTTPS URL, no user", exact=False).wait_for()
                 self.assertTrue(manual.is_visible())
                 manual.fill("https://user:password@example.org/")
                 manual.press("Enter")
@@ -1026,8 +1028,10 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 page.locator(".live-entry-field button").click()
                 self.assertEqual(page.evaluate("current.view"), "live_web")
                 self.assertEqual(page.evaluate("current.params.url"), "https://example.org/path?mode=test#top")
-                self.assertIn("canal cifrado" if language == "es" else "encrypted channel", page.locator("#view").inner_text().lower())
+                page.locator(".live-launch-card").wait_for()
+                self.assertIn("solo chat privado" if language == "es" else "private chat only", page.locator("#view").inner_text().lower())
                 page.locator("#back").click()
+                page.locator('.web-mode-switch [data-key="search"]').click()
 
                 page.evaluate("""() => { window.__searchResults = [
                   {url:'https://example.org/article?x=1', title:'SIMULATED secure result', source:'Example'},

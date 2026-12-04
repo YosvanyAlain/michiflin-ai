@@ -1001,7 +1001,7 @@ def health_check(delay: float = 150.0) -> None:
 
 
 def _watch_catalog() -> None:
-    """Announce free models that appeared or disappeared since the last start."""
+    """Track free model catalog changes quietly in logs without spamming user notifications."""
     current = {model.key: model.title() for item in providers() for model in item.models}
     with state.lock:
         known = dict(state.data.get("catalog") or {})
@@ -1011,9 +1011,9 @@ def _watch_catalog() -> None:
     added = [title for key, title in current.items() if key not in known]
     removed = [title for key, title in known.items() if key not in current]
     if added:
-        _announce("ok", "Nuevos modelos gratis: " + ", ".join(added[:6]), "New free models: " + ", ".join(added[:6]))
+        log.info("AI catalog added (%d): %s", len(added), ", ".join(added[:8]))
     if removed:
-        _announce("bad", "Modelos retirados de la lista: " + ", ".join(removed[:6]), "Models removed from the list: " + ", ".join(removed[:6]))
+        log.info("AI catalog removed (%d): %s", len(removed), ", ".join(removed[:8]))
 
 
 def chat_format(text: str) -> str:

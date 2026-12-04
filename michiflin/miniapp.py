@@ -146,6 +146,38 @@ def discloses_infobars(entry: dict[str, Any]) -> bool:
                 or (published and value == published) or (latest and value == latest) or (recent and value == recent)))
 
 
+def _minify_css(raw: bytes) -> bytes:
+    """Safely strip CSS block comments and excess indentation/blank lines when packing .xdc."""
+    text = raw.decode("utf-8")
+    out: list[str] = []
+    i, n = 0, len(text)
+    quote = ""
+    while i < n:
+        ch = text[i]
+        if quote:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                i += 1
+                out.append(text[i])
+            elif ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+            continue
+        out.append(ch)
+        i += 1
+    lines = [line.strip() for line in "".join(out).splitlines()]
+    return "\n".join(line for line in lines if line).encode("utf-8")
+
+
 def build() -> Path:
     """Zip the app source into a cached .xdc named after its content hash."""
     target = config.TEMP_ROOT / f"michiflin-{app_build()}.xdc"
@@ -161,7 +193,10 @@ def build() -> Path:
                     info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
                     # Already-compressed files gain nothing by another DEFLATE pass.
                     info.compress_type = zipfile.ZIP_STORED if name.endswith((".png", ".tar.xz", ".tar.gz")) else zipfile.ZIP_DEFLATED
-                    archive.writestr(info, (APP_DIR / source).read_bytes(), compresslevel=9)
+                    data = (APP_DIR / source).read_bytes()
+                    if name == "app.css":
+                        data = _minify_css(data)
+                    archive.writestr(info, data, compresslevel=9)
             partial.replace(target)
         finally:
             partial.unlink(missing_ok=True)
@@ -1399,11 +1434,26 @@ def _on_job(job: dict[str, Any], values: dict[str, Any]) -> None:
 queue.LISTENERS.append(_on_job)
 
 
+def _is_noisy_model_churn(spanish: str, english: str) -> bool:
+    """Silence repetitive per-model added/retired/restored notices while keeping real alerts."""
+    joined = f"{spanish} {english}".casefold()
+    if "clave api" in joined or "api key" in joined:
+        return False
+    return any(token in joined for token in (
+        "ya no es gratis", "fue retirado", "modelos retirados", "nuevos modelos gratis", "vuelve a funcionar",
+        "no longer free", "was retired", "models removed", "new free models", "works again",
+    ))
+
+
 def _on_health(kind: str, spanish: str, english: str) -> None:
-    """Invalidate every authorized private catalogue; only notify the owner aloud."""
+    """Invalidate every authorized private catalogue; silence noisy per-model churn notices."""
     with state.lock:
         chats = {int(entry["chat"]): str(entry.get("addr", "")).casefold() for entry in _apps().values()}
+    noisy = _is_noisy_model_churn(spanish, english)
     for chat_id, address in chats.items():
+        if noisy:
+            push(chat_id, "models_stale", {"models_changed": True}, "")
+            continue
         notification = tr(state.setting("language") if state.setting("language") != "auto" else "es", spanish, english) if address == config.OWNER_ADDRESS.casefold() else ""
         push(chat_id, "notice", {"kind": kind, "es": spanish, "en": english, "models_changed": True}, notification)
 
@@ -2210,8 +2260,10 @@ def op_search(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     if not query:
         raise AppError(tr(locale, "¿Qué busco?", "What should I search?"))
     if engine == "wiki":
-        found = tools.wiki_summary(query, locale)
-        results = [tools.Result(found[0], found[2], found[1], "Wikipedia")] if found else []
+        results = tools.wiki_search(query, locale, 10)
+        if not results:
+            found = tools.wiki_summary(query, locale)
+            results = [tools.Result(found[0], found[2], found[1], "Wikipedia")] if found else []
     else:
         tools.clear_search_status()
         try:

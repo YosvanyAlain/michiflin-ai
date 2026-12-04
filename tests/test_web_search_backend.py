@@ -1,9 +1,10 @@
 """Web search outcomes with a synthetic MCP service; no user queries or paid API calls."""
 from __future__ import annotations
+import copy
+import time
 
 import json
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 
@@ -118,7 +119,7 @@ def test_rate_limit_stops_all_fallback_and_pauses_future_searches(monkeypatch):
     with pytest.raises(miniapp.AppError, match='limita las solicitudes'):
         miniapp.op_search(1, {'q': 'another query', 'engine': 'web'}, 'es')
     assert len(session.calls) == 3 and tools.search_limited()
-    tools.state.set_cooldown.assert_called_once_with('you:free-mcp', 21600, 'limited')
+    tools.state.set_cooldown.assert_called_once_with('you:free-mcp', 120, 'limited')
     tools.state.record_usage.assert_called_once_with('you:free-mcp', True)
 
 
@@ -216,3 +217,39 @@ def test_free_profile_does_not_treat_a_challenge_as_zero_results(monkeypatch):
     with pytest.raises(miniapp.AppError, match='limita las solicitudes'):
         miniapp.op_search(1, {'q': 'synthetic query', 'engine': 'web'}, 'es')
     assert tools.search_status() == 'limited' and tools.search_limited()
+
+
+def test_explicit_daily_quota_sets_six_hour_cooldown(monkeypatch):
+    session = Session(result={'isError': True, 'content': [{'text': 'HTTP 429 daily limit exceeded'}]})
+    monkeypatch.setattr(tools.requests, 'Session', lambda: session)
+    assert tools.search('quota probe', 'en') == []
+    assert tools.search_status() == 'limited'
+    tools.state.set_cooldown.assert_called_once_with(tools._FREE_SEARCH_USAGE, 21600, 'quota')
+
+
+def test_advanced_search_bypasses_free_mcp_cooldown(monkeypatch):
+    monkeypatch.setattr(tools.state, 'cooldown_until', lambda _key: time.time() + 120)
+    monkeypatch.setattr(tools.state, 'cooldown_reason', lambda _key: 'limited')
+    monkeypatch.setattr(tools, 'search_limited', lambda: True)
+    monkeypatch.setitem(miniapp.ENGINES, 'web+', lambda q, loc: [tools.Result('Adv', 'https://a.test', 'ok', 'a.test')])
+    out = miniapp.op_search(1, {'q': 'cuba', 'engine': 'web', 'mode': 'advanced'}, 'es')
+    assert len(out['results']) == 1 and out['results'][0]['title'] == 'Adv'
+
+
+def test_health_silences_model_churn_but_keeps_api_key_alerts(monkeypatch):
+    from unittest import mock
+    from michiflin import state
+    original = copy.deepcopy(state.data)
+    state.data['apps'] = {'101': {'chat': 10, 'addr': 'owner@example.org'}}
+    monkeypatch.setattr(miniapp.config, 'OWNER_ADDRESS', 'owner@example.org')
+    pushed = mock.Mock()
+    monkeypatch.setattr(miniapp, 'push', pushed)
+    try:
+        miniapp._on_health('warn', 'OpenRouter: Foo ya no es gratis o fue retirado.', 'OpenRouter: Foo is no longer free or was retired.')
+        assert pushed.call_args.args[1] == 'models_stale' and pushed.call_args.args[3] == ''
+        pushed.reset_mock()
+        miniapp._on_health('bad', 'Groq rechazó su clave API.', 'Groq rejected its API key.')
+        assert pushed.call_args.args[1] == 'notice' and 'Groq' in pushed.call_args.args[3]
+    finally:
+        state.data.clear()
+        state.data.update(original)

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from html import unescape
 from typing import Any, Callable
 from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 
@@ -163,11 +164,24 @@ _MCP_MAX_RESPONSE = 2 * 1024 * 1024
 
 
 class _FreeSearchLimited(Exception):
-    pass
+    def __init__(self, seconds: int = 120, daily: bool = False) -> None:
+        super().__init__("limited")
+        self.seconds = max(30, min(21600, int(seconds)))
+        self.daily = daily
 
 
 class _FreeSearchUnavailable(Exception):
     pass
+
+
+def _retry_after_seconds(headers: Any, default: int = 120) -> int:
+    try:
+        raw = str(headers.get("Retry-After", "") or "").strip()
+        if raw.isdigit():
+            return max(30, min(600, int(raw)))
+    except Exception:
+        pass
+    return default
 
 
 def _mcp_response(session: Any, payload: dict[str, Any], session_id: str = "") -> tuple[dict[str, Any], str]:
@@ -179,7 +193,7 @@ def _mcp_response(session: Any, payload: dict[str, Any], session_id: str = "") -
     try:
         status = int(response.status_code)
         if status == 429:
-            raise _FreeSearchLimited()
+            raise _FreeSearchLimited(_retry_after_seconds(response.headers, 120), daily=False)
         if payload.get("method") == "notifications/initialized" and status in {200, 202, 204}:
             return {}, session_id
         if status != 200:
@@ -198,8 +212,10 @@ def _mcp_response(session: Any, payload: dict[str, Any], session_id: str = "") -
             raise _FreeSearchUnavailable()
         if decoded.get("error"):
             detail = str(decoded["error"])[:4000]
-            if _SEARCH_CHALLENGE.search(detail) or re.search(r"quota|daily limit", detail, re.I):
-                raise _FreeSearchLimited()
+            if re.search(r"quota|daily limit", detail, re.I):
+                raise _FreeSearchLimited(6 * 3600, daily=True)
+            if _SEARCH_CHALLENGE.search(detail):
+                raise _FreeSearchLimited(120, daily=False)
             raise _FreeSearchUnavailable()
         sid = str(response.headers.get("Mcp-Session-Id", "") or session_id)
         if len(sid) > 200 or "\r" in sid or "\n" in sid:
@@ -216,8 +232,15 @@ def _free_search(query: str, locale: str, limit: int) -> list[Result]:
         _search_local.status = "limited"
         return []
     if state.cooldown_until(_FREE_SEARCH_USAGE):
-        _search_local.status = "limited" if state.cooldown_reason(_FREE_SEARCH_USAGE) == "limited" else "unavailable"
-        return []
+        reason = state.cooldown_reason(_FREE_SEARCH_USAGE)
+        until = state.cooldown_until(_FREE_SEARCH_USAGE)
+        # Clear legacy 6-hour burst lockouts inherited from older state snapshots
+        # when the reason was a transient rate limit rather than daily quota.
+        if reason == "limited" and until - time.time() > 600 and state.usage_today(_FREE_SEARCH_USAGE) < _FREE_SEARCH_DAILY:
+            state.set_cooldown(_FREE_SEARCH_USAGE, 0, "")
+        else:
+            _search_local.status = "limited" if reason in {"limited", "quota"} else "unavailable"
+            return []
     try:
         with requests.Session() as session:
             init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -239,8 +262,10 @@ def _free_search(query: str, locale: str, limit: int) -> list[Result]:
             raise _FreeSearchUnavailable()
         if result.get("isError"):
             detail = str(result.get("content", ""))[:4000]
-            if _SEARCH_CHALLENGE.search(detail) or re.search(r"quota|daily limit", detail, re.I):
-                raise _FreeSearchLimited()
+            if re.search(r"quota|daily limit", detail, re.I):
+                raise _FreeSearchLimited(6 * 3600, daily=True)
+            if _SEARCH_CHALLENGE.search(detail):
+                raise _FreeSearchLimited(120, daily=False)
             raise _FreeSearchUnavailable()
         body = result.get("structuredContent")
         if not isinstance(body, dict):
@@ -266,12 +291,12 @@ def _free_search(query: str, locale: str, limit: int) -> list[Result]:
             found.append(Result(compact(title, 140), url, compact(snippet, 260), "You.com", str(item.get("page_age") or "")[:10]))
         _search_local.status = "ok" if found else "empty"
         return found[:limit]
-    except _FreeSearchLimited:
-        state.set_cooldown(_FREE_SEARCH_USAGE, 6 * 3600, "limited")
+    except _FreeSearchLimited as exc:
+        state.set_cooldown(_FREE_SEARCH_USAGE, exc.seconds, "quota" if exc.daily else "limited")
         _pause_search()
         return []
     except (requests.RequestException, ValueError, TypeError, KeyError, _FreeSearchUnavailable):
-        state.set_cooldown(_FREE_SEARCH_USAGE, 60, "unavailable")
+        state.set_cooldown(_FREE_SEARCH_USAGE, 20, "unavailable")
         _search_local.status = "unavailable"
         return []
 
@@ -295,9 +320,6 @@ def search(query: str, locale: str, limit: int = 6, engine: str = "standard") ->
         _search_local.status = "busy"
         return []
     try:
-        if search_limited():
-            _search_local.status = "limited"
-            return []
         if engine == "advanced":
             if not config.YDC_API_KEY:
                 _search_local.status = "unavailable"
@@ -308,6 +330,9 @@ def search(query: str, locale: str, limit: int = 6, engine: str = "standard") ->
             elif search_status() == "unknown":
                 _search_local.status = "indeterminate"
             return found
+        if search_limited():
+            _search_local.status = "limited"
+            return []
         found = _cached(f"s:{locale}:{limit}:{query.lower()}", 600, lambda: _free_search(query, locale, limit))
         if found:
             _search_local.status = "ok"
@@ -591,6 +616,38 @@ def news_text(query: str, locale: str) -> str:
 # ---------------------------------------------------------------------------
 # Encyclopedia answers (Wikipedia REST, no AI quota).
 # ---------------------------------------------------------------------------
+def wiki_search(topic: str, locale: str, limit: int = 10) -> list[Result]:
+    """Return multiple clean Wikipedia search hits via the official MediaWiki API."""
+    language = "en" if locale == "en" else "es"
+    topic = compact(topic, 160)
+    if not topic:
+        return []
+    count = max(1, min(15, int(limit or 10)))
+
+    def run() -> list[Result]:
+        found = requests.get(
+            f"https://{language}.wikipedia.org/w/api.php",
+            params={"action": "query", "list": "search", "srsearch": topic, "srlimit": count, "format": "json", "utf8": 1},
+            headers=UA, timeout=12,
+        )
+        found.raise_for_status()
+        hits = (found.json().get("query") or {}).get("search") or []
+        out: list[Result] = []
+        for item in hits[:count]:
+            title = str(item.get("title") or "").strip()
+            if not title:
+                continue
+            snippet = unescape(re.sub(r"<[^>]+>", "", str(item.get("snippet") or ""))).strip()
+            url = f"https://{language}.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}"
+            out.append(Result(compact(title, 140), url, compact(snippet, 260), "Wikipedia", str(item.get("timestamp") or "")[:10]))
+        return out
+
+    try:
+        return _cached(f"ws:{language}:{count}:{topic.lower()}", 1800, run)
+    except (requests.RequestException, ValueError, KeyError):
+        return []
+
+
 def wiki_summary(topic: str, locale: str) -> tuple[str, str, str] | None:
     """Return (title, extract, url) for a topic, or None."""
     language = "en" if locale == "en" else "es"

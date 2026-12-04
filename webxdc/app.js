@@ -1302,15 +1302,25 @@ async function sync(force, quiet = false) {
 }
 
 let catalogRefresh = null;
+function _refreshCatalogQuiet() {
+  store.set("models.stale", true);
+  if (!catalogRefresh) catalogRefresh = bridge.call("models").then(models => {
+    cache.models = models; saveCache(); store.del("models.stale"); bus.emit("models");
+  }).catch(() => {}).finally(() => { catalogRefresh = null; });
+}
+function _isModelChurnNotice(data) {
+  if (!data || !data.models_changed) return false;
+  const txt = `${data.es || ""} ${data.en || ""}`.toLowerCase();
+  if (txt.includes("clave api") || txt.includes("api key")) return false;
+  return /modelos? (retirado|nuevo)|nuevos? modelos?|ya no es gratis|fue retirado|vuelve a funcionar|models? removed|new free models|no longer free|was retired|works again/.test(txt);
+}
+bridge.pushes.models_stale = () => _refreshCatalogQuiet();
 bridge.pushes.notice = (data) => {
   if (!data) return;
-  notice(lang() === "en" ? data.en : data.es, data.kind, { code: data.code, ...(data.models_changed ? { category: "ai", target: { view: "ai", params: {} } } : {}) });
-  if (data.models_changed) {
-    store.set("models.stale", true);
-    if (!catalogRefresh) catalogRefresh = bridge.call("models").then(models => {
-      cache.models = models; saveCache(); store.del("models.stale"); bus.emit("models");
-    }).catch(() => {}).finally(() => { catalogRefresh = null; });
+  if (!_isModelChurnNotice(data)) {
+    notice(lang() === "en" ? data.en : data.es, data.kind, { code: data.code, ...(data.models_changed ? { category: "ai", target: { view: "ai", params: {} } } : {}) });
   }
+  if (data.models_changed) _refreshCatalogQuiet();
 };
 bridge.pushes.maintenance = (data) => {
   if (data && cache.maintenance_notice && Number(data.revision || 0) < Number(cache.maintenance_notice.revision || 0)) return;
@@ -1504,7 +1514,8 @@ function searchBox(initial = {}, replace = false, compact = false) {
     const move = replace ? swap : go;
     if (looksLikeWebAddress(q)) { openLiveAddress(q, move); return; }
     remember("recent", { q, engine, mode });
-    move("results", { q, engine, mode });
+    const same = replace && initial.q === q && searchEngine(initial.engine) === engine && (initial.mode || "standard") === mode;
+    move("results", same ? { q, engine, mode, fresh: true } : { q, engine, mode });
   };
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); submit(); } });
   const searchModes = segmented(mode, [["standard", t("search_standard_short"), "search"],
@@ -1740,21 +1751,93 @@ function rateObservationChart(data) {
   const saved = store.get("rates.observations", []);
   const points = (Array.isArray(saved) ? saved : []).filter((point) => point && Number.isFinite(point.at) &&
     Number.isFinite(point.value) && point.value > 0 && point.at >= now() - 7 * 86400).slice(-48);
-  const box = h("span", { class: "rate-observations" }, h("small", {}, t("home_rates_readings")));
+  const head = h("span", { class: "rate-obs-head" }, h("small", {}, t("home_rates_readings")));
+  const box = h("span", { class: "rate-observations" }, head);
   if (points.length < 2) {
     add(box, h("span", { class: "rate-chart-empty" }, icon("rates"), t("home_rates_need_readings")));
     return box;
   }
-  const values = points.map((point) => point.value), min = Math.min(...values), max = Math.max(...values);
   const first = points[0], last = points[points.length - 1];
+  const delta = Math.round((last.value - first.value) * 10) / 10;
+  const deltaCls = delta > 0.05 ? "up" : delta < -0.05 ? "down" : "flat";
+  const deltaTxt = `${delta > 0.05 ? "+" : ""}${fmtRate(delta)} CUP`;
+  add(head, h("small", { class: `rate-delta ${deltaCls}` }, deltaTxt));
+
+  // Optional local USD short-term linear trend projection when >=3 readings span >=6h.
+  const canProject = rateDerivedApproved && prefs.derived !== false && points.length >= 3 && (last.at - first.at) >= 6 * 3600;
+  let projVal = null;
+  if (canProject) {
+    const recent = points.slice(-12);
+    const t0 = recent[0].at, n = recent.length;
+    const xs = recent.map((p) => (p.at - t0) / 86400);
+    const ys = recent.map((p) => p.value);
+    const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+    let num = 0, den = 0;
+    for (let i = 0; i < n; i += 1) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+    if (den > 1e-4) {
+      const slope = Math.max(-last.value * 0.03, Math.min(last.value * 0.03, num / den));
+      projVal = Math.max(1, last.value + slope * 3);
+    }
+  }
+
+  const allVals = projVal !== null ? [...points.map((p) => p.value), projVal] : points.map((p) => p.value);
+  const min = Math.min(...allVals), max = Math.max(...allVals);
+  const realMin = Math.min(...points.map((p) => p.value)), realMax = Math.max(...points.map((p) => p.value));
+  const xStart = 6, xSpan = projVal !== null ? 214 : 268, yTop = 10, yBot = 58, ySpan = yBot - yTop;
+  const mapY = (v) => (max === min ? (yTop + yBot) / 2 : yBot - ySpan * (v - min) / (max - min));
+  const coords = points.map((p) => [xStart + xSpan * (p.at - first.at) / (last.at - first.at || 1), mapY(p.value)]);
+
   const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  const el = (tag, attrs) => { const node = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v)); return node; };
+  const gid = "rg-" + Math.random().toString(36).slice(2, 7);
   svg.setAttribute("viewBox", "0 0 280 68"); svg.setAttribute("class", "rate-sparkline");
   svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${t("home_rates_readings")}: ${fmtRate(first.value)} → ${fmtRate(last.value)} CUP`);
-  const polyline = document.createElementNS(ns, "polyline");
-  polyline.setAttribute("points", points.map((point) => `${4 + 272 * (point.at - first.at) / (last.at - first.at || 1)},${max === min ? 34 : 58 - 48 * (point.value - min) / (max - min)}`).join(" "));
+
+  const defs = el("defs", {});
+  const grad = el("linearGradient", { id: gid, x1: "0", y1: "0", x2: "0", y2: "1" });
+  grad.append(el("stop", { offset: "0%", "stop-color": "#6ee7b7", "stop-opacity": "0.42" }),
+    el("stop", { offset: "100%", "stop-color": "#6ee7b7", "stop-opacity": "0.02" }));
+  defs.append(grad);
+  svg.append(defs);
+
+  // Subtle horizontal reference lines
+  svg.append(
+    el("line", { x1: xStart, y1: yTop, x2: 274, y2: yTop, class: "rate-grid-line" }),
+    el("line", { x1: xStart, y1: (yTop + yBot) / 2, x2: 274, y2: (yTop + yBot) / 2, class: "rate-grid-line" }),
+    el("line", { x1: xStart, y1: yBot, x2: 274, y2: yBot, class: "rate-grid-line" })
+  );
+
+  // Smooth quadratic area fill
+  let smooth = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
+  for (let i = 1; i < coords.length; i += 1) {
+    const [x0, y0] = coords[i - 1], [x1, y1] = coords[i];
+    const cx = ((x0 + x1) / 2).toFixed(1);
+    smooth += ` C ${cx} ${y0.toFixed(1)}, ${cx} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  }
+  const [lx, ly] = coords[coords.length - 1];
+  const area = `${smooth} L ${lx.toFixed(1)} ${yBot} L ${coords[0][0].toFixed(1)} ${yBot} Z`;
+  svg.append(el("path", { d: area, fill: `url(#${gid})`, class: "rate-area" }));
+
+  // Preserve exact polyline points contract for real observations
+  const polyline = el("polyline", { points: coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "), class: "rate-polyline-raw" });
   svg.append(polyline);
-  add(box, svg, h("span", { class: "rate-chart-scale" }, h("small", {}, `${fmtRate(min)}–${fmtRate(max)} CUP`),
-    h("small", {}, `${fmtTime(first.at)} → ${fmtTime(last.at)}`)));
+  svg.append(el("path", { d: smooth, fill: "none", class: "rate-curve" }));
+
+  if (projVal !== null) {
+    const py = mapY(projVal), px = 270;
+    svg.append(el("line", { x1: lx.toFixed(1), y1: ly.toFixed(1), x2: px, y2: py.toFixed(1), class: "rate-forecast-line" }));
+    svg.append(el("circle", { cx: px, cy: py.toFixed(1), r: "2.8", class: "rate-forecast-dot" }));
+  }
+
+  svg.append(
+    el("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "5.5", class: "rate-dot-halo" }),
+    el("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "2.8", class: "rate-dot" })
+  );
+
+  add(box, svg, h("span", { class: "rate-chart-scale" },
+    h("small", {}, `${fmtRate(realMin)}–${fmtRate(realMax)} CUP`),
+    projVal !== null ? h("small", { class: "rate-forecast-tag" }, `${t("rates_trend_est")}: ~${fmtRate(Math.round(projVal))} CUP`) :
+      h("small", {}, `${fmtTime(first.at)} → ${fmtTime(last.at)}`)));
   return box;
 }
 
@@ -2056,38 +2139,47 @@ function modelOverviewData(data) {
 
 function modelOverview() {
   const box = h("div", { class: "model-overview" });
+  const segColors = ["#5eead4", "#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f472b6", "#60a5fa", "#fb923c", "#2dd4bf", "#c084fc", "#4ade80", "#f87171"];
   const draw = () => {
     const data = cache.models;
     if (!data) return fill(box, h("p", { class: "muted small" }, t("models_none")));
     const stats = modelOverviewData(data);
-    const stat = (label, value, tone) => h("div", { class: `overview-stat ${tone}` }, h("span", {}, t(label)), h("strong", {}, value === null ? "—" : fmtNumber(value)));
-    const rows = stats.providers.map((p) => h("div", { class: "overview-row" }, h("b", {}, p.name), h("span", {},
-      p.left === null ? t("stats_unknown", { used: fmtNumber(p.used) }) :
-        t("stats_provider_line", { used: fmtNumber(p.used), left: fmtNumber(p.left), limit: fmtNumber(p.limit) }))));
-    const images = (data.images || []).map((source) => {
-      const used = fmtNumber(source.used || 0), attempts = fmtNumber(source.attempts || 0);
-      const vars = { used, attempts, left: fmtNumber(Math.max(0, source.daily - (source.attempts || 0))), limit: fmtNumber(source.daily || 0) };
-      const label = source.personal ? (source.attempts != null ? t(source.daily > 0 ? "stats_image_personal" : "stats_image_personal_unknown", vars) : t("stats_image_personal_missing", vars)) :
-        Number(source.daily) > 0 ? t("stats_provider_line", { used, left: fmtNumber(Math.max(0, source.daily - (source.used || 0))), limit: fmtNumber(source.daily) }) :
-          t("stats_unknown", { used });
-      return h("div", { class: "overview-row" }, h("b", {}, source.label), h("span", {}, label));
+    const stat = (label, value, tone) => h("div", { class: `overview-stat ${tone}` },
+      h("strong", {}, value === null ? "—" : fmtNumber(value)),
+      h("span", {}, t(label)));
+    const provs = (data.providers || []).map((p, i) => {
+      const limit = Math.max(0, Number(p.daily) || 0);
+      const used = Math.max(0, Number(p.used) || 0);
+      const count = (p.models || []).length;
+      const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+      return { name: p.name.replace(/^Google\s+/i, "").replace(/^GitHub\s+/i, "GH "), used, limit, count, pct, color: segColors[i % segColors.length] };
     });
-    const personal = cache.quota && ["ask", "image", "code"].map((kind) => {
-      const q = cache.quota[kind];
-      if (!q) return null;
-      const vars = { name: t("stats_personal_" + kind), used: fmtNumber(q.used || 0), left: fmtNumber(quotaLeft(kind) || 0), limit: fmtNumber(q.limit || 0) };
-      return h("div", { class: "overview-row" }, h("span", {}, t(q.limit ? "stats_personal_line" : "stats_personal_unknown", vars)));
-    });
+    const totalWeight = provs.reduce((s, p) => s + (p.limit || p.count * 50 || 1), 0) || 1;
+    const chartBar = provs.length ? h("div", { class: "overview-chart", "aria-label": t("stats_chart_label") },
+      h("div", { class: "overview-bar-track" }, ...provs.map((p) => {
+        const w = Math.max(3, ((p.limit || p.count * 50 || 1) / totalWeight) * 100);
+        const seg = h("span", { class: "overview-bar-seg", style: `flex:${w.toFixed(2)} 0 0;background:${p.color}`,
+          title: p.limit ? `${p.name}: ${fmtNumber(p.used)}/${fmtNumber(p.limit)} (${p.count})` : `${p.name}: ${fmtNumber(p.used)} (${p.count})` });
+        if (p.pct > 0) seg.append(h("i", { class: "overview-bar-used", style: `width:${p.pct}%` }));
+        return seg;
+      })),
+      h("div", { class: "overview-legend" }, ...provs.slice(0, 8).map((p) =>
+        h("span", { class: "overview-leg-item" },
+          h("i", { style: `background:${p.color}` }),
+          h("span", {}, p.name),
+          h("b", {}, p.limit ? fmtNumber(Math.max(0, p.limit - p.used)) : String(p.count)))),
+        provs.length > 8 ? h("span", { class: "overview-leg-item more" }, `+${provs.length - 8}`) : null)) : null;
     fill(box,
-      h("div", { class: "overview-head" }, h("span", { class: "overview-icon" }, icon("ai")),
-        h("div", { class: "grow" }, h("b", {}, t("stats_title")), h("small", {}, t("stats_subtitle"))),
-        h("small", { class: "overview-time" }, data.now ? t("stats_updated", { time: fmtTime(Number(data.now) > 1e11 ? data.now / 1000 : data.now) }) : "")),
-      h("div", { class: "overview-grid" }, stat("stats_used", stats.used, "used"), stat("stats_left", stats.known ? stats.left : null, "left"),
-        stat("stats_active", stats.active, "active"), stat("stats_paused", stats.paused, "paused")),
-      h("p", { class: "overview-hint" }, t("stats_hint")),
-      h("details", { class: "overview-details" }, h("summary", {}, icon("health"), h("b", { class: "grow" }, t("stats_details")), icon("down", "caret")),
-        h("div", { class: "overview-rows" }, rows, images.length ? h("h4", {}, t("stats_images")) : null, images,
-          personal ? h("h4", {}, t("stats_personal")) : null, personal)));
+      h("div", { class: "overview-head" },
+        h("span", { class: "overview-icon" }, icon("ai")),
+        h("div", { class: "grow" }, h("b", {}, t("stats_title")), h("small", {}, t("stats_hint_short"))),
+        data.now ? h("small", { class: "overview-time" }, fmtTime(Number(data.now) > 1e11 ? data.now / 1000 : data.now)) : null),
+      h("div", { class: "overview-grid" },
+        stat("stats_used", stats.used, "used"),
+        stat("stats_left", stats.known ? stats.left : null, "left"),
+        stat("stats_active", stats.active, "active"),
+        stat("stats_paused", stats.paused, "paused")),
+      chartBar);
   };
   bus.on("models", draw); bus.on("quota", draw); draw();
   return box;
@@ -2129,9 +2221,12 @@ function modelSections(filterText = "") {
     const categories = [...groups.entries()].map(([name, models]) => h("details", { class: "model-category" },
       h("summary", {}, h("b", {}, role(name)), h("small", { class: "muted" }, modelCount(models.length)), icon("down", "caret")),
       h("div", { class: "model-cards" }, models.map((model) => renderChoice(model, provider)))));
+    const quotaTag = provider.daily ? `${fmtNumber(provider.used || 0)}/${fmtNumber(provider.daily)}` : (provider.used ? fmtNumber(provider.used) : "");
     out.push(h("details", { class: "card provider-card" },
-      h("summary", { class: "provider-head" }, brandMark(brandOf(null, provider)),
-        h("span", { class: "grow" }, h("b", {}, provider.name), h("small", { class: "muted" }, modelCount((provider.models || []).length))),
+      h("summary", { class: "provider-head" }, brandMark(brandOf(null, provider), "sm"),
+        h("span", { class: "grow provider-head-copy" }, h("b", {}, provider.name), h("small", { class: "muted" }, modelCount((provider.models || []).length))),
+        quotaTag ? h("span", { class: "provider-quota-pill" }, quotaTag) : null,
+        pinned ? icon("pin", "provider-pin-ic") : null,
         icon("down", "caret")),
       h("div", { class: "provider-body stack" },
         h("div", { class: "row between wrap" }, h("small", { class: "muted" }, provider.personal ?
@@ -2875,7 +2970,9 @@ VIEWS.images = {
     const quotas = h("div", { class: "chips" });
     const waiting = h("div", { class: "stack" });
     const failures = h("div", { class: "stack" });
-    const gallery = h("div", { class: "gallery" });
+    const gallery = h("div", { class: "gallery gallery-strip" });
+    const galleryHead = h("div", { class: "gallery-head", hidden: true });
+    let galleryMode = store.get("img.layout", "strip") === "grid" ? "grid" : "strip";
     let drawVersion = 0;
     let imgFilter = "";
     const drawQuotas = () => {
@@ -2961,8 +3058,21 @@ VIEWS.images = {
         item.prompt ? h("small", { class: "muted" }, item.prompt) : null)));
       const items = await media.all();
       if (!gallery.isConnected || version !== drawVersion) return;
+      gallery.className = items.length ? `gallery gallery-${galleryMode}` : "gallery gallery-empty";
+      galleryHead.hidden = !items.length;
+      if (items.length) {
+        const toggleBtn = h("button", {
+          class: "btn ghost small gallery-mode-btn",
+          onclick: () => {
+            galleryMode = galleryMode === "strip" ? "grid" : "strip";
+            store.set("img.layout", galleryMode, true);
+            draw();
+          },
+        }, icon(galleryMode === "strip" ? "grid" : "strip"), t(galleryMode === "strip" ? "img_view_grid" : "img_view_strip"));
+        fill(galleryHead, h("h3", { class: "section-title grow" }, `${t("gallery")} (${items.length})`), toggleBtn);
+      }
       fill(gallery, ...(items.length ? items.map((item) => h("button", { class: "thumb", "data-image-id": item.id, onclick: () => imageViewer(item) },
-        h("img", { src: `data:${item.mime};base64,${item.b64}`, alt: item.prompt, loading: "lazy" }))) : [empty(t("images_none"), "image")]));
+        h("img", { src: `data:${item.mime};base64,${item.b64}`, alt: item.prompt, loading: "lazy" }))) : [h("p", { class: "muted small gallery-empty-hint" }, icon("image"), t("images_none"))]));
       const available = new Set([...imageFailures(), ...items].map((item) => item.id));
       const missing = store.get("notices", []).filter((item) => item.unread && item.target && item.target.view === "images" && item.imageId && !available.has(item.imageId));
       for (const item of missing) add(failures, h("p", { class: "note warn", role: "status", "data-notice-id": item.id }, item.text, " · ", t("notification_expired")));
@@ -2974,11 +3084,14 @@ VIEWS.images = {
     bus.on("quota", drawQuotas);
     const picker = h("details", { class: "image-model-picker card" },
       h("summary", {}, h("span", { id: "image-model-identity" }, icon("swap")), h("b", { class: "grow", id: "image-model-selection" }, t("choose_image_model", { name: imageSourceLabel(prefs.imageModel || "") })), icon("down", "caret")), quotas);
-    add(main, card(area, h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: () => {
-      const prompt = area.value.trim();
-      if (prompt && createImage(prompt)) { area.value = ""; picker.open = false;
-        requestAnimationFrame(() => waiting.scrollIntoView({ block: "nearest", behavior: "smooth" })); }
-    } }, icon("image"), t("generate")))), picker, waiting, failures, section(t("gallery"), gallery));
+    const gallerySection = h("section", { class: "stack image-gallery-top" }, galleryHead, gallery);
+    add(main,
+      card(area, h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: () => {
+        const prompt = area.value.trim();
+        if (prompt && createImage(prompt)) { area.value = ""; picker.open = false;
+          requestAnimationFrame(() => waiting.scrollIntoView({ block: "nearest", behavior: "smooth" })); }
+      } }, icon("image"), t("generate")))),
+      waiting, failures, gallerySection, picker);
     drawQuotas();
     draw();
   },
@@ -3086,10 +3199,38 @@ function liveAddressBox() {
 }
 
 VIEWS.web = {
-  title: () => t("tab_web"),
-  render(main) {
-    add(main, section(t("web_search_title"), searchBox()),
-      section(t("live_entry_title"), liveAddressBox()));
+  title: (params = {}) => (params.section === "live" ? t("live_title") : t("tab_web")),
+  render(main, params = {}) {
+    const active = params.section === "live" ? "live" : "search";
+    const switcher = segmented(active, [
+      ["search", t("web_tab_search"), "search"],
+      ["live", t("web_tab_live"), "live"],
+    ], (value) => swap("web", value === "live" ? { section: "live" } : {}));
+    switcher.classList.add("web-mode-switch");
+    add(main, switcher);
+    if (active === "live") {
+      const visited = (store.get("visited", []) || []).filter((item) => item && item.url && liveAddressAllowed(item.url)).slice(0, 6);
+      const recentLive = visited.length ? section(t("recent_pages"),
+        h("div", { class: "card list" }, ...visited.map((item) =>
+          h("button", { class: "list-row", onclick: () => openLiveAddress(item.url) },
+            icon("live"), h("span", { class: "grow" }, h("b", {}, item.title || hostOf(item.url)),
+              h("small", { class: "muted block" }, hostOf(item.url))), icon("next"))))) : null;
+      add(main, section(t("live_entry_title"), liveAddressBox()), recentLive);
+      return;
+    }
+    const recents = (store.get("recent", []) || []).slice(0, 8);
+    const visited = (store.get("visited", []) || []).slice(0, 5);
+    const recentBox = recents.length ? section(null,
+      headRow(t("recent_searches"), h("button", { class: "btn ghost small", onclick: () => { store.set("recent", [], true); swap("web", {}); } }, t("clear_recent"))),
+      h("div", { class: "chips recent-chips" }, ...recents.map((item) =>
+        h("button", { class: "chip", onclick: () => go("results", { q: item.q, engine: searchEngine(item.engine), mode: item.mode || "standard" }) },
+          icon("clock"), plain(item.q))))) : null;
+    const visitedBox = visited.length ? section(t("recent_pages"),
+      h("div", { class: "card list" }, ...visited.map((item) =>
+        h("button", { class: "list-row", onclick: () => go("reader", { url: item.url }) },
+          icon("web"), h("span", { class: "grow" }, h("b", {}, item.title || hostOf(item.url)),
+            h("small", { class: "muted block" }, hostOf(item.url))), icon("next"))))) : null;
+    add(main, section(t("web_search_title"), searchBox()), recentBox, visitedBox);
   },
 };
 
@@ -3099,10 +3240,38 @@ VIEWS.results = {
   render(main, params) {
     const box = h("div", { class: "stack" });
     const engine = searchEngine(params.engine);
-    add(main, searchBox({ ...params, engine }, true), box);
-    fetchView(box, "search", { q: params.q, engine, mode: params.mode }, (data) => fill(box,
-      data.mode === "advanced" ? h("p", { class: "note" }, icon("bolt"), data.left ? t("mode_left", { n: data.left }) : t("mode_empty")) : null,
-      ...resultList(data)), { label: t("searching") });
+    const mode = params.mode === "advanced" ? "advanced" : "standard";
+    const quickBar = h("div", { class: "chips results-switch" },
+      ...[
+        ["web", "standard", t("engine_web"), "web"],
+        ["web", "advanced", t("search_advanced_short"), "bolt"],
+        ["news", "standard", t("engine_news"), "news"],
+        ["wiki", "standard", t("engine_wiki"), "book"],
+      ].map(([e, m, label, ic]) => {
+        const on = engine === e && (e !== "web" || mode === m);
+        return h("button", {
+          class: `chip${on ? " on" : ""}`,
+          "aria-pressed": String(on),
+          onclick: () => swap("results", { q: params.q, engine: e, mode: m, ...(on ? { fresh: true } : {}) }),
+        }, icon(ic), label);
+      }));
+    add(main, searchBox({ ...params, engine, mode }, true, true), quickBar, box);
+    const appendRecovery = () => {
+      if (!box.isConnected || !box.querySelector(".failure, .error")) return;
+      if (box.querySelector(".search-recovery")) return;
+      const alts = [
+        !(engine === "web" && mode === "advanced") ? ["web", "advanced", t("search_advanced_short"), "bolt"] : null,
+        engine !== "news" ? ["news", "standard", t("engine_news"), "news"] : null,
+        engine !== "wiki" ? ["wiki", "standard", t("engine_wiki"), "book"] : null,
+      ].filter(Boolean);
+      add(box, h("div", { class: "card search-recovery stack" },
+        h("small", { class: "muted" }, t("search_try_alt")),
+        h("div", { class: "chips" }, ...alts.map(([e, m, label, ic]) =>
+          h("button", { class: "btn ghost small", onclick: () => swap("results", { q: params.q, engine: e, mode: m }) }, icon(ic), label)))));
+    };
+    fetchView(box, "search", { q: params.q, engine, mode }, (data) => fill(box,
+      data.mode === "advanced" ? h("p", { class: "note compact-note" }, icon("bolt"), data.left ? t("mode_left", { n: data.left }) : t("mode_empty")) : null,
+      ...resultList(data)), { label: t("searching"), fresh: !!params.fresh }).then(appendRecovery);
   },
 };
 
@@ -3230,17 +3399,21 @@ async function flushYoutubeThumbnails() {
 }
 
 function youtubeCard(item, audioOnly = false) {
-  return h("article", { class: "card video" },
-    audioOnly ? h("div", { class: "video-art" }, icon("audio")) : youtubeThumbnail(item),
-    h("div", { class: "video-body" }, h("b", {}, plain(item.title)),
-      h("small", { class: "muted" }, [item.source || "YouTube", item.snippet, item.date].filter(Boolean).join(" · ")),
-      h("div", { class: "chips" },
-        !audioOnly ? h("button", { class: "chip action", onclick: () => qualitySheet("video", item.url) }, icon("video"), t("act_video")) : null,
-        h("button", { class: "chip action", onclick: () => qualitySheet("audio", item.url) }, icon("audio"), t("act_audio")),
-        h("button", { class: "chip action", onclick: () => runAction("info", item.url) }, icon("info"), t("media_inspect")),
-        !audioOnly ? h("button", { class: "chip action", onclick: () => go("transcript", { url: item.url }) }, icon("subtitles"), t("act_transcript")) : null,
-        h("button", { class: "chip action", onclick: () => openLiveAddress(item.url) }, icon("web"), t("live_result_open")),
-        h("button", { class: "chip action", onclick: () => copyText(item.url) }, icon("copy"), t("copy_link")))));
+  const actions = [
+    !audioOnly ? h("button", { class: "chip action", onclick: () => qualitySheet("video", item.url) }, icon("video"), t("act_video")) : null,
+    h("button", { class: "chip action", onclick: () => qualitySheet("audio", item.url) }, icon("audio"), t("act_audio")),
+    h("button", { class: "chip action", onclick: () => runAction("info", item.url) }, icon("info"), t("media_inspect")),
+    !audioOnly ? h("button", { class: "chip action", onclick: () => go("transcript", { url: item.url }) }, icon("subtitles"), t("act_transcript")) : null,
+    h("button", { class: "chip action", onclick: () => openLiveAddress(item.url) }, icon("live"), t("live_result_open")),
+    h("button", { class: "chip action", onclick: () => copyText(item.url) }, icon("copy"), t("copy_link")),
+  ].filter(Boolean);
+  return h("article", { class: `card video${audioOnly ? " is-audio" : ""}` },
+    h("div", { class: "video-top" },
+      audioOnly ? h("div", { class: "video-art" }, icon("audio")) : youtubeThumbnail(item),
+      h("div", { class: "video-body" },
+        h("b", { class: "video-title" }, plain(item.title)),
+        h("small", { class: "muted video-meta" }, [item.source || "YouTube", item.snippet, item.date].filter(Boolean).join(" · ")))),
+    h("div", { class: `video-actions chips${audioOnly ? " cols-4" : " cols-3"}` }, ...actions));
 }
 
 function youtubePages(box, query, audioOnly = false, startPage = 1) {
@@ -3346,7 +3519,7 @@ VIEWS.youtube = {
     filter.classList.add("youtube-filter"); filter.setAttribute("aria-pressed", String(store.get("youtube.showThumbnails", true)));
     add(main, h("div", { class: "search-field" }, icon("youtube"), input, filter,
       h("button", { class: "btn primary small", onclick: submit }, t("go"))),
-      h("p", { class: "note" }, icon("info"), t("media_rights_note")), box);
+      h("p", { class: "muted micro-note" }, icon("info"), " ", t("media_rights_note")), box);
     if (params.q) youtubePages(box, params.q, false, params.resultPage || 1);
     else add(box, empty(t("youtube_hint"), "youtube"));
   },
@@ -3362,7 +3535,7 @@ VIEWS.music = {
     const box = h("div", { class: "stack" });
     add(main, segmented(provider, [["youtube", "YouTube"], ["archive", "Internet Archive"]], (value) => swap("music", { q: input.value.trim(), provider: value })),
       h("div", { class: "search-field" }, icon("audio"), input, h("button", { class: "btn primary small", onclick: submit }, t("go"))),
-      h("p", { class: "note" }, icon("info"), t(provider === "youtube" ? "media_rights_note" : "music_archive_note")), box);
+      h("p", { class: "muted micro-note" }, icon("info"), " ", t(provider === "youtube" ? "media_rights_note" : "music_archive_note")), box);
     if (!params.q) { add(box, empty(t("music_hint"), "audio")); return; }
     if (provider === "youtube") {
       youtubePages(box, params.q + " music", true, params.resultPage || 1);
@@ -3401,7 +3574,9 @@ VIEWS.music_item = {
 VIEWS.apps = {
   title: () => t("tab_apps"),
   render(main) {
-    add(main, tiles(cache.admin ? [["shield", "tile_admin", "admin"]] : []), h("p", { class: "note" }, icon("info"), t("apps_hint")));
+    const extra = [["live", "tile_live", "web", { section: "live" }]];
+    if (cache.admin) extra.push(["shield", "tile_admin", "admin"]);
+    add(main, tiles(extra), h("p", { class: "note" }, icon("info"), t("apps_hint")));
   },
 };
 

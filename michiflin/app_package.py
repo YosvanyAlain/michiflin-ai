@@ -16,6 +16,7 @@ _PACKAGING_SUBSTITUTIONS = {
     "vendor/7zip/source-wrapper-26.5.0.tar.gz": (
         "vendor/7zip/source-wrapper-26.5.0.tar.xz", "vendor/7zip/source-wrapper-26.5.0.tar.xz"),
     "vendor/7zip/NOTICE.txt": ("vendor/7zip/NOTICE.txt", "vendor/7zip/NOTICE-compact.txt"),
+    "icon.png": ("icon.png", "icon-compact.png"),
 }
 
 

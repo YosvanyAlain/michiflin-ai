@@ -5,17 +5,17 @@ window.LocalUtilities = {
     const es = () => (typeof lang === "function" ? lang() !== "en" : true);
     const msg = (s, e) => (es() ? s : e);
     const items = [
-      ["text", "util_text_title", "util_text_hint", "file", "teal"],
-      ["json", "util_json_title", "util_json_hint", "code", "indigo"],
-      ["hash", "util_hash_title", "util_hash_hint", "shield", "amber"],
-      ["password", "util_password_title", "util_password_hint", "shield", "emerald"],
-      ["base64", "util_base64_title", "util_base64_hint", "code", "violet"],
+      ["text", "util_text_title", "util_text_hint", "textdoc", "teal"],
+      ["json", "util_json_title", "util_json_hint", "braces", "indigo"],
+      ["hash", "util_hash_title", "util_hash_hint", "hash", "amber"],
+      ["password", "util_password_title", "util_password_hint", "key", "emerald"],
+      ["base64", "util_base64_title", "util_base64_hint", "encode", "violet"],
       ["url", "util_url_title", "util_url_hint", "link", "sky"],
-      ["percent", "util_percent_title", "util_percent_hint", "rates", "amber"],
-      ["uuid", "util_uuid_title", "util_uuid_hint", "bolt", "teal"],
-      ["timestamp", "util_timestamp_title", "util_timestamp_hint", "clock", "blue"],
-      ["slug", "util_slug_title", "util_slug_hint", "web", "sky"],
-      ["color", "util_color_title", "util_color_hint", "image", "rose"],
+      ["percent", "util_percent_title", "util_percent_hint", "percent", "amber"],
+      ["uuid", "util_uuid_title", "util_uuid_hint", "fingerprint", "teal"],
+      ["timestamp", "util_timestamp_title", "util_timestamp_hint", "timer", "blue"],
+      ["slug", "util_slug_title", "util_slug_hint", "slug", "sky"],
+      ["color", "util_color_title", "util_color_hint", "palette", "rose"],
       ["jwt", "util_jwt_title", "util_jwt_hint", "shield", "violet"],
     ];
     const encodeB64 = (text) => {

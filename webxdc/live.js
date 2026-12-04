@@ -660,7 +660,22 @@ VIEWS.live_web = {
       h("div", { class: "stack live-extra-body" },
         h("small", { class: "site-address" }, params.url),
         h("small", { class: "muted" }, t("live_mode_label")), modePicker, disconnect, viewSettings));
+    const liveHost = (() => { try { return new URL(params.url).hostname.replace(/^www\./, ""); } catch (_e) { return params.url; } })();
+    const launchCard = h("section", { class: "card live-launch-card stack" },
+      h("div", { class: "live-launch-head" },
+        h("span", { class: "space-icon", "data-tone": "web" }, icon("live")),
+        h("div", { class: "grow live-launch-meta" },
+          h("b", {}, liveHost),
+          h("small", { class: "muted live-launch-url" }, params.url)),
+        h("span", { class: "chip live-stored-pill" }, stored)),
+      modeNote,
+      h("div", { class: "live-launch-actions" }, start),
+      introStatus,
+      brief,
+      privacy,
+      sessionOptions);
     const setSessionChrome = (active) => {
+      launchCard.hidden = !!active;
       brief.hidden = !!active;
       privacy.hidden = !!active;
       modeNote.hidden = !!active;
@@ -673,8 +688,7 @@ VIEWS.live_web = {
         workspace.classList.remove("live-controls-open");
       }
     };
-    add(main, brief, privacy, modeNote, sessionOptions,
-      h("div", { class: "row wrap" }, start), introStatus, route, traffic, workspace);
+    add(main, launchCard, route, traffic, workspace);
     applyMode("graphical_saved");
     updateStored();
   },
