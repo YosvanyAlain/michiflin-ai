@@ -32,13 +32,13 @@ from .util import tr
 _lock = threading.RLock()
 
 ROOMS: tuple[dict[str, Any], ...] = (
-    {"id": "anuncios", "es": "Anuncios", "en": "Announcements", "admin_only": True, "default_locked": True, "default_ttl": 168,
+    {"id": "anuncios", "es": "Anuncios", "en": "Notices", "admin_only": True, "default_locked": True, "default_ttl": 168,
      "desc_es": "Novedades oficiales y avisos del administrador.",
      "desc_en": "Official releases and admin notices."},
     {"id": "general", "es": "General", "en": "General", "admin_only": False, "default_locked": False, "default_ttl": 72,
      "desc_es": "Charla abierta con alias privado.",
      "desc_en": "Open chat with private aliases."},
-    {"id": "ayuda", "es": "Guías y notas", "en": "Guides & notes", "admin_only": False, "default_locked": True, "default_ttl": 168,
+    {"id": "ayuda", "es": "Guías", "en": "Guides", "admin_only": False, "default_locked": True, "default_ttl": 168,
      "desc_es": "Solo lectura: notas, guías y avisos útiles.",
      "desc_en": "Read-only: guides, tips and useful notices."},
 )

@@ -27,8 +27,8 @@
   overflow: hidden;
   padding-bottom: 6px;
 }
-#view[data-view="community"] .ic {
-  width: 16px; height: 16px; flex: 0 0 auto;
+.comm-shell .ic {
+  width: 15px; height: 15px; flex: 0 0 auto;
 }
 
 .comm-shell {
@@ -53,34 +53,40 @@
   min-height: 0;
 }
 
-/* Room strip */
+/* Room strip — fixed centered single row, zero horizontal clipping */
 .comm-rooms {
   display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
-  overflow-x: auto;
   padding: 2px 0;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
 }
-.comm-rooms::-webkit-scrollbar { display: none; }
 .comm-room-pill {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 11px;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 6px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color .15s ease, background-color .15s ease, color .15s ease;
 }
-.comm-room-pill .ic { width: 14px; height: 14px; opacity: .78; }
-.comm-room-pill .ic.comm-lock-ic { width: 12px; height: 12px; opacity: .58; }
+.comm-room-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comm-room-pill .ic { width: 13px; height: 13px; opacity: .78; flex: 0 0 auto; }
+.comm-room-pill .ic.comm-lock-ic { width: 10.5px; height: 10.5px; opacity: .58; flex: 0 0 auto; }
 .comm-room-pill.active {
   background: color-mix(in srgb, var(--accent) 15%, var(--surface));
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
@@ -88,10 +94,11 @@
 }
 .comm-room-pill.active .ic { opacity: 1; }
 .comm-room-pill small {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  opacity: .75;
-  padding: 0 2px;
+  opacity: .72;
+  padding: 0;
+  flex: 0 0 auto;
 }
 
 /* Compact 1-line utility / meta bar */
@@ -759,7 +766,11 @@
 
 /* Extra compact tuning for narrow phones (320px–360px) */
 @media (max-width: 360px) {
-  .comm-room-pill { padding: 5px 9px; font-size: 12px; }
+  .comm-rooms { gap: 4px; }
+  .comm-room-pill { padding: 5px 4px; font-size: 11px; gap: 2px; }
+  .comm-room-pill .ic { width: 11px; height: 11px; }
+  .comm-room-pill .ic.comm-lock-ic { width: 9px; height: 9px; }
+  .comm-room-pill small { font-size: 9.5px; }
   .comm-chip-btn { max-width: 82px; padding: 0 7px; font-size: 11px; }
   .comm-tool-btn { width: 30px; height: 30px; }
   .comm-send-btn { width: 34px; height: 34px; }
