@@ -164,9 +164,9 @@ jobs:
       USER_DAILY_MB: "1024"
       # Cap a single file so one download cannot fill the runner or the snapshot.
       MAX_FILE_MB: "1024"
-          GROUP_PUBLIC_TOOLS: "0"
-          AUTO_LEAVE_GROUPS: "1"
-          OWNER_ALLOW_RELAY_ROTATION: "1"
+      GROUP_PUBLIC_TOOLS: "0"
+      AUTO_LEAVE_GROUPS: "1"
+      OWNER_ALLOW_RELAY_ROTATION: "1"
       # Normal deployment retains the old native namespace. The new identity
       # switches only after its distinct clean seed has been verified and sealed.
       MICHIFLIN_CLEAN_EPOCH: ${{ vars.CLEAN_IDENTITY_EPOCH }}
