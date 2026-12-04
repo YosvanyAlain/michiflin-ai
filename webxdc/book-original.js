@@ -624,9 +624,19 @@ window.BookOriginal = (() => {
           finally { find.disabled = false; }
         } }, labels("Buscar", "Find"));
         const nav = h("nav", { class: "book-file-nav", "aria-label": labels("Navegación de lectura", "Reading navigation") }, prev, pageLabel, next);
-        const settings = h("details", { class: "book-disclosure" }, h("summary", {}, labels("Página y zoom", "Page and zoom")),
+        const savedTone = store.get("book.pdfTone", "normal");
+        const pdfTone = ["normal", "sepia", "night"].includes(savedTone) ? savedTone : "normal";
+        canvas.dataset.tone = pdfTone;
+        const toneControl = select(pdfTone, [
+          ["normal", labels("Original", "Original")],
+          ["sepia", "Sepia"],
+          ["night", labels("Noche", "Night")],
+        ], value => { canvas.dataset.tone = value; store.set("book.pdfTone", value, true); });
+        toneControl.setAttribute("aria-label", labels("Tono de lectura", "Reading tone"));
+        const settings = h("details", { class: "book-disclosure" }, h("summary", {}, labels("Página, zoom y tono", "Page, zoom and tone")),
           h("div", { class: "book-settings-grid" }, h("label", { class: "book-setting" }, labels("Página", "Page"), pageInput),
-            h("label", { class: "book-setting" }, labels("Zoom", "Zoom"), zoomControl)));
+            h("label", { class: "book-setting" }, labels("Zoom", "Zoom"), zoomControl),
+            h("label", { class: "book-setting" }, labels("Tono", "Tone"), toneControl)));
         const search = h("details", { class: "book-disclosure" }, h("summary", {}, labels("Buscar en el libro", "Find in book")), h("div", { class: "book-find" }, query, find));
         const savedMarks = bookmarkBox(book, "pdf", draw, () => ({ page: current, label: labels(`Página ${current}`, `Page ${current}`) }));
         fill(ui.navigation, nav);

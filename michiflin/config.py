@@ -118,11 +118,17 @@ CLOUDFLARE_AI_TOKEN = env("CLOUDFLARE_AI_TOKEN")
 CLOUDFLARE_ESTIMATED_NEURONS = env_int("CLOUDFLARE_ESTIMATED_NEURONS", 7500)
 # OVH SDXL is currently free anonymously, subject to the provider's rate limits and availability.
 OVH_IMAGES = env("OVH_IMAGES", "1") != "0"
+# GitHub Models (models.github.ai/inference) was permanently retired on 2026-07-30.
+# Keep reading env vars only for explicit opt-in diagnostics; disabled by default.
 GITHUB_MODELS_TOKEN = env("GITHUB_MODELS_TOKEN")
+ENABLE_RETIRED_GHMODELS = env("ENABLE_RETIRED_GHMODELS", "0") == "1"
 POLLINATIONS_API_KEY = env("POLLINATIONS_API_KEY")
 BAZAARLINK_API_KEY = env("BAZAARLINK_API_KEY")
 ORCAROUTER_API_KEY = env("ORCAROUTER_API_KEY")
 SAMBANOVA_API_KEY = env("SAMBANOVA_API_KEY")
+# Optional free-tier OpenAI-compatible providers (no credit card required for dev/trial accounts).
+NVIDIA_API_KEY = env("NVIDIA_API_KEY")
+COHERE_API_KEY = env("COHERE_API_KEY")
 # Keyless gateways (OVH anonymous, LLM7.io turbo tier, Kilo Gateway free models).
 FREE_GATEWAYS = env("FREE_GATEWAYS", "1") != "0"
 LLM7_API_KEY = env("LLM7_API_KEY")

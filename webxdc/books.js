@@ -721,10 +721,40 @@ window.BookShelf = (() => {
     }
   }
 
+  async function openBook(saved) {
+    leave();
+    const en = typeof lang === "function" && lang() === "en";
+    try {
+      const full = await loadBook(saved);
+      if (!full) { toast(en ? "Could not open this book." : "No se pudo abrir este libro.", "bad"); return; }
+      if (full.original instanceof Blob && (full.original_format === "pdf" || full.original_format === "epub")
+          && window.BookOriginal && typeof window.BookOriginal.open === "function") {
+        readerCleanup = window.BookOriginal.open(full);
+        return;
+      }
+      if (typeof full.text === "string" && full.text.length > 0) {
+        reader(full);
+        return;
+      }
+      if (full.original instanceof Blob && full.original_format === "txt") {
+        full.text = await full.original.text();
+        if (full.text.length > 0) { reader(full); return; }
+      }
+      toast(en ? "Could not open inside the miniapp; you can export the original file."
+        : "No se pudo abrir dentro de la miniapp; puedes exportar el archivo original.", "bad");
+    } catch (error) {
+      toast(libraryError(error) || (en ? "Could not open this book." : "No se pudo abrir este libro."), "bad");
+    }
+  }
+
   async function mount(main, params = {}) {
     leave();
+    const en = typeof lang === "function" && lang() === "en";
     let local = new Map(), revision = 0, active = params.tab === "saved" ? "saved" : "catalogue", page = 0, pending = false, shelfLoaded = false, initialShelf = null;
     let source = store.get("books.source", "all"), language = store.get("books.language", ""), shown = new Set(), slowTimer = null;
+    const savedFmt = store.get("books.format", "pdf");
+    let preferredFormat = ["pdf", "epub", "txt", "all"].includes(savedFmt) ? savedFmt : "pdf";
+    let lastBooks = [], lastNotices = [], showOtherFormats = false;
     const SOURCE_NAMES = {
       gutenberg: "Project Gutenberg",
       openlibrary: "Open Library",
@@ -739,6 +769,10 @@ window.BookShelf = (() => {
     const sourceLabel = id => SOURCE_NAMES[id] || id || t("book_catalogue");
     const shelf = h("div", { class: "book-shelf" });
     const status = h("p", { class: "book-status muted small", role: "status", "aria-live": "polite" });
+    const altFmtBtn = h("button", { class: "chip book-alt-fmt-btn", type: "button", hidden: true, onclick: () => {
+      showOtherFormats = !showOtherFormats;
+      paintCatalogue();
+    } });
     const noticeBox = h("details", { class: "book-notices-pill", hidden: true });
     const query = field({ type: "search", maxlength: "200", "aria-label": t("book_title_author_or_topic"),
       placeholder: t("book_title_author_or_topic"), value: params.q || store.get("books.query", "") });
@@ -758,13 +792,18 @@ window.BookShelf = (() => {
     sourcePicker.setAttribute("aria-label", t("book_catalogue"));
     const languagePicker = select(language, [["", t("book_all_languages")], ["es", t("book_spanish")], ["en", t("book_english")], ["fr", t("book_french")], ["pt", t("book_portuguese")]], value => { language = value; store.set("books.language", value); search(false); });
     languagePicker.setAttribute("aria-label", t("book_book_language"));
-    const quickTopics = (typeof lang === "function" && lang() === "en")
-      ? ["Don Quixote", "Python", "Cuba history", "Physics", "Sherlock Holmes", "Mathematics"]
-      : ["Don Quijote", "José Martí", "Python", "Historia de Cuba", "Física", "Matemáticas"];
-    const topicBar = h("div", { class: "book-topics" },
-      ...quickTopics.map(label => h("button", { class: "chip", type: "button", onclick: () => {
-        query.value = label; search(false);
-      } }, label)));
+    const formatPicker = select(preferredFormat, [
+      ["pdf", en ? "PDF (default)" : "PDF (predet.)"],
+      ["epub", "EPUB"],
+      ["txt", "TXT"],
+      ["all", en ? "All formats" : "Todos los formatos"],
+    ], value => {
+      preferredFormat = value;
+      showOtherFormats = false;
+      store.set("books.format", value);
+      if (lastBooks.length && active === "catalogue") paintCatalogue();
+    });
+    formatPicker.setAttribute("aria-label", en ? "Preferred format" : "Formato preferido");
     const more = h("button", { class: "btn ghost wide", hidden: true, onclick: () => search(true) }, t("book_more_books"));
     const searchButton = h("button", { class: "btn primary", onclick: () => search(false) }, icon("search"), t("act_search"));
     const refresh = h("button", { class: "icon-btn", "aria-label": t("refresh"), title: t("refresh"), onclick: () => search(false) }, icon("refresh"));
@@ -776,13 +815,38 @@ window.BookShelf = (() => {
         h("p", { class: "note" }, t("book_choose_epub_pdf_or_txt_when_offered_by_the_sourc")),
         url ? h("a", { class: "btn ghost", href: url, target: "_blank", rel: "noopener noreferrer" }, t("book_record_and_original_formats")) : null]);
     };
+    const fmtOrder = { pdf: 0, epub: 1, txt: 2 };
+    const cleanDownloads = book => {
+      const raw = Array.isArray(book.downloads) ? book.downloads.filter(item => item && ["txt", "epub", "pdf"].includes(item.format) && safeURL(item.url)).slice(0, 12) : [];
+      return [...raw].sort((a, b) => (fmtOrder[a.format] ?? 9) - (fmtOrder[b.format] ?? 9));
+    };
+    const savedProgressLabel = saved => {
+      if (!saved) return "";
+      if (saved.original_format === "pdf") {
+        const p = Number(store.get("book.filePosition." + saved.id, 0));
+        return p > 1 ? (en ? `Page ${p}` : `Pág. ${p}`) : "";
+      }
+      if (saved.original_format === "epub") {
+        return store.get("book.filePosition." + saved.id, "") ? (en ? "In progress" : "En lectura") : "";
+      }
+      const len = safeNumber(saved.original_text_length || (saved.text && saved.text.length), 0);
+      const off = safeNumber(store.get("book.offset." + saved.id, 0), 0);
+      if (len > 0 && off > 0) {
+        const pct = Math.min(100, Math.max(1, Math.round(off * 100 / len)));
+        return `${pct}%`;
+      }
+      return "";
+    };
     const addBook = book => {
       if (!book || typeof book.id !== "string" || typeof book.title !== "string" || shown.has(book.id)) return;
       const saved = local.get(book.id);
-      const downloads = Array.isArray(book.downloads) ? book.downloads.filter(item => item && ["txt", "epub", "pdf"].includes(item.format) && safeURL(item.url)).slice(0, 12) : [];
+      const downloads = cleanDownloads(book);
       if (!saved && !downloads.length) return;
       shown.add(book.id);
-      const preferred = Math.max(0, downloads.findIndex(item => item.format === "epub"));
+      const targetFmt = preferredFormat === "all" ? "pdf" : preferredFormat;
+      let preferred = downloads.findIndex(item => item.format === targetFmt);
+      if (preferred < 0) preferred = downloads.findIndex(item => item.format === "pdf");
+      if (preferred < 0) preferred = 0;
       const picker = !saved && downloads.length > 1 ? h("select", { class: "book-format-picker", "aria-label": t("book_original_format") },
         downloads.map((item, index) => h("option", { value: String(index), selected: index === preferred }, item.format.toUpperCase() + (downloads.filter(other => other.format === item.format).length > 1 ? ` ${index + 1}` : "")))) : null;
       const button = h("button", { class: "btn primary small", disabled: !!saved, onclick: async () => {
@@ -821,9 +885,11 @@ window.BookShelf = (() => {
         ? (original ? saved.original_format.toUpperCase() + t("book_original") : saved.original_format ? t("book_original_unavailable") : t("book_text_copy"))
         : sourceLabel(book.source) + (book.year ? " · " + book.year : "");
       const fmtList = !saved ? [...new Set(downloads.map(d => d.format.toUpperCase()))] : [];
+      const prog = active === "saved" ? savedProgressLabel(saved) : "";
       const metaRow = h("div", { class: "book-meta-row" },
         h("span", { class: "tag" }, tag),
-        ...fmtList.map(fmt => h("span", { class: "tag book-fmt-tag" }, fmt)));
+        prog ? h("span", { class: "tag book-progress-pill" }, prog) : null,
+        ...fmtList.map(fmt => h("span", { class: "tag book-fmt-tag" + (fmt === "PDF" ? " is-pdf" : "") }, fmt)));
       const card = h("article", { class: "card book-card" }, cover(book, !!saved),
         h("div", { class: "book-card-info" }, h("h3", { class: "book-title" }, book.title),
           h("p", { class: "book-author muted small" }, (book.authors || []).join(", ") || t("book_author_not_listed")),
@@ -831,9 +897,15 @@ window.BookShelf = (() => {
           h("div", { class: "book-actions" }, active === "saved" ? null : button,
             h("button", { class: "btn ghost small", onclick: () => details(book) }, t("book_details")))));
       if (active === "saved") {
-        add(card.querySelector(".book-actions"), h("button", { class: "btn ghost small", onclick: () => exportText(saved) }, icon("share"),
+        const actions = card.querySelector(".book-actions");
+        const canRead = !!(original || (saved && typeof saved.text === "string" && saved.text.length > 0));
+        if (canRead) {
+          const readBtn = h("button", { class: "btn primary small", onclick: () => openBook(saved) }, icon("book"), en ? "Read" : "Leer");
+          actions.insertBefore(readBtn, actions.firstChild);
+        }
+        add(actions, h("button", { class: "btn ghost small", onclick: () => exportText(saved) }, icon("share"),
           original ? t("book_export_original") : t("book_export_text")));
-        add(card.querySelector(".book-actions"), h("button", { class: "btn ghost small", onclick: async () => {
+        add(actions, h("button", { class: "btn ghost small", onclick: async () => {
           if (await confirmBox(t("delete"), t("book_delete_only_this_miniapp_copy_exported_files_are"), t("delete"))) {
             try { await remove(book.id); local.delete(book.id); shown.delete(book.id); card.remove();
               store.del("book.offset." + book.id); store.del("book.page." + book.id); store.del("book.marks." + book.id);
@@ -845,6 +917,47 @@ window.BookShelf = (() => {
       }
       add(shelf, card);
     };
+    const paintCatalogue = () => {
+      shown = new Set(); shelf.replaceChildren(); altFmtBtn.hidden = true;
+      const valid = lastBooks.filter(b => b && (local.has(b.id) || cleanDownloads(b).length));
+      const hasFmt = (b, fmt) => cleanDownloads(b).some(d => d.format === fmt);
+      const pdfSorted = [...valid].sort((a, b) => (hasFmt(b, "pdf") ? 1 : 0) - (hasFmt(a, "pdf") ? 1 : 0));
+      let display = pdfSorted, fallbackNote = "";
+      if (preferredFormat === "pdf") {
+        const onlyPdf = pdfSorted.filter(b => hasFmt(b, "pdf"));
+        const othersCount = pdfSorted.length - onlyPdf.length;
+        if (onlyPdf.length > 0) {
+          display = showOtherFormats ? pdfSorted : onlyPdf;
+          if (othersCount > 0) {
+            altFmtBtn.hidden = false;
+            altFmtBtn.textContent = showOtherFormats
+              ? (en ? `PDF only (${onlyPdf.length})` : `Solo PDF (${onlyPdf.length})`)
+              : (en ? `+${othersCount} EPUB/TXT` : `Ver +${othersCount} EPUB/TXT`);
+          }
+        } else if (pdfSorted.length > 0) {
+          fallbackNote = en ? " · no PDF in this search (showing EPUB/TXT)" : " · sin PDF en esta búsqueda (mostrando EPUB/TXT)";
+        }
+      } else if (preferredFormat === "epub" || preferredFormat === "txt") {
+        const matching = valid.filter(b => hasFmt(b, preferredFormat));
+        if (matching.length > 0) {
+          display = matching;
+        } else if (valid.length > 0) {
+          display = [];
+          fallbackNote = en ? `No ${preferredFormat.toUpperCase()} books here (${valid.length} available in other formats).`
+            : `No hay resultados en ${preferredFormat.toUpperCase()} (${valid.length} disponibles en otros formatos).`;
+        }
+      }
+      display.forEach(addBook);
+      const count = shown.size;
+      more.textContent = !valid.length && lastNotices.length ? t("book_retry_sources") : t("book_more_books");
+      if (count) {
+        const fmtTag = (preferredFormat !== "all" && !showOtherFormats && !fallbackNote) ? ` · ${preferredFormat.toUpperCase()}` : "";
+        status.textContent = t("book_results_n", { n: count }) + fmtTag + fallbackNote;
+      } else {
+        status.textContent = fallbackNote || t("book_no_downloadable_results_in_this_response");
+      }
+      paintNotices(lastNotices);
+    };
     function busy(value) {
       pending = value; searchButton.disabled = value; refresh.disabled = value; more.disabled = value;
       status.classList.toggle("book-sync", value);
@@ -854,7 +967,6 @@ window.BookShelf = (() => {
     }
     const paintNotices = notices => {
       if (!notices || !notices.length) { noticeBox.hidden = true; noticeBox.replaceChildren(); return; }
-      const en = typeof lang === "function" && lang() === "en";
       const label = en
         ? `${notices.length} ${notices.length === 1 ? "source busy" : "sources busy"}`
         : `${notices.length} ${notices.length === 1 ? "fuente ocupada" : "fuentes ocupadas"}`;
@@ -867,13 +979,12 @@ window.BookShelf = (() => {
     async function search(append = false) {
       const q = query.value.trim();
       if (!q) {
-        revision++; busy(false); page = 0; shown = new Set(); shelf.replaceChildren(); more.hidden = true; paintNotices([]);
-        topicBar.hidden = false;
+        revision++; busy(false); page = 0; lastBooks = []; lastNotices = []; showOtherFormats = false;
+        shown = new Set(); shelf.replaceChildren(); more.hidden = true; altFmtBtn.hidden = true; paintNotices([]);
         status.textContent = t("book_enter_a_title_author_or_topic_to_search"); return;
       }
       const version = ++revision, requestedPage = append ? page + 1 : 1;
-      if (!append) { page = 0; shown = new Set(); shelf.replaceChildren(); paintNotices([]); }
-      topicBar.hidden = true;
+      if (!append) { page = 0; lastBooks = []; lastNotices = []; showOtherFormats = false; shown = new Set(); shelf.replaceChildren(); altFmtBtn.hidden = true; paintNotices([]); }
       more.hidden = true; busy(true);
       status.textContent = t("book_querying_catalogues_through_the_bot");
       const args = { do: "search", source, q, page: requestedPage, language };
@@ -882,12 +993,17 @@ window.BookShelf = (() => {
         const response = await bridge.call("books", args);
         if (!shelf.isConnected || version !== revision || active !== "catalogue") return;
         if (!response || !Array.isArray(response.books)) throw new Error("invalid_response");
-        page = requestedPage; response.books.forEach(addBook); more.hidden = !response.more;
-        const count = shown.size, notices = Array.isArray(response.unavailable) ? response.unavailable.filter(item => typeof item === "string").slice(0, 12) : [];
-        more.textContent = !count && notices.length ? t("book_retry_sources") : t("book_more_books");
-        status.textContent = count ? t("book_results_n", { n: count }) : t("book_no_downloadable_results_in_this_response");
-        paintNotices(notices);
-        topicBar.hidden = count > 0;
+        page = requestedPage;
+        const incoming = response.books;
+        if (append) {
+          const seenIds = new Set(lastBooks.map(b => b && b.id));
+          incoming.forEach(b => { if (b && !seenIds.has(b.id)) { seenIds.add(b.id); lastBooks.push(b); } });
+        } else {
+          lastBooks = incoming;
+        }
+        lastNotices = Array.isArray(response.unavailable) ? response.unavailable.filter(item => typeof item === "string").slice(0, 12) : [];
+        more.hidden = !response.more;
+        paintCatalogue();
       } catch (error) {
         if (!shelf.isConnected || version !== revision || active !== "catalogue") return;
         more.hidden = !append;
@@ -896,15 +1012,14 @@ window.BookShelf = (() => {
     }
     query.addEventListener("input", () => {
       // A late reply for the previous words must not appear under new words.
-      revision++; busy(false); page = 0; shown = new Set(); shelf.replaceChildren(); more.hidden = true; paintNotices([]);
-      topicBar.hidden = !!query.value.trim();
+      revision++; busy(false); page = 0; lastBooks = []; lastNotices = []; showOtherFormats = false;
+      shown = new Set(); shelf.replaceChildren(); more.hidden = true; altFmtBtn.hidden = true; paintNotices([]);
       status.textContent = query.value.trim() ? t("book_query_changed_press_search_to_request_the_new_wo") : t("book_search_by_title_author_or_topic_the_response_arr");
     });
     query.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); if (!pending) search(false); } });
     const controls = h("div", { class: "book-search-panel" },
       h("div", { class: "book-search-row" }, query, searchButton, refresh),
-      h("div", { class: "book-filters" }, sourcePicker, languagePicker),
-      topicBar);
+      h("div", { class: "book-filters" }, formatPicker, sourcePicker, languagePicker));
     const importInput = h("input", { type: "file", accept: ".txt,.epub,.pdf,.json,text/plain,application/epub+zip,application/pdf,application/json", multiple: true, class: "book-file-input", "aria-label": t("book_choose_files_to_import") });
     const importButton = h("button", { class: "btn ghost small", onclick: () => importInput.click() }, t("book_import_books_or_backup"));
     const backupButton = h("button", { class: "btn ghost small", onclick: async () => {
@@ -956,12 +1071,13 @@ window.BookShelf = (() => {
       } finally { importButton.disabled = false; }
     });
     const drawTab = value => {
-      stopSpeech(); active = value; revision++; busy(false); shelf.replaceChildren(); shown = new Set(); more.hidden = true; paintNotices([]);
+      stopSpeech(); active = value; revision++; busy(false); shelf.replaceChildren(); shown = new Set(); more.hidden = true; altFmtBtn.hidden = true; paintNotices([]);
       controls.hidden = value !== "catalogue"; savedControls.hidden = value !== "saved";
       if (value === "saved") {
         if (shelfLoaded) { acknowledgeNewBooks(); paintSavedTab(); drawSaved(); }
         else status.textContent = t("book_loading_library");
-      } else { page = 0; topicBar.hidden = false; status.textContent = t("book_search_by_title_author_or_topic_the_response_arr"); }
+      } else if (lastBooks.length) { paintCatalogue(); }
+      else { page = 0; status.textContent = t("book_search_by_title_author_or_topic_the_response_arr"); }
     };
     const libraryTabs = segmented(active, [["catalogue", t("book_explore")], ["saved", t("book_my_library")]], drawTab);
     function paintSavedTab() {
@@ -986,7 +1102,7 @@ window.BookShelf = (() => {
         paintSavedTab();
       } catch (_) { /* Keep the last known shelf; never claim an unverified write. */ }
     });
-    add(main, libraryTabs, controls, savedControls, h("div", { class: "book-status-row" }, status, noticeBox), shelf, more);
+    add(main, libraryTabs, controls, savedControls, h("div", { class: "book-status-row" }, status, altFmtBtn, noticeBox), shelf, more);
     controls.hidden = active !== "catalogue"; savedControls.hidden = active !== "saved";
     initialShelf = allMeta();
     try { local = new Map((await initialShelf).filter(book => book && typeof book.id === "string" && typeof book.text === "string").map(book => [book.id, book])); shelfLoaded = true; }

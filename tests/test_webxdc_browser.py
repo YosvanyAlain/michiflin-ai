@@ -194,7 +194,8 @@ BRIDGE = r"""
 @contextmanager
 def browser_fixture(language: str, viewport: dict[str, int], real_access: bool = False, real_personal: bool = False,
                     real_filekit: bool = False, engine: str = "chromium", touch: bool = False,
-                    legacy_package: bool | str = False, delivery_handler=None, init_script: str = "", official_handler=None):
+                    legacy_package: bool | str = False, delivery_handler=None, init_script: str = "", official_handler=None,
+                    show_tour: bool = False):
     """Fake Delta bridge; optionally connect UI to Python handlers, never a live bot."""
     from michiflin import app_compat
     with tempfile.TemporaryDirectory(prefix="michiflin-browser-fixture-") as temporary:
@@ -260,6 +261,8 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
                 browser = getattr(playwright, engine).launch(**({"args": ["--no-sandbox"]} if engine == "chromium" else {}))
                 page = browser.new_page(viewport=viewport, locale=language, has_touch=touch)
                 page.add_init_script(f"window.__fixtureAdmin = true; window.__realAccess = {str(real_access).lower()}; window.__realPersonal = {str(real_personal).lower()}; window.__realFilekit = {str(real_filekit).lower()}; window.__realDelivery = {str(bool(delivery_handler)).lower()}; window.__realOfficial = {str(bool(official_handler)).lower()};")
+                if not show_tour and not legacy_package:
+                    page.add_init_script("try{if(localStorage.getItem('mf.tour_done')===null)localStorage.setItem('mf.tour_done','true');if(localStorage.getItem('mf.changelog.seen')===null)localStorage.setItem('mf.changelog.seen',JSON.stringify('6.0.0'));}catch(_){}")
                 if init_script:
                     page.add_init_script(init_script)
                 page.on("pageerror", lambda error: errors.append(str(error)))

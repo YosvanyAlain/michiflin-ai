@@ -497,7 +497,7 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', identifier):
                 continue
             downloads = []
-            for format in ['epub', 'pdf']:
+            for format in ['pdf', 'epub']:
                 url = access.get(format, {}).get('downloadLink', '')
                 if isinstance(url, str) and url.startswith('https://'):
                     downloads.append({'format': format, 'url': url})
@@ -917,8 +917,25 @@ def archive_download(identifier: str, *, filename: str | None = None, expected_t
             candidates = exact
         else:
             return []
-    order = {'txt': 0, 'epub': 1, 'pdf': 2}
-    return sorted(candidates, key=lambda item: (order[item['format']], item['url']))[:4]
+    order = {'pdf': 0, 'epub': 1, 'txt': 2}
+    ordered = sorted(candidates, key=lambda item: (order[item['format']], item['url']))
+    # Always preserve the first file of each available format (PDF first, then EPUB & TXT)
+    # before filling up to 6 entries so users can freely choose PDF, EPUB or TXT.
+    picked: list[dict] = []
+    seen_fmt: set[str] = set()
+    seen_url: set[str] = set()
+    for item in ordered:
+        if item['format'] not in seen_fmt:
+            picked.append(item)
+            seen_fmt.add(item['format'])
+            seen_url.add(item['url'])
+    for item in ordered:
+        if len(picked) >= 6:
+            break
+        if item['url'] not in seen_url:
+            picked.append(item)
+            seen_url.add(item['url'])
+    return sorted(picked, key=lambda item: (order[item['format']], item['url']))
 
 
 def _guard_archive_url(url: str, checked: dict[tuple[str, str], str], *, anonymous: bool = False) -> str:

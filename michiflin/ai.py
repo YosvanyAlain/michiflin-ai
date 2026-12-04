@@ -163,7 +163,9 @@ def build_registry() -> None:
             _m("cloudflare", "@cf/meta/llama-4-scout-17b-16e-instruct", "vision,chat", 40, 0, "Llama 4 Scout"),
         ]
         providers.append(cloud)
-    if config.GITHUB_MODELS_TOKEN:
+    if config.GITHUB_MODELS_TOKEN and config.ENABLE_RETIRED_GHMODELS:
+        # GitHub Models was permanently retired globally on 2026-07-30;
+        # endpoint now returns static HTTP 200 text/plain 'OK'. Kept opt-in only.
         models = Provider("ghmodels", "GitHub Models", "openai", "https://models.github.ai/inference", config.GITHUB_MODELS_TOKEN)
         models.models = [
             _m("ghmodels", "openai/gpt-4.1-mini", "chat,fast,vision", 150, label="GPT-4.1 mini"),
@@ -187,6 +189,23 @@ def build_registry() -> None:
             _m("orcarouter", "tencent/hy3-free", "chat,long", 15, label="Hunyuan Hy3"),
         ]
         providers.append(orca)
+    if config.NVIDIA_API_KEY:
+        # NVIDIA NIM free developer tier (integrate.api.nvidia.com/v1, phone-verified, ~40 RPM, dev/prototyping).
+        nvidia = Provider("nvidia", "NVIDIA NIM", "openai", "https://integrate.api.nvidia.com/v1", config.NVIDIA_API_KEY, daily=600)
+        nvidia.models = [
+            _m("nvidia", "nvidia/nemotron-3-super-120b-a12b", "chat,reason,code,long", 200, label="Nemotron 3 Super 120B"),
+            _m("nvidia", "openai/gpt-oss-120b", "chat,reason,code,long", 200, label="GPT-OSS 120B"),
+            _m("nvidia", "meta/llama-3.3-70b-instruct", "chat,fast,long", 200, label="Llama 3.3 70B"),
+        ]
+        providers.append(nvidia)
+    if config.COHERE_API_KEY:
+        # Cohere free trial OpenAI-compatible endpoint (~20 RPM, 1,000 calls/month, non-commercial).
+        cohere = Provider("cohere", "Cohere", "openai", "https://api.cohere.com/compatibility/v1", config.COHERE_API_KEY, daily=32)
+        cohere.models = [
+            _m("cohere", "command-a-03-2025", "chat,code,long", 20, label="Command A"),
+            _m("cohere", "command-r-plus-08-2024", "chat,long", 12, label="Command R+"),
+        ]
+        providers.append(cohere)
     if config.SAMBANOVA_API_KEY:
         # Free tier currently documents 20 requests/day and 200k tokens/day per production model.
         samba = Provider("sambanova", "SambaNova", "openai", "https://api.sambanova.ai/v1", config.SAMBANOVA_API_KEY)
@@ -261,7 +280,7 @@ def _extra_providers() -> list[Provider]:
         return []
     found: list[Provider] = []
     reserved = {"gemini", "groq", "mistral", "zai", "openrouter", "cloudflare", "ghmodels",
-                "bazaarlink", "orcarouter", "sambanova", "llm7", "kilo", "ovh"}
+                "bazaarlink", "orcarouter", "sambanova", "nvidia", "cohere", "llm7", "kilo", "ovh"}
     for item in items:
         try:
             if not isinstance(item, dict):

@@ -686,8 +686,8 @@ def _notify_retired_instance(msg_id: int) -> bool:
                 or tuple(current.get(key) for key in identity_fields) != identity)
 
     payload = {"t": "push", "kind": "notice", "data": {"kind": "warn",
-        "es": "Miniapp desactivada. Datos locales intactos. Escribe /app en este chat privado para la versión nueva (biblioteca, Live y admin corregidos).",
-        "en": "This miniapp is retired. Local data is kept. Type /app in this private chat for the new version (library, Live and admin fixes)."}}
+        "es": f"Esta miniapp quedó desactivada por seguridad al actualizar a Michiflin AI v{__version__}. Tus datos locales siguen intactos. Escribe /app en este chat privado para instalar la versión nueva.",
+        "en": f"This miniapp has been disabled after upgrading to Michiflin AI v{__version__}. Your local data is kept. Type /app in this private chat to install the new version."}}
     return chat.send_update(msg_id, payload, interrupted=interrupted)
 
 
@@ -1084,6 +1084,8 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
         op in {"owner_only", "maintenance_notice", "kill_switch", "nauta_strict"}
         or (op == "admin" and args.get("do", "") in
             {"", "allow_one", "allow", "remove", "block", "alerts", "pause_queue", "limit", "unlimit"})))
+    if (config.MINIAPP_CURRENT_ONLY or config.REVOKE_LEGACY_MINIAPPS) and not compatible_build(entry):
+        return  # Hard fence: retired miniapps cannot communicate with the bot at all (not even hello/health/reinstall).
     if not compatible_build(entry) and op not in {"hello", "health", "reinstall"} and not recovery_control:
         reply(None, tr(locale,
             "Esta mini app ya no es válida para esta operación. Si deseas instalar la nueva versión, ve a Ajustes → Sincronización → Pedir app nueva; esta se conserva.",

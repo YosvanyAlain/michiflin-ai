@@ -66,7 +66,7 @@ jobs:
       INVITE_AUTO_ACCESS: "1"
       REVOKE_LEGACY_MINIAPPS: "1"
       MINIAPP_CURRENT_ONLY: "1"
-      MINIAPP_RELEASE: "ui-premium-20261204-v11"
+      MINIAPP_RELEASE: "ui-premium-20261204-v12"
       PUBLIC_ACCESS_RELEASE: "private-invites-20261119-v1"
       PURGE_NON_OWNER_ONCE: ${{ vars.PURGE_NON_OWNER_ONCE }}
       # Optional one-shot request is bound to a single exact revision.
@@ -113,7 +113,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_AI_TOKEN: ${{ secrets.CLOUDFLARE_AI_TOKEN }}
       POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
-      GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_MODELS_TOKEN || github.token }}
+      # GitHub Models (models.github.ai/inference) was permanently retired on 2026-07-30.
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
       LLM7_API_KEY: ${{ secrets.LLM7_API_KEY }}
       KILO_API_KEY: ${{ secrets.KILO_API_KEY }}
       AI_HORDE_API_KEY: ${{ secrets.AI_HORDE_API_KEY }}

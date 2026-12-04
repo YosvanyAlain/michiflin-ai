@@ -329,10 +329,10 @@ def help_pages(locale: str, owner: bool) -> list[str]:
             f"{c('invitacion')} – " + t("tu enlace de invitación, para copiar", "your invitation link, ready to copy"),
         ]))
     index = [
-        t("Funciones disponibles por comandos; /app vuelve a la miniapp.",
-          "Available command features; /app returns to the miniapp."),
-        t("La biblioteca, Live y los editores locales requieren la miniapp; no se anuncian aquí como comandos.",
-          "The library, Live and local editors require the miniapp; they are not advertised as commands here."),
+        t(f"Michiflin AI v{__version__} · Comandos del chat (/app abre la miniapp completa).",
+          f"Michiflin AI v{__version__} · Chat commands (/app opens the full miniapp)."),
+        t("En la miniapp (/app): Biblioteca PDF/EPUB/TXT con lector offline integrado, Navegador Live, 15 utilidades sin conexión, tour guiado y Novedades.",
+          "In the miniapp (/app): PDF/EPUB/TXT Library with built-in offline reader, Live browser, 15 offline utilities, guided tour and What's new."),
         f"{c('chat_commands')} / {c('mode')} – " + t("solo chat / cambiar modo", "chat only / change mode"),
         t("Escríbeme normal o envía un enlace; yo decido qué hacer.", "Write normally or send a link; I decide what to do."),
         f"{c('app')} – " + t("abre la miniapp con todo a mano", "open the mini app with everything at hand"),
@@ -343,7 +343,7 @@ def help_pages(locale: str, owner: bool) -> list[str]:
     index += [f"{c('help', number)} {title}" for number, (title, _lines) in enumerate(sections, start=2)]
     index += ["", t(f"Tocar un /comando lo copia en la caja de texto. Un comando solo (ej. {c('capture')}) espera el dato en tu siguiente mensaje.",
                     f"Tapping a /command fills the input box. A bare command (e.g. {c('capture')}) waits for the value in your next message.")]
-    pages = [t("😺 Michiflin AI · Ayuda", "😺 Michiflin AI · Help") + "\n\n" + "\n".join(index)]
+    pages = [t(f"😺 Michiflin AI v{__version__} · Ayuda", f"😺 Michiflin AI v{__version__} · Help") + "\n\n" + "\n".join(index)]
     pages += [f"{title}\n\n" + "\n".join(lines) for title, lines in sections]
     return pages
 
