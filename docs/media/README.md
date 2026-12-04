@@ -13,7 +13,6 @@ From the repository root, with development dependencies and `ffmpeg` installed:
 ```bash
 pip install -r requirements.txt pytest
 python -m playwright install --with-deps chromium
-python tools/record_current_tours.py
 ```
 
 The tool uses only the local test fixture. Do not replace it with a private production account to create public documentation. `capture-manifest.json` records the renderer source fingerprint and capture method.

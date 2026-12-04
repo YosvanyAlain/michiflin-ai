@@ -1,11 +1,28 @@
 # Changelog
 
-## Unreleased
+## 6.2.0 (2026-12-04)
 
-- Remove the optional Google Drive backup mirror and its runtime configuration. The encrypted primary backup remains; previously stored Drive files and their separate recovery materials are not deleted.
-- Do not expose new account-connection controls; keep the existing YouTube video and audio downloader unchanged and preserve previously stored data.
-- Checkpoint an explicit owner refresh intent before mail handoff and count it in the read-only diagnostic. Uncertain sends remain held; restoring an older backup still requires manual verification before any retry.
-- Disable automatic primary-snapshot rotation in the new session and report its storage cost; explicitly document the existing exclusions for media and ephemeral files. A session already running cannot be reconfigured in place.
+- **Dedicated Community card on Home:** Moved Community out of Apps into its own highlighted entry card on the Home screen with a crisp monochrome SVG chat icon (`chatDots`).
+- **Mobile-first full-height Community UX:** Sticky pill composer always visible above the bottom tab bar with zero scrolling (`320px–430px`), collapsible in-room search bar, fixed centered 3-room strip (`Anuncios` / `General` / `Guías` · `Notices` / `General` / `Guides`) with zero horizontal clipping, and verbose footer/composer copy removed.
+- **SVG-only UI icons & monogram avatars:** Replaced all emoji UI glyphs across Community and Feedback with theme-aligned Prism SVG icons and circular monogram avatars (retaining only standard chat message reactions).
+- **True hard-delete:** Deleting a message or purging a user's messages completely removes them from room state (plus legacy `"deleted": true` tombstones), deletes temporary images, and emits `removed_ids` on delta sync so zero *"Message deleted"* stubs remain.
+- **Read-only default rooms & sticky pins:** Both non-General rooms (`anuncios` and `ayuda`) default to `locked: True` via one-time migration (`rooms_ro_v2`); pinned admin messages without an explicit burn timer survive room TTL auto-expiration.
+- **Admin Feedback inbox:** Administrators no longer see a self-submit ticket form; Feedback renders as a card inbox with live status (`Open` / `Closed` / `All`) and category (`Suggestion` / `Bug` / `AI` / `Other`) filter pills, counters, quick reply, close/reopen, and delete actions. Regular users keep the compact submit form + own ticket list.
+- **Keyless BlockRun AI gateway:** Added `blockrun` (`https://blockrun.ai/v1`, `nvidia/nemotron-3.5-bolt`, `nvidia/nemotron-3.5-lightning`, `stepfun/step-5-preview`, `thinkingmachines/inkling-2-small`) under `FREE_GATEWAYS`.
+- **Repository cleanup & bilingual docs:** Removed obsolete tracked PDFs, v5 manual assets/generator, 22 unreferenced media captures, 5 dated Nov-2026 audit notes, 8 orphan UI probe scripts, and 5 dead Python helper functions; updated ES/EN documentation (`README`, `AI_PROVIDERS`, `COMMUNITY`, `MIGRATION`, `CHANGELOG`, `.env.example`).
+
+## 6.1.0 (2026-12-04)
+
+- **Private Community & Feedback (`@op("community")`, `@op("feedback")`):** Alias-only, pull-only ephemeral rooms inside the WebXDC mini app (zero emails exposed, zero notifications unless opened), polls, reactions, replies, per-message burn timers (`15m`/`1h`/`24h`), EXIF-stripped temporary images (`≤ 64 KB`, purged after 4 h, excluded from backups), moderation roles (`Admin` / `Mod`), and private Feedback tickets (`#FB-NNN`).
+- **Delta Chat 2.62+ multi-relay binding:** Verified OpenPGP fingerprint binding across multiple rotating relay addresses (`community.py`, `identity_guard.py`).
+- **Private-only focus & group auto-leave:** Disabled public group tools (`GROUP_PUBLIC_TOOLS=0`) and silently leave public groups when added (`AUTO_LEAVE_GROUPS=1`).
+- **Modular WebXDC architecture:** Split monolithic frontend files into `webxdc/i18n/{es,en,index}.js` (100 % ES/EN key parity), `components/{changelog,onboarding}.js`, `views/{help,community}.js`, and `styles/{wave7,community}.css`.
+
+## 6.0.0 (2026-12-04)
+
+- **Built-in offline Library & reader:** Searches 8 open catalogues (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books, Wikisource) with PDF default; opens saved PDF (PDF.js with zoom, Light/Sepia/Night tones, search), paginated EPUB, and TXT (typography, bookmarks, progress, local read-aloud) offline inside the mini app.
+- **UI redesign & onboarding:** Premium Prism visual polish, orbital splash, first-run guided tour, searchable Help center, bilingual What's New changelog, 15 compact utilities (incl. Cuba/offline helpers), and legacy miniapp hard-blocking.
+- **AI catalog refresh:** Retired GitHub Models (`ENABLE_RETIRED_GHMODELS=0`), added optional NVIDIA NIM (`NVIDIA_API_KEY`) and Cohere (`COHERE_API_KEY`), and validated local `Qwen 3.5 4B` GGUF in bounded CPU test runs.
 
 ## 5.5.0
 

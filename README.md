@@ -11,15 +11,25 @@
 
 <p align="center">
   <a href="docs/GUIDE.md"><b>User guide</b></a> ·
+  <a href="docs/COMMUNITY.md"><b>Community</b></a> ·
+  <a href="docs/AI_PROVIDERS.md"><b>AI providers</b></a> ·
+  <a href="docs/MIGRATION.md"><b>Hosting &amp; migration</b></a> ·
+  <a href="CHANGELOG.md"><b>Changelog (v6.2.0)</b></a> ·
   <a href="README.es.md"><b>Español</b></a>
 </p>
 
-## Highlights
+## Highlights (`v6.2.0`)
 
-- **Private mini app, silent delivery.** The bot sends one WebXDC attachment with no welcome caption on first contact. After a brief theme-aware startup mark, it opens without a welcome card and follows the device language unless explicitly changed. Direct chat messages offer miniapp or explicit command/chat use; the choice is remembered for that private chat. The chat also carries delivered media and files.
-- **An agent that needs no AI.** In the no-model-quota agent, write normally or paste a link; the agent searches, reads the sources and builds the answer from them, with cited sentences, plus calculator, weather, rates, translation and summaries. It never calls an AI model, so it touches no quota.
-- **One agent, two modes.** The same agent offers a no-model-quota mode and an optional AI/API mode. The latter can select an exact model or automatic routing, plan up to four steps with public tools, and handle supported attachments. AI/provider quotas may apply; it does not log in, send messages or execute code on its own. The previous automatic chat remains accessible as legacy history.
-- **Free hosted AI.** Routes across free tiers (Gemini, Groq, Mistral, SambaNova, Z.AI, OpenRouter, Cloudflare, BazaarLink, OrcaRouter, plus the keyless LLM7 and Kilo gateways) with per-model quotas and automatic fallback. SambaNova's documented free-tier caps are tracked conservatively; see [provider notes](docs/AI_PROVIDERS.md). Each model shows why it is paused: limit reached, key rejected or no longer free, and the bot notifies you when a model stops or comes back. Pick the exact image model or let it choose. Each model chat shows its maker's mark and takes the attachments that model can read: photos, PDF and documents, and audio on Gemini.
+- **Private mini app & direct-chat focus.** The bot focuses strictly on encrypted 1:1 chats and its WebXDC mini app: it stops answering in public groups (`GROUP_PUBLIC_TOOLS=0`) and silently leaves if added (`AUTO_LEAVE_GROUPS=1`). Multi-relay Delta Chat 2.62+ accounts rotating across multiple addresses stay seamlessly bound via verified OpenPGP fingerprint. Legacy mini apps are hard-blocked once a newer release is delivered.
+- **Private Community & Feedback (alias-only, zero emails).** Accessible straight from the dedicated **Community** card on **Home**, featuring monochrome SVG icons, monogram avatars, and a sticky mobile composer:
+  - Fixed centered room bar: **`Notices`** (`#anuncios`, read-only default), **`General`** (open chat), and **`Guides`** (`#ayuda`, read-only default).
+  - Pull-only architecture: zero notifications unless you open it. True **hard-delete** (zero *"Message deleted"* stubs), per-message burn timers (`15m` / `1h` / `24h`), polls, reactions, replies, temporary ≤ 64 KB EXIF-stripped images (purged after 4 h, excluded from backups), and `Admin` / `Mod` controls.
+  - **Feedback tickets (`#FB-NNN`):** regular users submit categorized private tickets; administrators see a dedicated category- and status-filtered card inbox without a self-submit form. See [Community & Feedback guide](docs/COMMUNITY.md).
+- **Built-in offline Library & reader.** Searches 8 open catalogues (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books and Wikisource) with **PDF prioritized by default** (plus EPUB/TXT). Saved books open offline directly inside the mini app: PDF.js reader with zoom, Light/Sepia/Night tones and search; safe paginated EPUB; TXT with typography, bookmarks, progress tracking and local read-aloud.
+- **First-run tour, What's new & modular WebXDC.** Includes a guided first-run tour, a searchable Help center, and a bilingual version changelog. Frontend source is organized cleanly under `webxdc/` (`core.js`, `app.js`, `i18n/{es,en,index}.js`, `components/`, `views/`, `styles/`).
+- **An agent that needs no AI.** In the no-model-quota agent, write normally or paste a link; the agent searches, reads the sources and builds the answer from them, with cited sentences, plus calculator, weather, rates, translation and summaries. Optional local GGUF (`Qwen 3.5 4B`) runs in bounded CPU test sessions.
+- **One agent, two modes.** The same agent offers a no-model-quota mode and an optional AI/API mode. The latter can select an exact model or automatic routing, plan up to four steps with public tools, and handle supported attachments. AI/provider quotas may apply; it does not log in, send messages or execute code on its own.
+- **Free hosted AI (12+ providers).** Routes across free tiers (Gemini, Groq, Mistral, Z.AI, OpenRouter, Cloudflare, BazaarLink, OrcaRouter, optional SambaNova, NVIDIA NIM & Cohere, plus keyless **OVHcloud**, **Kilo**, and **BlockRun** gateways and token-backed **LLM7**) with per-model quotas and automatic fallback. GitHub Models (`ghmodels`) is retired (`ENABLE_RETIRED_GHMODELS=0`). See [provider notes](docs/AI_PROVIDERS.md). Each model shows why it is paused: limit reached, key rejected or no longer free. Pick the exact image model or let it choose.
 - **A coding agent.** Describe a program or a web page; free coding models write the files, automatically check Python syntax, JavaScript and C/C++ syntax when the sandbox is available, compile Java when `javac` is installed, and run permitted checks in an isolated sandbox without network or secrets, and fix errors. Review the file-level diff and undo the last project change in the app. Preview web pages inside the app and export Delta Chat mini apps as ready-to-open `.xdc` files named after the project (or the source as a ZIP). Plain questions get an answer instead of a build.
 - **Light web browsing.** Pages arrive as compact text with tappable links; PDF and screenshots are available on request. Standard web search uses the official keyless You.com MCP service, with a local margin of 90 attempts per day; the provider can impose other limits. Advanced search uses a separately configured API that may incur charges, without automatic fallback to standard. News, video and Wikipedia use their own sources.
 - **Downloads for email-based data plans.** Videos, audio and files are split into parts: 10 MB by default for `@nauta.cu`, 20 MB for other addresses, with an automatic smaller-part retry if the provider explicitly rejects the size before any part is delivered. Media links use yt-dlp's extractors for many sites beyond YouTube, plus direct file links; support varies by source, and DRM/private content is not promised. Media parts are playable segments; other files are numbered parts with a checksum. Provider-specific profiles can set stricter verified limits. Downloaded `.xdc` files arrive as mini apps that open in the chat.
@@ -41,7 +51,7 @@ The bot sends a WebXDC app bound to the authorized chat. The interface exchanges
 
 | Tab | What it does |
 |---|---|
-| **Home** | Search box, shortcuts, queue status and time until the next server restart |
+| **Home** | Restart countdown banner, search box, dedicated **Community** card, shortcuts and Help |
 | **AI** | Unified agent with no-quota or AI/API modes, image studio and provider/category model cards |
 | **Web** | Results from the selected engine, reader view, history, PDF, screenshot and download actions |
 | **Apps** | YouTube, library, translator, rates, weather, news, utilities, status and authorized administration |
@@ -200,11 +210,17 @@ Account state and encrypted backups can contain contact and message metadata, no
 
 The current GitHub Actions deployment is temporary. GitHub says hosted Actions should be related to producing, testing, deploying, or publishing the repository software; using it as a permanent server risks restrictions or account suspension. The workflow fails closed if established encrypted state is missing. New backups are independently verified private release assets, not accumulating Git commits. The new session disables snapshot rotation; an already-running earlier session retains its own rotation policy until it stops. Excluded attachment bytes and temporary files mean this is not a complete archive. Storage can fill, stopping new backups. See [backup maintenance and recovery](docs/BACKUP_MAINTENANCE.md).
 
-## Owner's manual
+## Documentation & source bundle
 
-The [Spanish owner and developer manual](docs/Manual_Michiflin.pdf) covers operation, source structure, limitations and migration. To rebuild it from source, install the DejaVu fonts and `pip install -r docs/requirements-manual.txt`, then run `python tools/build_manual.py`. Its screenshots use synthetic data and are labelled as real or simulated.
+No generated PDF binaries are tracked inside this Git repository to keep history lean. All living documentation is maintained in Markdown across English and Spanish:
 
-The optional source-delivery ZIP omits `docs/media`, `docs/manual-media`, and the two redundant XZ archives to stay below the attachment limit; it retains the complete original gzip sources. The illustrated manual is delivered separately. To rebuild that manual with its images, obtain `docs/manual-media` from the same commit. After checking `SHA256SUMS.txt`, run `python tools/restore_compact_sources.py` before building the miniapp. It publishes only files matching the committed hashes and never overwrites a different file. If your liblzma produces different bytes, obtain the exact XZ files from the same repository commit.
+- [User guide](docs/GUIDE.md) · [Community & Feedback](docs/COMMUNITY.md) ([ES](docs/COMMUNITY.es.md))
+- [AI providers & quotas](docs/AI_PROVIDERS.md) ([ES](docs/AI_PROVIDERS.es.md))
+- [Hosting & migration guide](docs/MIGRATION.md) ([ES](docs/MIGRATION.es.md))
+- [Backup maintenance & recovery](docs/BACKUP_MAINTENANCE.md) · [Access control](docs/ACCESS_CONTROL.md) · [File kit](docs/FILE_KIT.md)
+- [Changelog](CHANGELOG.md)
+
+The optional source-delivery ZIP (`send_owner_documents`) omits `docs/media`, PDFs, and the two regenerable XZ archives to stay below the attachment limit while retaining complete original gzip sources. After checking `SHA256SUMS.txt`, run `python tools/restore_compact_sources.py` before building the mini app. It publishes only files matching committed hashes and never overwrites a different file.
 
 ## Collaborations, suggestions and hosting support
 

@@ -73,8 +73,8 @@ def source_zip(repo: Path, revision: str, destination: Path) -> str:
                         or not member.name or member.size > 30_000_000):
                     raise DeliveryError("unsafe_archive")
                 if (member.name.startswith(("docs/media/", "docs/manual-media/"))
-                        or member.name == "docs/Manual_Michiflin.pdf"):
-                    continue  # guide images/video are non-code; the illustrated manual is sent separately
+                        or member.name.lower().endswith(".pdf")):
+                    continue  # guide images/video and optional PDFs are excluded from the source bundle
                 if can_restore and member.name in compact_duplicates:
                     omitted_compact.append(member.name)
                     continue  # full historical gzip source is included; XZ duplicates can be rebuilt
@@ -93,9 +93,8 @@ def source_zip(repo: Path, revision: str, destination: Path) -> str:
                     "del mismo commit del repositorio, no modifiques el archivo gzip historico.\n") if omitted_compact else ""
     note = ("Michiflin AI - codigo fuente rastreado\n"
             f"Commit: {revision}\n"
-            "Incluye codigo, pruebas, configuracion de ejemplo y documentacion textual.\n"
-            "Se omiten capturas/videos de docs/media y docs/manual-media; el manual ilustrado se envia aparte.\n"
-            "Para volver a construir el manual con sus capturas, obten docs/manual-media del mismo commit.\n"
+            "Incluye codigo, pruebas, configuracion de ejemplo y documentacion bilingue (ES/EN).\n"
+            "Se omiten capturas/videos de docs/media y archivos PDF para respetar el limite de adjuntos.\n"
             + compact_note +
             "No incluye estado, cuentas, claves, secretos, historiales ni .git.\n"
             "Comprueba las huellas listadas en SHA256SUMS.txt.\n")
@@ -186,25 +185,31 @@ def _wait_for_delivery(rpc, account: int, msg_id: int, timeout: float) -> None:
 
 
 def deliver(rpc, account: int, root: Path, owner: str, expected: str, revision: str,
-            package: Path, manual: Path, backup: Callable[[], None], timeout: float = 300) -> None:
+            package: Path, manual: Path | None, backup: Callable[[], None], timeout: float = 300) -> None:
     from deltachat2 import MessageData
 
     chat_id = verified_owner_chat(rpc, account, owner, expected)
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise DeliveryError("invalid_revision")
-    for path in (package, manual):
-        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_ATTACHMENT:
-            raise DeliveryError("attachment_invalid")
-    if not manual.read_bytes().startswith(b"%PDF-") or not zipfile.is_zipfile(package):
+    if package.is_symlink() or not package.is_file() or not 0 < package.stat().st_size <= MAX_ATTACHMENT:
         raise DeliveryError("attachment_invalid")
-    bundle_hash, manual_hash = _digest(package), _digest(manual)
+    if not zipfile.is_zipfile(package):
+        raise DeliveryError("attachment_invalid")
+    bundle_hash = _digest(package)
+    docs: list[tuple[str, Path, str, str]] = [("source", package, "Michiflin_codigo_fuente.zip", bundle_hash)]
+    manual_hash = ""
+    if manual is not None:
+        if manual.is_symlink() or not manual.is_file() or not 0 < manual.stat().st_size <= MAX_ATTACHMENT:
+            raise DeliveryError("attachment_invalid")
+        if not manual.read_bytes().startswith(b"%PDF-"):
+            raise DeliveryError("attachment_invalid")
+        manual_hash = _digest(manual)
+        docs.append(("manual", manual, manual.name if manual.name.lower().endswith(".pdf") else "Manual_Michiflin.pdf", manual_hash))
     delivery_id = hashlib.sha256((revision + "\0" + manual_hash + "\0" + owner.strip().casefold()).encode()).hexdigest()
     ledger = _ledger(root)
     record = ledger["deliveries"].setdefault(delivery_id, {"revision": revision, "documents": {}})
     if not isinstance(record, dict) or not isinstance(record.get("documents"), dict):
         raise DeliveryError("invalid_ledger")
-    docs = (("source", package, "Michiflin_codigo_fuente.zip", bundle_hash),
-            ("manual", manual, "Manual_Michiflin.pdf", manual_hash))
     for key, path, name, digest in docs:
         item = record["documents"].get(key)
         if item is not None and (not isinstance(item, dict) or item.get("sha256") != digest):
@@ -247,7 +252,8 @@ def main() -> int:
         expected = os.environ.get("EXPECTED_DELIVERY_ADDRESS", "")
         root = Path(config.CONFIG_DIR)
         revision = os.environ.get("RUNNING_SHA", "").strip().lower()
-        manual = ROOT / "docs" / "Manual_Michiflin.pdf"
+        manual_path = ROOT / "docs" / "Manual_Michiflin.pdf"
+        manual = manual_path if manual_path.is_file() else None
         if not root.is_dir() or not (root / "accounts").is_dir():
             raise DeliveryError("account_unavailable")
         state.load()

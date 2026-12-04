@@ -1,38 +1,48 @@
-# AI providers and known limits
+# AI providers and known limits (`v6.2.0`)
 
-Free-tier quotas can change or depend on the plan and project. Michiflin treats them as approximate load-sharing limits, not a promise of availability or unlimited use. Rate limits, rejected keys, and retired models cause a pause and, where appropriate, fallback to another provider.
+Free-tier quotas change frequently and depend on each provider's current policy. Michiflin treats internal ceilings as approximate load-sharing limits, never as guarantees of unlimited availability. Rate limits (`429`), rejected keys, and retired models pause only the affected model/provider and allow automatic fallback.
 
-## SambaNova
+> **Espa&ntilde;ol:** consulta [AI_PROVIDERS.es.md](AI_PROVIDERS.es.md).
 
-The optional `sambanova` provider uses `SAMBANOVA_API_KEY` and its OpenAI-compatible endpoint at `https://api.sambanova.ai/v1`. The catalog includes the production models `DeepSeek-V3.1`, `Meta-Llama-3.3-70B-Instruct`, and `gpt-oss-120b`. It records a conservative internal ceiling of **20 requests per day per model** for the free tier. SambaNova also documents token-per-day and per-minute limits that can be reached sooner. A `429` response pauses the model and permits fallback. No key is configured by default.
+## Keyless free gateways (`FREE_GATEWAYS=1`)
 
-Preview models are not included: SambaNova describes them as intended for evaluation and subject to removal with little notice.
+| Key | Endpoint | Auth | Highlights / notes |
+|---|---|---|---|
+| `ovh` | `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` | Anonymous (no key) | `Qwen3.6-27B`, `gpt-oss-120b`. Rate-limited per IP/model (~2 req/min). Never attach a paid OVH key. |
+| `kilo` | `https://api.kilo.ai/api/gateway` | Anonymous or `KILO_API_KEY` | Free-only coding/chat models (`200 req/h/IP`). Optional key adds account tracking. |
+| `blockrun` | `https://blockrun.ai/v1` | Anonymous (no key) | Added in `v6.2.0`: `nvidia/nemotron-3.5-bolt`, `nvidia/nemotron-3.5-lightning`, `stepfun/step-5-preview`, `thinkingmachines/inkling-2-small`. Free capacity can return `429` during peak load. |
+| `llm7` | `https://api.llm7.io/v1` | `LLM7_API_KEY` *(required since 2026-11-20)* | `mistral-Nemo-Instruct-2407`, `codestral-latest`, `gpt-oss:20b`. Create a free dashboard token. |
 
-## Hosted provider routing
+## API-key hosted free tiers
 
-The bot uses configured OpenAI-compatible provider APIs and optional free aggregators such as `openrouter/free`, Kilo, and LLM7. Some gateways accept requests without a key; others require the administrator to configure one through environment variables. Availability, limits, and retention policies depend on the external service and can change. OpenRouter does not fall back to paid models in the bundled catalog.
+Configure any subset via environment variables / GitHub Actions Secrets (empty keys stay disabled):
 
-Messages, attachments, and code submitted to a model leave the Michiflin server and are received by the provider handling the request. Do not include passwords, private keys, or information you do not want sent to that provider. Michiflin's internal quotas do not replace provider limits or guarantee a permanently free service.
+- **Gemini** (`GEMINI_API_KEY`) — text, vision, PDF/documents, and audio input.
+- **Groq** (`GROQ_API_KEY`) — low-latency inference on open-weight models.
+- **Mistral** (`MISTRAL_API_KEY`) — chat and coding free tier.
+- **Z.AI** (`ZAI_API_KEY`) — free Flash variants only.
+- **OpenRouter** (`OPENROUTER_API_KEY`) — `openrouter/free` routes with **no paid fallback**.
+- **Cloudflare Workers AI** (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN`) — tracked against conservative daily neuron budget (`CLOUDFLARE_ESTIMATED_NEURONS=7500`).
+- **BazaarLink** (`BAZAARLINK_API_KEY`) & **OrcaRouter** (`ORCAROUTER_API_KEY`).
+- **NVIDIA NIM** (`NVIDIA_API_KEY`, optional, added in `v6.0.0`).
+- **Cohere** (`COHERE_API_KEY`, optional, added in `v6.0.0`).
+- **SambaNova** (`SAMBANOVA_API_KEY`, optional) — conservative `20 req/day/model` ceiling (`DeepSeek-V3.1`, `Meta-Llama-3.3-70B-Instruct`, `gpt-oss-120b`).
 
-## Custom endpoints
+## Local GGUF model (bounded test mode)
 
-`EXTRA_PROVIDERS` accepts OpenAI-compatible providers only when the exact HTTPS host in `base_url` is listed in `AI_EXTRA_ALLOWED_HOSTS`. IP literals, embedded credentials, nonstandard ports, query strings, and fragments are rejected. Redirects are disabled for these endpoints to avoid forwarding credentials. This reduces the risk of accidental key disclosure, but does not make an allowlisted provider trustworthy.
+Optional CPU local inference (`Qwen 3.5 4B` GGUF) is supported through `tools/local_gguf_session.sh` on loopback or a protected Unix socket. It is **disabled by default** in normal production deployments (`LOCAL_GGUF_ENABLED=0`). See [local-gguf.es.md](local-gguf.es.md).
 
-## Evaluated services
+## Custom endpoints (`EXTRA_PROVIDERS`)
 
-- **Arena.ai:** no integration or website login automation was added. Its terms restrict automated or programmatic access unless an applicable authorization or license permits it. Inputs may be shared with third-party model providers. See the [API](https://platform.arena.ai/docs) and [terms](https://help.arena.ai/articles/5629909088-terms-of-use).
-- **DeepSeek:** its official API charges for tokens and successful Search/Fetch requests, so it is excluded from the free route. Third-party aggregators may offer DeepSeek models through their own free routes and conditions. See [pricing](https://api-docs.deepseek.com/quick_start/pricing/) and [Search/Fetch](https://api-docs.deepseek.com/guides/search/).
-- **Z.AI:** only Flash variants identified as free in its [pricing table](https://docs.z.ai/guides/overview/pricing) are included. The table does not establish a universal daily allowance for these variants; Michiflin's limits are internal controls, not provider guarantees.
-- **OpenRouter:** `openrouter/free` routes to free models. No paid fallback is configured; the provider warns that paid fallbacks can incur charges. Availability and limits can change; see [limits](https://openrouter.ai/docs/api_reference/limits) and the [free router](https://openrouter.ai/docs/cookbook/get-started/free-models-router-playground).
-- **Cerebras:** the documented USD 5 trial requires a verified payment method and expires after 30 days; it is not treated as recurring free capacity.
-- **Hugging Face Inference Providers:** the documentation consulted listed zero monthly credits for Free accounts, with credits for paid plans; it is not presented as recurring Free-account capacity.
+`EXTRA_PROVIDERS` accepts OpenAI-compatible JSON provider entries **only** when the exact HTTPS host in `base_url` is allowlisted in `AI_EXTRA_ALLOWED_HOSTS`. IP literals, embedded credentials, nonstandard ports, query strings, fragments, and HTTP redirects are rejected.
 
-## Sources consulted on October 27, 2026
+## Retired or excluded services
 
-- [SambaNova: rate limits](https://docs.sambanova.ai/docs/en/models/rate-limits)
-- [SambaNova: SambaCloud models](https://docs.sambanova.ai/docs/en/models/sambacloud-models)
-- [SambaNova: API keys and endpoint](https://docs.sambanova.ai/docs/en/get-started/api-keys-urls)
-- [Cerebras: limits and trial](https://inference-docs.cerebras.ai/support/rate-limits)
-- [Hugging Face: Inference Providers pricing and credits](https://huggingface.co/docs/inference-providers/pricing)
+- **GitHub Models (`ghmodels`):** retired by default in `v6.0.0` (`ENABLE_RETIRED_GHMODELS=0`).
+- **AI Horde text (`oai.aihorde.net/v1`):** not enabled as a default text backend because prompts execute on volunteer GPUs (weaker privacy and slow queues for large models).
+- **KeylessAI (`keylessai.thryx.workers.dev`):** unreachable (`ConnectionError` during Dec 2026 audit).
+- **DeepSeek official API / Cerebras / paid tiers:** excluded because they require paid billing or expiring trials.
 
-These are references, not immutable limits. Check provider documentation again before changing the catalog.
+## Privacy reminder
+
+Prompts, attachments, and code sent to a hosted provider leave the Michiflin host under that provider's terms. Never include passwords, private keys, tokens, or sensitive personal records.

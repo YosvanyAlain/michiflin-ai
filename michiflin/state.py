@@ -585,12 +585,6 @@ def usage_today(key: str) -> int:
     return max(0, int(entry[0]) - int(entry[1] if len(entry) > 1 else 0))
 
 
-def usage_report_rows() -> list[tuple[str, int, int, int]]:
-    with lock:
-        day = data["usage"].get(utc_day(), {})
-        return sorted((key, value[0], value[1], value[2]) for key, value in day.items())
-
-
 def set_cooldown(key: str, seconds: int, reason: str = "") -> None:
     with lock:
         data["cooldowns"][key] = time.time() + max(1, seconds)

@@ -80,12 +80,5 @@ def move(chat_id: int, step: int, locale: str) -> str:
     return render(pager)
 
 
-def jump(chat_id: int, number: int, locale: str) -> str:
-    pager = current(chat_id)
-    if pager is None:
-        return move(chat_id, 0, locale)
-    return move(chat_id, number - 1 - pager.index, locale)
-
-
 def send(chat_id: int, pager: Pager) -> int:
     return chat.text(chat_id, show(chat_id, pager))

@@ -51,7 +51,7 @@ class OwnerDeliveryTests(unittest.TestCase):
         self.assertEqual(self.rpc.send_msg.call_count, 2)
         self.assertEqual(self.backup.call_count, 6)  # intent, handoff, relay per document
         messages = [call.args[2] for call in self.rpc.send_msg.call_args_list]
-        self.assertEqual([x.filename for x in messages], ["Michiflin_codigo_fuente.zip", "Manual_Michiflin.pdf"])
+        self.assertEqual([x.filename for x in messages], ["Michiflin_codigo_fuente.zip", "manual.pdf"])
         self.run_delivery()
         self.assertEqual(self.rpc.send_msg.call_count, 2)
         ledger = json.loads((self.root / owner_delivery.LEDGER_NAME).read_text())
@@ -137,10 +137,10 @@ class OwnerDeliveryTests(unittest.TestCase):
             self.assertIn("Michiflin-AI/bot.py", names)
             self.assertIn("Michiflin-AI/michiflin/queue.py", names)
             self.assertNotIn("Michiflin-AI/.git/config", names)
-            self.assertFalse(any("docs/media/" in name or "docs/manual-media/" in name for name in names))
+            self.assertFalse(any("docs/media/" in name or name.lower().endswith(".pdf") for name in names))
             note = archive.read('Michiflin-AI/LEEME_ENTREGA.txt').decode()
-            self.assertIn('docs/manual-media', note)
-            self.assertIn('manual', note.lower())
+            self.assertIn('docs/media', note)
+            self.assertIn('PDF', note)
             self.assertFalse(any(".michiflin-state" in name or ".enc" in name for name in names))
             self.assertIn("Michiflin-AI/tools/restore_compact_sources.py", names)
             stems = ('source-7zip-26.05', 'source-wrapper-26.5.0')

@@ -559,7 +559,3 @@ def download(url: str, target: Path, size: int, resumable: bool, progress: Calla
                 if stop and stop():
                     raise InterruptedError()
                 time.sleep(min(1, max(0, deadline - time.monotonic())))
-
-
-def summary_line(info: FileInfo) -> str:
-    return compact(f"{info.name} · {info.kind}", 120)

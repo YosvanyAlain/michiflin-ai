@@ -11,12 +11,27 @@ Este documento es un anexo breve. La documentación completa está en inglés: [
   <img src="docs/media/es/downloads.png" width="200" alt="Descarga enviada en partes">
 </p>
 
-## Qué ofrece
+<p align="center">
+  <a href="docs/COMMUNITY.es.md"><b>Comunidad</b></a> ·
+  <a href="docs/AI_PROVIDERS.es.md"><b>Proveedores IA</b></a> ·
+  <a href="docs/MIGRATION.es.md"><b>Hosting y migración</b></a> ·
+  <a href="docs/GUIDE.md"><b>Guía de uso (EN)</b></a> ·
+  <a href="CHANGELOG.md"><b>Cambios (v6.2.0)</b></a> ·
+  <a href="README.md"><b>English</b></a>
+</p>
 
-- **Miniapp privada, entrega silenciosa.** El bot entrega un solo archivo WebXDC, sin texto de bienvenida. Tras una breve marca de inicio adaptada al tema, abre sin tarjeta de bienvenida y usa el idioma del sistema salvo elección explícita. Si escribes por chat, puedes elegir miniapp o comandos/chat; recuerda la elección por chat privado.
-- **Un agente que no necesita IA.** En el agente sin cuota de modelos, escribe normal o pega un enlace; el agente busca, lee las fuentes y arma la respuesta con frases citadas, además de calculadora, clima, tasas, traducción y resúmenes. Nunca llama a un modelo de IA, así que no toca ninguna cuota.
-- **Un agente, dos modos.** En la misma vista puedes elegir sin cuota de modelos o con IA/API; este último permite selección automática o un modelo exacto, hasta cuatro pasos y adjuntos compatibles. Puede consumir cuota o saldo y no inicia sesiones, envía mensajes ni ejecuta código por su cuenta. El chat automático anterior permanece accesible como historial.
-- **IA gratuita mediante proveedores remotos.** Reparte las consultas entre planes gratuitos, con cuotas por modelo y relevo automático. Incluye SambaNova opcional; sus topes publicados para el nivel gratuito se registran de forma conservadora y pueden cambiar ([detalle y fuentes](docs/AI_PROVIDERS.md)). Cada modelo en pausa dice por qué: límite alcanzado, clave rechazada o ya no es gratis, y el bot avisa cuando un modelo se detiene o vuelve. Puedes elegir el modelo exacto de cada imagen. Cada chat de modelo muestra el logo de su creador y acepta los adjuntos que ese modelo puede leer: fotos, PDF y documentos, y audio en Gemini.
+## Qué ofrece (`v6.2.0`)
+
+- **Miniapp privada y enfoque 100 % en chats directos.** El bot atiende únicamente chats cifrados 1:1 y su miniapp WebXDC: no responde en grupos públicos (`GROUP_PUBLIC_TOOLS=0`) y sale automáticamente en silencio si lo agregan (`AUTO_LEAVE_GROUPS=1`). Las cuentas multi-relay de Delta Chat 2.62+ que rotan entre varias direcciones mantienen acceso y miniapp intactos mediante su huella OpenPGP verificada. Las miniapps antiguas se bloquean automáticamente al entregarse una versión nueva.
+- **Comunidad privada y Feedback (solo alias, cero correos).** Accesible desde su propia tarjeta destacada **Comunidad** en **Inicio**, con iconos vectoriales SVG (sin emojis en la UI), avatares de iniciales y barra de escritura fija en móvil:
+  - Barra fija y centrada con 3 salas: **`Anuncios`** (solo lectura por defecto), **`General`** (abierta) y **`Guías`** (solo lectura por defecto).
+  - Arquitectura *pull-only*: cero notificaciones si no entras. **Eliminación real** sin dejar avisos de *"Mensaje eliminado"*, temporizador por mensaje (`15m` / `1h` / `24h`), encuestas, reacciones, respuestas, imágenes temporales ≤ 64 KB sin EXIF (purgadas en 4 h y excluidas de backups) y moderación `Admin` / `Mod`.
+  - **Feedback por tickets (`#FB-NNN`):** los usuarios envían tickets privados por categoría; el administrador ve una bandeja limpia de tarjetas filtrable por estado y categoría (sin formulario de auto-envío). Ver [guía de Comunidad y Feedback](docs/COMMUNITY.es.md).
+- **Biblioteca y lector offline integrado.** Busca en 8 catálogos abiertos (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books y Wikisource) priorizando **PDF por defecto** (y EPUB/TXT). Los libros guardados se leen sin conexión dentro de la miniapp: PDF.js con zoom, tonos Claro/Sepia/Noche y búsqueda; EPUB paginado seguro; TXT con tipografía, marcadores, progreso y lectura en voz alta local.
+- **Tour inicial, Novedades y WebXDC modular.** Recorrido guiado de primer inicio, centro de Ayuda con buscador y registro de cambios bilingüe. El código frontend está modularizado en `webxdc/` (`core.js`, `app.js`, `i18n/{es,en,index}.js`, `components/`, `views/`, `styles/`).
+- **Un agente que no necesita IA.** En el agente sin cuota de modelos, escribe normal o pega un enlace; busca, lee las fuentes y arma la respuesta con citas, además de calculadora, clima, tasas, traducción y resúmenes. Opcionalmente puede usar IA local GGUF (`Qwen 3.5 4B`) en pruebas acotadas.
+- **Un agente, dos modos.** En la misma vista puedes elegir sin cuota de modelos o con IA/API; este último permite selección automática o modelo exacto, hasta cuatro pasos y adjuntos compatibles.
+- **IA gratuita mediante proveedores remotos (12+ activos).** Reparte las consultas entre Gemini, Groq, Mistral, Z.AI, OpenRouter, Cloudflare, BazaarLink, OrcaRouter, opcionales SambaNova, NVIDIA NIM y Cohere, más las pasarelas sin clave **OVHcloud**, **Kilo** y **BlockRun**, y **LLM7** (requiere token gratuito). GitHub Models (`ghmodels`) fue retirado (`ENABLE_RETIRED_GHMODELS=0`). Ver [detalle de proveedores](docs/AI_PROVIDERS.es.md).
 - **Navegación ligera.** Las páginas llegan como texto compacto con enlaces que se tocan. PDF y capturas a pedido. La búsqueda web normal usa el servicio MCP gratuito de You.com sin clave, con un margen local de 90 intentos diarios; el proveedor puede imponer otros límites. La búsqueda avanzada usa la API configurada, que puede tener costo, sin cambio automático a la normal si falla. Noticias, videos y Wikipedia usan sus propias fuentes.
 - **Descargas para planes de datos por correo.** Videos, audios y archivos se dividen en partes: 10 MB por defecto para `@nauta.cu` y 20 MB para las demás direcciones; si el proveedor rechaza explícitamente el tamaño antes de entregar cualquier parte, el bot reintenta con partes menores. Los enlaces multimedia usan los extractores de yt-dlp para muchos sitios además de YouTube y enlaces directos; la cobertura varía según la fuente y no se promete descargar contenido privado o con DRM. Las partes de video y audio se reproducen solas; las demás son partes numeradas con huella SHA-256. Se pueden configurar límites verificados más estrictos por buzón. Los archivos `.xdc` llegan como miniapps que se abren en el chat.
 - **Uso compartido con invitación privada.** El operador puede activar la entrada automática tras completar la verificación cifrada de SecureJoin, sin aprobar a cada persona. Los invitados son usuarios, no administradores. Las descargas toman turnos por persona y por trabajo, con protecciones de capacidad y disco; los registros antiguos no conceden acceso por sí solos.
@@ -38,7 +53,7 @@ Este documento es un anexo breve. La documentación completa está en inglés: [
 
 | Pestaña | Para qué sirve |
 |---|---|
-| **Inicio** | Buscador, accesos directos, estado de la cola y tiempo hasta el próximo reinicio |
+| **Inicio** | Banner de cuenta regresiva, buscador, tarjeta dedicada de **Comunidad**, accesos directos y Ayuda |
 | **IA** | Agente unificado en dos modos, estudio de imágenes y tarjetas de modelos por proveedor y categoría |
 | **Web** | Resultados del buscador elegido, lector, historial, PDF, captura y descarga |
 | **Apps** | YouTube, biblioteca, traductor, tasa, clima, noticias, utilidades, estado y administración autorizada |
@@ -117,11 +132,17 @@ En **Ajustes → Kill switch** o con `/kill_switch sí|no` se bloquean nuevas so
 
 El despliegue actual en GitHub Actions es **temporal**: usarlo como servidor permanente puede llevar a restricciones o suspensión. El workflow se detiene si falta el respaldo establecido. Las nuevas copias cifradas se verifican en assets privados, sin acumular commits. La sesión nueva desactiva la rotación de instantáneas; una sesión anterior ya iniciada conserva su política hasta terminar. Esta configuración excluye copias de audio y vídeo dentro de los adjuntos, archivos `.tmp` y la cola temporal `/tmp/michiflin-queue`: no es un archivo completo y el cambio de corredor puede perder bytes y progreso. La copia periódica se intenta cada 30 minutos y puede ser más antigua si falla; al acumularse copias, puede agotarse el espacio y fallar el siguiente guardado. Consulta [mantenimiento y recuperación](docs/BACKUP_MAINTENANCE.md).
 
-## Manual del propietario
+## Documentación y paquete de código
 
-La [guía integral en PDF](docs/Manual_Michiflin.pdf) explica el uso, el código, los límites y la migración. Para regenerarla desde el código fuente se necesitan las fuentes DejaVu instaladas y `pip install -r docs/requirements-manual.txt`; después, ejecuta `python tools/build_manual.py`. Las capturas incluidas en esa guía usan datos sintéticos y están identificadas como reales o simuladas.
+El repositorio no almacena PDFs generados para mantener el historial ligero. Toda la documentación viva se mantiene en Markdown en español e inglés:
 
-El ZIP opcional de código omite `docs/media`, `docs/manual-media` y los dos archivos XZ redundantes para respetar el límite de adjuntos; conserva las fuentes gzip originales completas. El manual ilustrado se entrega por separado. Para regenerar el manual con sus imágenes, obtén `docs/manual-media` del mismo commit. Tras comprobar `SHA256SUMS.txt`, ejecuta `python tools/restore_compact_sources.py` antes de construir la miniapp. El script solo publica archivos con las huellas fijadas y no sobrescribe otros distintos. Si tu versión de liblzma produce bytes diferentes, obtén los XZ exactos del mismo commit del repositorio.
+- [Comunidad y Feedback](docs/COMMUNITY.es.md) ([EN](docs/COMMUNITY.md))
+- [Proveedores de IA y cuotas](docs/AI_PROVIDERS.es.md) ([EN](docs/AI_PROVIDERS.md))
+- [Guía de hosting y migración](docs/MIGRATION.es.md) ([EN](docs/MIGRATION.md))
+- [Mantenimiento y copias](docs/BACKUP_MAINTENANCE.md) · [Control de acceso](docs/ACCESS_CONTROL.md) · [Kit de archivos](docs/FILE_KIT.md)
+- [Historial de cambios](CHANGELOG.md)
+
+El ZIP opcional de entrega (`send_owner_documents`) omite `docs/media`, archivos PDF y los dos archivos XZ regenerables para respetar el límite de adjuntos, conservando las fuentes gzip originales completas. Tras comprobar `SHA256SUMS.txt`, ejecuta `python tools/restore_compact_sources.py` antes de construir la miniapp. El script solo publica archivos con las huellas fijadas y nunca sobrescribe otros distintos.
 
 ## Colaboraciones, sugerencias y apoyo de hospedaje
 

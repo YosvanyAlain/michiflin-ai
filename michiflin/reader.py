@@ -816,8 +816,3 @@ def app_page(page: Page, number: int) -> dict:
     number = max(1, min(number, total))
     return {"url": page.url, "title": page.title, "host": host_of(page.url), "page": number, "pages": total,
             "html": "\n".join(chunks[number - 1]), "nav": [[label, target] for label, target in page.nav[:20]] if number == 1 else []}
-
-
-def url_title(url: str) -> str:
-    parsed = urlparse(url)
-    return parsed.path.rsplit("/", 1)[-1] or parsed.netloc

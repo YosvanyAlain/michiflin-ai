@@ -30,10 +30,6 @@ def set_bot_address(address: str) -> None:
     _bot_address = address or ""
 
 
-def bot_address() -> str:
-    return _bot_address
-
-
 def command(action: str, url: str, suffix: str = "") -> str:
     token = state.link_id(url)
     return f"/{action}_{token}" + (f"_{suffix}" if suffix else "")
