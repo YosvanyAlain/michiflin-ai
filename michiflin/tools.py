@@ -616,6 +616,13 @@ def news_text(query: str, locale: str) -> str:
 # ---------------------------------------------------------------------------
 # Encyclopedia answers (Wikipedia REST, no AI quota).
 # ---------------------------------------------------------------------------
+def _fold_wiki(value: str) -> str:
+    import unicodedata
+    clean = unicodedata.normalize("NFKD", str(value or ""))
+    clean = "".join(ch for ch in clean if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", clean).strip().casefold()
+
+
 def wiki_search(topic: str, locale: str, limit: int = 10) -> list[Result]:
     """Return multiple clean Wikipedia search hits via the official MediaWiki API."""
     language = "en" if locale == "en" else "es"
@@ -640,6 +647,19 @@ def wiki_search(topic: str, locale: str, limit: int = 10) -> list[Result]:
             snippet = unescape(re.sub(r"<[^>]+>", "", str(item.get("snippet") or ""))).strip()
             url = f"https://{language}.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}"
             out.append(Result(compact(title, 140), url, compact(snippet, 260), "Wikipedia", str(item.get("timestamp") or "")[:10]))
+        folded_topic = _fold_wiki(topic)
+        if folded_topic and len(out) > 1:
+            def _rank(pair: tuple[int, Result]) -> tuple[int, int]:
+                idx, res = pair
+                ft = _fold_wiki(res.title)
+                if ft == folded_topic:
+                    return (0, idx)
+                if ft.startswith(folded_topic + " (") or ft.startswith(folded_topic + ":"):
+                    return (1, idx)
+                if ft.startswith(folded_topic + " "):
+                    return (2, idx)
+                return (3, idx)
+            out = [res for _, res in sorted(enumerate(out), key=_rank)]
         return out
 
     try:
@@ -779,7 +799,18 @@ def weather_data(query: str, locale: str, place_id: int = 0) -> dict[str, Any]:
         raise WeatherError("unavailable") from exc
 
 
+_WEATHER_TRAILING_RE = re.compile(
+    r"(?:[\s,]+(?:ahora(?:\s+mismo)?|hoy|ma[nñ]ana|esta\s+(?:noche|tarde|ma[nñ]ana)|"
+    r"actualmente|en\s+este\s+momento|por\s+favor|right\s+now|now|today|tomorrow|"
+    r"tonight|currently|please))+[\s?.!,]*$",
+    re.I,
+)
+
+
 def weather_text(query: str, locale: str) -> str:
+    clean_query = _WEATHER_TRAILING_RE.sub("", (query or "").strip()).strip(" ?.,!")
+    if clean_query:
+        query = clean_query
     if not query.strip():
         return tr(locale, "Uso: /clima <ciudad>", "Usage: /weather <city>")
     try:

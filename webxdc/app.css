@@ -4540,6 +4540,61 @@ html[data-boot-theme="dark"] .boot-track {
 }
 .coder-empty-head p { margin: 0; font-size: 13px; }
 
+/* Wave 6: Utilidades offline & Biblioteca compact UI */
+.utility-workspace input.input,
+.utility-workspace select.input {
+  min-height: 44px;
+  height: 44px;
+  padding: 8px 12px;
+}
+.util-qr-box {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 10px;
+  background: #ffffff;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  max-width: 212px;
+  margin: 2px auto;
+}
+.util-qr-box svg { width: 184px; max-width: 100%; height: auto; display: block; }
+.util-pair { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.util-pair-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
+.util-pills { gap: 6px; }
+.util-pills .chip { font-size: 12px; padding: 5px 10px; min-height: 30px; }
+.util-opts { gap: 8px; align-items: center; justify-content: space-between; }
+.book-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.book-topics .chip { font-size: 12px; padding: 5px 11px; min-height: 30px; }
+.book-meta-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 2px 0; }
+.book-fmt-tag {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.book-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 2px 0 4px;
+}
+.book-status-row .book-status { margin: 0; }
+.book-notices-pill {
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: var(--surface-2, var(--card));
+}
+.book-notices-pill[open] { border-radius: 12px; padding: 6px 10px; width: 100%; }
+.book-notices-pill summary { cursor: pointer; list-style: none; user-select: none; }
+.book-notices-pill summary::-webkit-details-marker { display: none; }
+.book-notices-pill p { margin: 5px 0 0; line-height: 1.35; }
+
 @media (prefers-reduced-motion: reduce) {
   .boot-emblem, .boot-glow, .boot-ring-outer, .boot-title, .boot-track, .boot-track::after, .is-banner-enter {
     animation: none !important;

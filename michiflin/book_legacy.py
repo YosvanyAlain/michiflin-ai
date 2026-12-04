@@ -56,6 +56,7 @@ def _session_key(scope: str, source: str, query: str, language: str, locale: str
 def _notice(source: str, code: str, locale: str) -> str:
     names = {'gutenberg': 'Project Gutenberg', 'openlibrary': 'Open Library', 'archive': 'Internet Archive',
              'google': 'Google Books', 'standard': 'Standard Ebooks', 'wikisource': 'Wikisource',
+             'openalex': 'OpenAlex', 'arxiv': 'arXiv',
              'web': 'Búsqueda web' if locale == 'es' else 'Web search'}
     reasons = {
         'source_rate_limited': ('límite temporal; espera antes de reintentar', 'temporary rate limit; wait before retrying'),

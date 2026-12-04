@@ -66,7 +66,7 @@ jobs:
       INVITE_AUTO_ACCESS: "1"
       REVOKE_LEGACY_MINIAPPS: "1"
       MINIAPP_CURRENT_ONLY: "1"
-      MINIAPP_RELEASE: "ui-premium-20261204-v10"
+      MINIAPP_RELEASE: "ui-premium-20261204-v11"
       PUBLIC_ACCESS_RELEASE: "private-invites-20261119-v1"
       PURGE_NON_OWNER_ONCE: ${{ vars.PURGE_NON_OWNER_ONCE }}
       # Optional one-shot request is bound to a single exact revision.

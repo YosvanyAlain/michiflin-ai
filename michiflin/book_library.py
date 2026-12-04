@@ -27,8 +27,8 @@ from defusedxml import ElementTree as ET
 from defusedxml.common import DefusedXmlException
 from . import book_search, net, tools
 
-SOURCES = {'gutenberg', 'openlibrary', 'archive', 'google', 'standard', 'wikisource', 'web', 'all'}
-COMBINED_SOURCES = ('gutenberg', 'openlibrary', 'archive', 'google', 'standard', 'wikisource')
+SOURCES = {'gutenberg', 'openlibrary', 'archive', 'google', 'standard', 'wikisource', 'openalex', 'arxiv', 'web', 'all'}
+COMBINED_SOURCES = ('gutenberg', 'openlibrary', 'archive', 'google', 'standard', 'wikisource', 'openalex', 'arxiv')
 MAX_DOCUMENT = 8_000_000
 MAX_TEXT = 3_000_000
 WEB_PAGE_SIZE = 12
@@ -37,7 +37,7 @@ _cache: dict[str, tuple[float, object]] = {}
 _source_pause: dict[str, float] = {}
 _source_pause_reason: dict[str, str] = {}
 _cache_lock = threading.Lock()
-_archive_gate = threading.BoundedSemaphore(4)
+_archive_gate = threading.BoundedSemaphore(6)
 _gutenberg_lock = threading.Lock()
 
 # A stalled catalogue must not hold every other provider's results until the
@@ -45,10 +45,81 @@ _gutenberg_lock = threading.Lock()
 # pool per click. A timed-out request may finish in the background; a later
 # explicit click joins the same in-flight work instead of starting it again.
 SOURCE_WAIT_SECONDS = 18.0
-_source_pool = ThreadPoolExecutor(max_workers=10, thread_name_prefix='book-source')
-_source_slots = threading.BoundedSemaphore(10)  # no long backlog beyond the worker count
+RESOLVE_BUDGET_SECONDS = 11.5
+_source_pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix='book-source')
+_source_slots = threading.BoundedSemaphore(12)  # no long backlog beyond the worker count
 _source_inflight: dict[tuple, Future] = {}
 _source_lock = threading.RLock()
+
+
+def _resolve_bounded(fn, items: list, *, max_workers: int = 6, budget: float = RESOLVE_BUDGET_SECONDS) -> tuple[list, bool]:
+    """Resolve catalogue items in parallel within a soft wall-clock budget.
+
+    Slow Archive/metadata endpoints previously pushed the entire source past
+    SOURCE_WAIT_SECONDS and returned zero books. Returning already-resolved
+    items with timed_out=True keeps partial pages responsive and honest.
+    """
+    if not items:
+        return [], False
+    pool = ThreadPoolExecutor(max_workers=min(max_workers, len(items)), thread_name_prefix='book-meta')
+    futures = [pool.submit(fn, item) for item in items]
+    done, not_done = wait(futures, timeout=budget)
+    results = []
+    timed_out = bool(not_done)
+    for future in not_done:
+        future.cancel()
+    for future in futures:
+        if future in done:
+            try:
+                results.append(future.result())
+            except Exception:
+                timed_out = True
+    pool.shutdown(wait=False, cancel_futures=True)
+    return results, timed_out
+
+
+def _openalex_abstract(inverted: object) -> str:
+    if not isinstance(inverted, dict) or not inverted:
+        return ''
+    slots: dict[int, str] = {}
+    for word, positions in list(inverted.items())[:250]:
+        if isinstance(word, str) and isinstance(positions, list):
+            for pos in positions[:20]:
+                if isinstance(pos, int) and 0 <= pos < 160:
+                    slots[pos] = word
+    return ' '.join(slots[idx] for idx in sorted(slots))[:1200]
+
+
+def _openalex_pdf_urls(row: dict) -> list[dict]:
+    found: list[str] = []
+    locations = []
+    best = row.get('best_oa_location')
+    if isinstance(best, dict):
+        locations.append(best)
+    primary = row.get('primary_location')
+    if isinstance(primary, dict):
+        locations.append(primary)
+    for loc in (row.get('locations') or [])[:6]:
+        if isinstance(loc, dict):
+            locations.append(loc)
+    for loc in locations:
+        pdf = loc.get('pdf_url')
+        if isinstance(pdf, str) and pdf.startswith('https://') and pdf not in found:
+            try:
+                _public_url(pdf)
+                found.append(pdf)
+            except BookError:
+                pass
+    oa = row.get('open_access')
+    if not found and isinstance(oa, dict):
+        oa_url = oa.get('oa_url')
+        if isinstance(oa_url, str) and oa_url.startswith('https://') and '.pdf' in urlsplit(oa_url).path.lower():
+            try:
+                _public_url(oa_url)
+                found.append(oa_url)
+            except BookError:
+                pass
+    return [{'format': 'pdf', 'url': u} for u in found[:3]]
 
 
 class BookError(ValueError):
@@ -407,14 +478,16 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
                         break
             return None, failed, more_editions and not failed
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            for item, failed, unchecked in pool.map(resolve, candidates):
-                if item:
-                    books.append(item)
-                if failed:
-                    diagnostics.append('metadata_incomplete')
-                if unchecked:
-                    diagnostics.append('editions_unchecked')
+        resolved, timed_out = _resolve_bounded(resolve, candidates, max_workers=6)
+        for item, failed, unchecked in resolved:
+            if item:
+                books.append(item)
+            if failed:
+                diagnostics.append('metadata_incomplete')
+            if unchecked:
+                diagnostics.append('editions_unchecked')
+        if timed_out:
+            diagnostics.append('metadata_incomplete')
         return books, page * 20 < int(data.get('numFound', data.get('num_found', 0)) or 0)
     if source == 'google':
         data = _json('https://www.googleapis.com/books/v1/volumes?' + urlencode({'q': query or 'public domain', 'filter': 'free-ebooks', 'maxResults': 20, 'startIndex': (page - 1) * 20}))
@@ -474,9 +547,8 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
                 return ({**book, 'downloads': downloads} if downloads else None), False
             except Exception:
                 return None, True
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            resolved = list(pool.map(resolve, books))
-        if any(failed for _, failed in resolved):
+        resolved, timed_out = _resolve_bounded(resolve, books, max_workers=6)
+        if timed_out or any(failed for _, failed in resolved):
             diagnostics.append('metadata_incomplete')
         return [book for book, _ in resolved if book], page * 20 < int(response.get('numFound', 0) or 0)
     if source == 'standard':
@@ -531,13 +603,100 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             except Exception:
                 return None, True
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            resolved = list(pool.map(resolve, candidates))
-        if any(failed for _, failed in resolved):
+        resolved, timed_out = _resolve_bounded(resolve, candidates, max_workers=5)
+        if timed_out or any(failed for _, failed in resolved):
             diagnostics.append('metadata_incomplete')
         nav = soup.select_one('nav.pagination')
         next_link = next((link for link in nav.select('a') if link.get_text(' ', strip=True).casefold() == 'next'), None) if nav else None
         return [book for book, _ in resolved if book], bool(next_link and next_link.get('href') and next_link.get('aria-disabled') != 'true')
+    if source == 'openalex':
+        flt = 'type:book,open_access.is_oa:true,has_fulltext:true'
+        if language in {'es', 'en', 'fr', 'pt'}:
+            flt += f',language:{language}'
+        params = {
+            'search': query or 'literature',
+            'filter': flt,
+            'per-page': 20,
+            'page': page,
+            'select': 'id,title,authorships,publication_year,language,open_access,best_oa_location,primary_location,locations,abstract_inverted_index',
+        }
+        data = _json('https://api.openalex.org/works?' + urlencode(params))
+        for row in (data.get('results') or [])[:20]:
+            if not isinstance(row, dict):
+                continue
+            oid = str(row.get('id', '')).rsplit('/', 1)[-1]
+            title = str(row.get('title') or '').strip()
+            if not oid or not title:
+                continue
+            downloads = _openalex_pdf_urls(row)
+            if not downloads:
+                continue
+            authors = [
+                str(((a.get('author') or {}).get('display_name') or '')).strip()
+                for a in (row.get('authorships') or [])[:8]
+                if isinstance(a, dict) and ((a.get('author') or {}).get('display_name'))
+            ]
+            desc = _openalex_abstract(row.get('abstract_inverted_index'))
+            rank = book_search.relevance(query, title, authors, extra=desc)
+            if rank < 0:
+                continue
+            lang = str(row.get('language') or '').lower()[:5]
+            rank += book_search.language_bonus([lang] if lang else [], locale)
+            record_url = str(row.get('id') or '')
+            if not record_url.startswith('https://'):
+                record_url = 'https://openalex.org/' + quote(oid, safe='')
+            books.append(_row(
+                source, oid, title, authors, record_url,
+                downloads=downloads, access='open_access',
+                year=row.get('publication_year'),
+                languages=[lang] if lang else [],
+                description=desc, _rank=max(0, rank),
+            ))
+        total = int(((data.get('meta') or {}).get('count')) or 0)
+        return books, page * 20 < total
+    if source == 'arxiv':
+        key_terms = book_search.primary(query)
+        expr = ' AND '.join(f'all:{word}' for word in key_terms[:6]) if key_terms else 'all:introduction'
+        params = {
+            'search_query': expr,
+            'start': (page - 1) * 12,
+            'max_results': 12,
+            'sortBy': 'relevance',
+            'sortOrder': 'descending',
+        }
+        raw_xml, _ = _fetch('https://export.arxiv.org/api/query?' + urlencode(params), 2_000_000)
+        root = ET.fromstring(raw_xml)
+        ns = {'a': 'http://www.w3.org/2005/Atom', 'o': 'http://a9.com/-/spec/opensearch/1.1/'}
+        for entry in root.findall('a:entry', ns)[:12]:
+            entry_id = str(entry.findtext('a:id', '', ns) or '').strip()
+            aid = entry_id.rsplit('/abs/', 1)[-1].strip() if '/abs/' in entry_id else ''
+            if not aid or not re.fullmatch(r'[A-Za-z0-9._/-]{3,60}', aid) or '..' in aid:
+                continue
+            title = re.sub(r'\s+', ' ', str(entry.findtext('a:title', '', ns) or '')).strip()
+            summary = re.sub(r'\s+', ' ', str(entry.findtext('a:summary', '', ns) or '')).strip()
+            if not title:
+                continue
+            authors = [
+                re.sub(r'\s+', ' ', str(node.text or '')).strip()
+                for node in entry.findall('a:author/a:name', ns)[:8]
+                if (node.text or '').strip()
+            ]
+            rank = book_search.relevance(query, title, authors, extra=summary)
+            if rank < 0:
+                continue
+            published = str(entry.findtext('a:published', '', ns) or '')[:4]
+            year = int(published) if published.isdigit() else None
+            pdf_url = f'https://arxiv.org/pdf/{aid}.pdf'
+            abs_url = f'https://arxiv.org/abs/{aid}'
+            books.append(_row(
+                source, aid.replace('/', '_'), title, authors, abs_url,
+                downloads=[{'format': 'pdf', 'url': pdf_url}],
+                access='open_access', year=year, languages=['en'],
+                description=summary[:2000], _rank=max(0, rank),
+            ))
+        total_node = root.findtext('o:totalResults', '0', ns)
+        total = int(total_node) if str(total_node).isdigit() else 0
+        return books, page * 12 < total
     if source == 'wikisource':
         language = 'en' if (language or locale) == 'en' else 'es'
         params = {'action': 'query', 'generator': 'search', 'gsrsearch': query or 'libro', 'gsrnamespace': 0,

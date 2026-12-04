@@ -201,15 +201,15 @@ def build_registry() -> None:
         # The public endpoint is rate-limited per IP and per model (2/minute).
         ovh = Provider("ovh", "OVHcloud · anonymous", "openai", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", daily=1000)
         ovh.models = [
-            _m("ovh", "gpt-oss-120b", "chat,reason,code,long", 500, label="GPT-OSS 120B"),
             _m("ovh", "Qwen3.6-27B", "chat,reason,code,long,vision", 500, label="Qwen 3.6 27B"),
+            _m("ovh", "gpt-oss-120b", "chat,reason,code,long", 500, label="GPT-OSS 120B"),
         ]
         providers.append(ovh)
         # Anonymous: 10 requests/min, 60/h, 500k tokens a day (twice that with a free token).
         llm7 = Provider("llm7", "LLM7", "openai", "https://api.llm7.io/v1", config.LLM7_API_KEY, daily=600 if config.LLM7_API_KEY else 300)
         llm7.models = [
+            _m("llm7", "mistral-Nemo-Instruct-2407", "chat,long,fast", 300, label="Mistral Nemo"),
             _m("llm7", "codestral-latest", "code,fast", 300, label="Codestral"),
-            _m("llm7", "GLM-5.3-Flash", "chat,code,reason,long", 300, label="GLM-5.3 Flash"),
             _m("llm7", "gpt-oss:20b", "chat,fast", 300, label="GPT-OSS 20B"),
         ]
         # Free models only: 200 requests an hour per IP, anonymous or not.

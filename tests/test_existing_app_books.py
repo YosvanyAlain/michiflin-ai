@@ -85,7 +85,8 @@ def test_legacy_combined_page_click_retries_failed_source_without_skipping(monke
     assert any(row['id'] == 'google:1' for row in second['books'])
     third = book_legacy.search(scope, 'all', 'fixture', 3)
     assert [row['id'] for row in third['books']] == ['google:2'] and not third['more']
-    assert len({row['id'] for result in (first, second, third) for row in result['books']}) == 10
+    expected_total = (len(books.COMBINED_SOURCES) - 1) * 2  # excludes wikisource (HTML)
+    assert len({row['id'] for result in (first, second, third) for row in result['books']}) == expected_total
 
 
 def test_legacy_partial_single_source_holds_page_and_suppresses_duplicate_cards(monkeypatch):
@@ -248,7 +249,7 @@ def test_slow_combined_source_does_not_block_others_or_launch_an_automatic_retry
         assert time.monotonic() - begin < 1.5 and started.is_set()
         assert first['more'] and first['source_pages']['google'] == 1
         assert first['source_errors']['google'] == 'network_timeout'
-        assert {book['source'] for book in first['books']} == {'gutenberg', 'openlibrary', 'archive', 'standard'}
+        assert {book['source'] for book in first['books']} == {'gutenberg', 'openlibrary', 'archive', 'standard', 'openalex', 'arxiv'}
         second = book_legacy.search(scope, 'all', 'slow-fixture', 2)
         assert second['more'] and not second['books']
         assert calls.count(('google', 1)) == 1  # the new click joins the already-started request

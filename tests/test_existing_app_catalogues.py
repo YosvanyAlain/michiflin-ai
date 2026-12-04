@@ -38,9 +38,9 @@ def test_combined_search_preserves_each_full_provider_page(monkeypatch):
     monkeypatch.setattr(books, '_search', fake)
     first = books.search('all', 'fixture', 1)
     second = books.search('all', 'fixture', 2)
-    assert len(first['books']) == len(second['books']) == 120
+    assert len(first['books']) == len(second['books']) == len(books.COMBINED_SOURCES) * 20
     ids = {book['id'] for page in (first, second) for book in page['books']}
-    assert len(ids) == 240 and 'archive:19' in ids and 'archive:20' in ids
+    assert len(ids) == len(books.COMBINED_SOURCES) * 40 and 'archive:19' in ids and 'archive:20' in ids
     assert first['more'] and not second['more']
 
 
@@ -61,7 +61,7 @@ def test_partial_sources_report_reason_without_caching_the_failure(monkeypatch):
     monkeypatch.setattr(books, '_search', fake)
     result = books.search('all', 'test')
     assert result['unavailable'] == ['google'] and result['source_errors']['google'] == 'source_rate_limited'
-    assert len(result['books']) == 5
+    assert len(result['books']) == len(books.COMBINED_SOURCES) - 1
     assert not any(json.loads(key)[0] == 'all' for key in books._cache)
     with pytest.raises(books.BookError, match='source_rate_limited'):
         books.search('google', 'test', refresh=True)

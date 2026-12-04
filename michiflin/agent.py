@@ -446,7 +446,7 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
         amount = match.group(1).replace(",", ".")
         chat.text(chat_id, tools.rate_text(f"{amount} {CURRENCY[match.group(2).lower()]} {CURRENCY[match.group(3).lower()]}", locale))
         return
-    if RATE.search(stripped) and len(stripped) < 120 and (re_cuba(stripped) or "cup" in stripped.lower()):
+    if RATE.search(stripped) and len(stripped) < 120 and (re_cuba(stripped) or not _FOREIGN_RATE.search(stripped)):
         chat.text(chat_id, tools.rate_text("", locale))
         return
     match = NEWS.match(stripped)
@@ -519,8 +519,16 @@ def local_reply(chat_id: int, text: str, locale: str, history: list[Any] | None,
     return result
 
 
+_FOREIGN_RATE = re.compile(
+    r"\b(m[eé]xico|mxn|colombia|cop|argentina|ars|venezuela|bol[ií]var(?:es)?|ves|per[uú]|pen|"
+    r"chile|clp|brasil|brl|dominicana|dop|uruguay|uyu|paraguay|pyg|guatemala|gtq|honduras|hnl|"
+    r"costa\s+rica|crc|panam[aá]|ecuador|bolivia|bob|libra|gbp|yen|jpy|yuan|cny|franco|chf|rublo|rub|bce|fed)\b",
+    re.I,
+)
+
+
 def re_cuba(text: str) -> bool:
-    return bool(re.search(r"\b(cuba|cup|informal|el ?toque|hoy)\b", text, re.I))
+    return bool(re.search(r"\b(cuba|cup|mlc|zelle|informal|el ?toque|hoy)\b", text, re.I))
 
 
 def summarize_url(chat_id: int, url: str, instruction: str, locale: str) -> None:
