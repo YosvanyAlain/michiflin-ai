@@ -558,6 +558,43 @@ function openLiveAddress(value, move = go) {
   return true;
 }
 
+function parseReadableAddress(value) {
+  const raw = String(value || "").trim();
+  if (!raw || (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^https?:\/\//i.test(raw) && !/^(?:[a-z0-9-]+\.)+[a-z]{2,}:\d+(?:[/?#].*)?$/i.test(raw))) {
+    throw new Error("bad_url");
+  }
+  const url = normalUrl(raw);
+  if (!url || url.length > 4096) throw new Error("bad_url");
+  const parsed = new URL(url);
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password || !parsed.hostname) {
+    throw new Error("bad_url");
+  }
+  return url;
+}
+
+function chooseWebAddressMode(value, move = go) {
+  let url;
+  try { url = parseReadableAddress(value); }
+  catch (error) { toast(t("invalid_url"), "bad"); return false; }
+  const canLive = liveAddressAllowed(url);
+  const compactUrl = url.length > 96 ? `${url.slice(0, 93)}...` : url;
+  openSheet(t("web_open_title"), [
+    h("p", { class: "muted small live-launch-url", title: url }, compactUrl),
+    h("div", { class: "stack" },
+      h("button", {
+        class: "btn primary wide",
+        onclick: () => { closeSheet(); move("reader", { url }); },
+      }, icon("book"), t("web_open_reader")),
+      h("small", { class: "muted" }, t("web_open_reader_hint")),
+      canLive ? h("button", {
+        class: "btn ghost wide",
+        onclick: () => { closeSheet(); openLiveAddress(url, move); },
+      }, icon("live"), t("live_result_open")) : null,
+      h("small", { class: "muted" }, t(canLive ? "web_open_live_hint" : "web_open_live_https"))),
+  ]);
+  return true;
+}
+
 function liveAddressAllowed(value) {
   try { if (typeof value !== "string" || value.length > 4096) return false; liveSite(value); return true; }
   catch (error) { return false; }
@@ -608,8 +645,9 @@ async function fetchView(target, op, args, draw, options = {}) {
   const cachedError = inMemory ? resultMemoErrors.get(key) : saved && saved.error;
   const cachedNotice = reportable && store.get("notices", []).find(item => item.unread && item.cacheKey === key && samePlace(item.target));
   const retry = () => fetchView(target, op, args, draw, { ...options, fresh: true });
+  const renderFailure = (message) => fill(target, failure(message, retry), ...(options.errorExtras ? options.errorExtras(message) : []));
   if (!options.fresh && cachedError) {
-    fill(target, failure(cachedError, retry));
+    renderFailure(cachedError);
     if (reportable) renderedResult(target, cachedNotice?.resultId || "", selectedId);
     return;
   }
@@ -651,7 +689,7 @@ async function fetchView(target, op, args, draw, options = {}) {
     if (target.isConnected) { draw(data); if (reportable) renderedResult(target, rid); }
   } catch (error) {
     if (target.isConnected && !error.cancelled) {
-      fill(target, failure(error.message, retry));
+      renderFailure(error.message);
       if (reportable) renderedResult(target, rid);
     }
   }
@@ -1514,7 +1552,7 @@ function searchBox(initial = {}, replace = false, compact = false) {
     const q = input.value.trim();
     if (!q) return;
     const move = replace ? swap : go;
-    if (looksLikeWebAddress(q)) { openLiveAddress(q, move); return; }
+    if (looksLikeWebAddress(q)) { chooseWebAddressMode(q, move); return; }
     remember("recent", { q, engine, mode });
     const same = replace && initial.q === q && searchEngine(initial.engine) === engine && (initial.mode || "standard") === mode;
     move("results", same ? { q, engine, mode, fresh: true } : { q, engine, mode });
@@ -3160,6 +3198,7 @@ function actionBar(url, isMedia) {
     isMedia ? chip("video", t("act_video"), () => qualitySheet("video", url)) : null,
     isMedia ? chip("audio", t("act_audio"), () => qualitySheet("audio", url)) : null,
     isMedia ? chip("subtitles", t("act_transcript"), () => go("transcript", { url })) : null,
+    liveAddressAllowed(url) ? chip("live", t("live_result_open"), () => openLiveAddress(url)) : null,
     chip("pdf", "PDF", () => runAction("pdf", url)),
     chip("camera", t("act_capture"), () => runAction("capture", url)),
     chip("downloads", t("act_download"), () => runAction("download", url)),
@@ -3312,7 +3351,13 @@ VIEWS.reader = {
   render(main, params) {
     const box = h("div", { class: "reader" });
     add(main, box);
-    fetchView(box, "read", { url: params.url, page: params.page || 1 }, (data) => drawPage(box, data, params), { label: t("loading_page") });
+    fetchView(box, "read", { url: params.url, page: params.page || 1 }, (data) => drawPage(box, data, params), {
+      label: t("loading_page"),
+      errorExtras: () => (liveAddressAllowed(params.url)
+        ? [h("div", { class: "row wrap" },
+            h("button", { class: "btn ghost small", onclick: () => openLiveAddress(params.url) }, icon("live"), t("live_result_open")))]
+        : []),
+    });
   },
 };
 

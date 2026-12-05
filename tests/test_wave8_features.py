@@ -128,7 +128,7 @@ class TestMultiRelayIdentity:
 class TestGroupAutoLeave:
     def test_workflow_disables_public_groups_and_enables_auto_leave(self):
         wf = (ROOT / ".github" / "workflows" / "michiflin.yml").read_text()
-        assert 'MINIAPP_RELEASE: "ui-premium-20261205-v16"' in wf
+        assert 'MINIAPP_RELEASE: "ui-premium-20261205-v17"' in wf
         assert 'GROUP_PUBLIC_TOOLS: "0"' in wf
         assert 'AUTO_LEAVE_GROUPS: "1"' in wf
 
