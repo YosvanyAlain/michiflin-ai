@@ -3,8 +3,18 @@
 /* ==========================================================================
    Version changelog ("Novedades") — modular component (Wave 8)
    ========================================================================== */
-var APP_VERSION = "6.2.0";
+var APP_VERSION = "6.2.1";
 var APP_CHANGELOG = [
+  {
+    version: "6.2.1",
+    date: "2026-12",
+    headline: { es: "Descargas sin tope diario, protección del servidor y panel de uso 1d/7d/30d", en: "Unlimited daily downloads, host protection & 1d/7d/30d usage analytics" },
+    items: [
+      { kind: "improved", es: "Eliminado el límite diario de descargas por usuario (USER_DAILY_MB=0); se protegen disco y concurrencia global del servidor (máx. 1 GB/archivo, 4 GB cola compartida, 2 GB File Kit compartido, 2 GB disco libre mínimo).", en: "Removed per-user daily download cap (USER_DAILY_MB=0); reinforced shared host caps (1 GB/file, 4 GB shared queue, 2 GB shared File Kit, 2 GB minimum free disk)." },
+      { kind: "improved", es: "Multimedia descargada garantizada como efímera por defecto (no persiste entre relevos ni reinicios, excluida de copias cifradas y purgada al iniciar).", en: "Downloaded media enforced as ephemeral by default (non-persistent across handovers/restarts, excluded from encrypted backups, swept on startup)." },
+      { kind: "new", es: "Panel de administración con estadísticas mejoradas por usuario para Hoy, 7 días y 30 días (retención de 35 días), tarjetas KPI, gráfico SVG de tendencia, búsqueda/ordenación, comparativa entre períodos y barra de capacidad del servidor.", en: "Enhanced admin usage analytics for Today, 7 days and 30 days (35-day retention), KPI cards, SVG trend chart, search/sort, period comparison and live host capacity bars." },
+    ],
+  },
   {
     version: "6.2.0",
     date: "2026-12",

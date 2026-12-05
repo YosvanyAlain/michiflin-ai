@@ -1448,6 +1448,11 @@ def start() -> None:
     _started = True
     config.private_dir(config.JOB_ROOT)
     recover()
+    if not config.RETAIN_DOWNLOADED_MEDIA:
+        try:
+            cleanup()
+        except Exception as exc:
+            log.warning("startup media cleanup error: %s", exc)
     workers = [(_preparer, f"preparer-{index + 1}") for index in range(PREPARERS)]
     for target, name in (*workers, (_sender, "sender"), (_janitor, "janitor")):
         threading.Thread(target=target, name=name, daemon=True).start()

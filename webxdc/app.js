@@ -4592,31 +4592,374 @@ function benchSection(box, perf) {
     rows.length ? h("div", { class: "card kv" }, ...rows.flatMap(([label, value]) => [h("span", {}, label), h("span", {}, value)])) : null);
 }
 
-function usageSection(box, usage, privateMode = false, preserveHistory = false) {
-  const rows = usage.people.map((person) => {
-    const limited = usage.limited.includes(person.address);
-    return h("div", { class: "share" },
-      h("div", { class: "row" }, icon("user"), h("b", { class: "grow clamp1" }, person.address),
-        person.heavy ? h("span", { class: "badge bad" }, t("usage_heavy")) : null,
-        person.over ? h("span", { class: "badge" }, t("usage_over")) : null,
-        limited ? h("span", { class: "badge" }, t("usage_limited")) : null),
-      bar(person.share * 1000, 1000),
-      h("small", { class: "muted" }, t("usage_line", { share: Math.round(person.share * 100), size: fmtSize(person.bytes), bytes: fmtSize(person.today || person.bytes), n: person.requests, ai: person.ai, img: person.images || 0, code: person.code || 0, jobs: person.jobs, today: fmtSize(person.today || person.bytes || 0) })),
-      person.admin || privateMode ? null : h("div", { class: "chips" },
-        h("button", { class: "chip action", onclick: () => adminOp(box, { do: limited ? "unlimit" : "limit", address: person.address }, limited ? "" : t("usage_limit_q", { address: person.address })) },
-          icon(limited ? "play" : "pause"), limited ? t("usage_unlimit") : t("usage_limit"))));
+let _usagePeriod = "week";
+let _usageMetric = "bytes";
+let _usageSort = "bytes";
+
+function _uFmtMetric(metric, value) {
+  const n = Number(value) || 0;
+  return metric === "bytes" ? fmtSize(n) : String(Math.round(n));
+}
+
+function _uPersonWindow(person, period) {
+  if (person.windows && person.windows[period]) return person.windows[period];
+  if (period === "day") {
+    return {
+      bytes: Number(person.today ?? person.bytes ?? 0),
+      jobs: Number(person.jobs || 0),
+      requests: Number(person.requests || 0),
+      ai: Number(person.ai || 0),
+      images: Number(person.images || 0),
+      code: Number(person.code || 0),
+      share: Number(person.share || 0),
+      share_requests: Number(person.share_requests || 0),
+      heavy: Boolean(person.heavy),
+    };
+  }
+  if (period === "month") {
+    return {
+      bytes: Number(person.month_bytes ?? person.period_bytes ?? person.bytes ?? 0),
+      jobs: Number(person.month_jobs ?? person.period_jobs ?? person.jobs ?? 0),
+      requests: Number(person.month_requests ?? person.period_requests ?? person.requests ?? 0),
+      ai: Number(person.month_ai ?? person.period_ai ?? person.ai ?? 0),
+      images: Number(person.images || 0),
+      code: Number(person.code || 0),
+      share: Number(person.share || 0),
+      share_requests: Number(person.share_requests || 0),
+      heavy: Boolean(person.heavy),
+    };
+  }
+  return {
+    bytes: Number(person.period_bytes ?? person.bytes ?? 0),
+    jobs: Number(person.period_jobs ?? person.jobs ?? 0),
+    requests: Number(person.period_requests ?? person.requests ?? 0),
+    ai: Number(person.period_ai ?? person.ai ?? 0),
+    images: Number(person.images || 0),
+    code: Number(person.code || 0),
+    share: Number(person.share || 0),
+    share_requests: Number(person.share_requests || 0),
+    heavy: Boolean(person.heavy),
+  };
+}
+
+function _uSummary(usage, period) {
+  if (usage.windows && usage.windows[period]) return usage.windows[period];
+  const people = Array.isArray(usage.people) ? usage.people : [];
+  const days = period === "day" ? 1 : (period === "month" ? 30 : Number(usage.days || 7));
+  let bytes = 0, jobs = 0, requests = 0, ai = 0, images = 0, code = 0, active = 0;
+  for (const p of people) {
+    const w = _uPersonWindow(p, period);
+    bytes += w.bytes; jobs += w.jobs; requests += w.requests;
+    ai += w.ai; images += w.images; code += w.code;
+    if (w.bytes || w.jobs || w.requests || w.ai || w.images || w.code) active += 1;
+  }
+  return {
+    days, bytes, jobs, requests, ai, images, code, active,
+    avg_bytes_day: Math.floor(bytes / Math.max(1, days)),
+    avg_bytes_user: active ? Math.floor(bytes / active) : 0,
+    avg_requests_day: Math.round((requests / Math.max(1, days)) * 10) / 10,
+    heavy_count: people.filter((p) => _uPersonWindow(p, period).heavy).length,
+  };
+}
+
+function _uShortDay(iso) {
+  if (!iso || iso.length < 10) return iso || "";
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+}
+
+function _uTrendSvg(points, metric) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "u-chart-svg");
+  const W = 320, H = 96, padT = 8, padB = 4, innerH = H - padT - padB;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("role", "img");
+
+  const vals = points.map((pt) => Number(pt[metric] || 0));
+  const maxV = Math.max(1, ...vals);
+  for (const frac of [0.25, 0.5, 0.75, 1]) {
+    const ln = document.createElementNS(ns, "line");
+    const y = (padT + innerH * (1 - frac)).toFixed(1);
+    ln.setAttribute("x1", "0"); ln.setAttribute("x2", String(W));
+    ln.setAttribute("y1", y); ln.setAttribute("y2", y);
+    ln.setAttribute("stroke", "currentColor");
+    ln.setAttribute("stroke-opacity", frac === 1 ? "0.10" : "0.06");
+    ln.setAttribute("stroke-width", "1");
+    svg.appendChild(ln);
+  }
+  const n = Math.max(1, points.length);
+  const slot = W / n;
+  const gap = n > 14 ? Math.max(1.5, slot * 0.22) : Math.max(4, slot * 0.28);
+  const bw = Math.max(2, slot - gap);
+  const rx = n > 14 ? 1.5 : 3;
+
+  points.forEach((pt, idx) => {
+    const v = vals[idx];
+    const barH = v > 0 ? Math.max(3, (v / maxV) * innerH) : 1.5;
+    const x = idx * slot + gap / 2;
+    const y = padT + innerH - barH;
+    const isLast = idx === n - 1;
+    const rect = document.createElementNS(ns, "rect");
+    rect.setAttribute("x", x.toFixed(1));
+    rect.setAttribute("y", y.toFixed(1));
+    rect.setAttribute("width", bw.toFixed(1));
+    rect.setAttribute("height", barH.toFixed(1));
+    rect.setAttribute("rx", String(rx));
+    rect.setAttribute("fill", v > 0 ? (isLast ? "var(--accent, #0e8577)" : "var(--accent, #0e8577)") : "currentColor");
+    rect.setAttribute("fill-opacity", v > 0 ? (isLast ? "0.98" : "0.48") : "0.12");
+    const title = document.createElementNS(ns, "title");
+    title.textContent = `${_uShortDay(pt.day)}: ${_uFmtMetric(metric, v)}`;
+    rect.appendChild(title);
+    svg.appendChild(rect);
   });
-  return section(privateMode ? t("usage_private_title", { n: usage.days }) : t("usage_title", { n: usage.days }),
+  return svg;
+}
+
+function _uHostCard(hl) {
+  if (!hl) return null;
+  const mib = 1024 * 1024;
+  const qMax = Math.max(1, Number(hl.max_queue_mb || 0) * mib);
+  const qUsed = Number(hl.queue_used_bytes || 0);
+  const fkMax = Math.max(1, Number(hl.max_filekit_mb || 0) * mib);
+  const fkUsed = Number(hl.filekit_used_bytes || 0);
+  const dFree = Number(hl.disk_free_bytes || 0);
+  const dTotal = Number(hl.disk_total_bytes || 0);
+  const dUsed = dTotal > dFree ? dTotal - dFree : 0;
+  return h("div", { class: "card u-host-card" },
+    h("div", { class: "u-chart-head" },
+      h("span", { class: "row tight" }, icon("shield"), h("b", {}, t("usage_host_title"))),
+      h("small", { class: "muted" }, t("usage_host_file_cap", { mb: hl.max_file_mb || 0, n: hl.preparers || 2 }))),
+    h("div", { class: "u-host-row" },
+      h("div", { class: "u-host-meta" }, h("span", {}, t("usage_host_queue")), h("span", { class: "muted" }, `${fmtSize(qUsed)} / ${hl.max_queue_mb} MB`)),
+      bar(qUsed, qMax)),
+    hl.max_filekit_mb ? h("div", { class: "u-host-row" },
+      h("div", { class: "u-host-meta" }, h("span", {}, t("usage_host_filekit")), h("span", { class: "muted" }, `${fmtSize(fkUsed)} / ${hl.max_filekit_mb} MB`)),
+      bar(fkUsed, fkMax)) : null,
+    dTotal ? h("div", { class: "u-host-row" },
+      h("div", { class: "u-host-meta" }, h("span", {}, t("usage_host_disk", { min: hl.min_free_disk_mb || 0 })), h("span", { class: "muted" }, fmtSize(dFree))),
+      bar(dUsed, dTotal)) : null,
+    h("div", { class: "u-host-tags" },
+      !hl.user_daily_mb ? h("span", { class: "u-htag" }, t("usage_host_unlimited")) : null,
+      h("span", { class: `u-htag ${hl.retain_media ? "muted-tag" : ""}` }, t(hl.retain_media ? "usage_host_retained" : "usage_host_ephemeral"))));
+}
+
+function usageSection(box, usage, privateMode = false, preserveHistory = false) {
+  const people = Array.isArray(usage.people) ? usage.people : [];
+  const limitedList = Array.isArray(usage.limited) ? usage.limited : [];
+  const hasRichData = Boolean(usage.windows || (Array.isArray(usage.series) && usage.series.length) || usage.host_limits);
+  let period = hasRichData ? _usagePeriod : "week";
+  let metric = _usageMetric;
+  let sortBy = _usageSort;
+  let query = "";
+
+  const kpiWrap = h("div", { class: "u-kpis" });
+  const chartWrap = h("div", {});
+  const listWrap = h("div", {});
+
+  const renderBody = () => {
+    const sum = _uSummary(usage, period);
+    const totalPeople = Number(usage.total_people || people.length);
+
+    if (hasRichData) {
+      let bytesSub = period === "day" ? "" : t("usage_kpi_avg", { v: fmtSize(sum.avg_bytes_day || 0) });
+      if (period === "day" && usage.windows && usage.windows.week) {
+        const wAvg = Number(usage.windows.week.avg_bytes_day || 0);
+        if (wAvg > 0) {
+          const pct = Math.round(((sum.bytes - wAvg) / wAvg) * 100);
+          bytesSub = t("usage_kpi_vs7", { delta: `${pct >= 0 ? "+" : ""}${pct}%` });
+        }
+      }
+      fill(kpiWrap,
+        h("div", { class: "u-kpi" },
+          h("span", { class: "u-kpi-label" }, icon("chart"), t("usage_kpi_bytes")),
+          h("span", { class: "u-kpi-val" }, fmtSize(sum.bytes)),
+          bytesSub ? h("span", { class: "u-kpi-sub" }, bytesSub) : null),
+        h("div", { class: "u-kpi" },
+          h("span", { class: "u-kpi-label" }, icon("downloads"), t("usage_kpi_jobs")),
+          h("span", { class: "u-kpi-val" }, String(sum.jobs)),
+          h("span", { class: "u-kpi-sub" }, t("usage_kpi_reqs", { n: sum.requests }))),
+        h("div", { class: "u-kpi" },
+          h("span", { class: "u-kpi-label" }, icon("ai"), t("usage_kpi_ai")),
+          h("span", { class: "u-kpi-val" }, String(sum.ai)),
+          h("span", { class: "u-kpi-sub" }, t("usage_kpi_extra", { img: sum.images, code: sum.code }))),
+        h("div", { class: "u-kpi" },
+          h("span", { class: "u-kpi-label" }, icon("users"), t("usage_kpi_active")),
+          h("span", { class: "u-kpi-val" }, String(sum.active)),
+          h("span", { class: "u-kpi-sub" }, t("usage_kpi_of", { total: totalPeople }))));
+
+      const seriesAll = Array.isArray(usage.series) ? usage.series : [];
+      if (period === "day") {
+        const parts = [
+          { label: t("usage_m_jobs"), val: sum.jobs, color: "var(--accent, #0e8577)" },
+          { label: t("usage_m_ai"), val: sum.ai, color: "#3b82f6" },
+          { label: t("usage_m_images"), val: sum.images, color: "#f59e0b" },
+          { label: t("usage_m_code"), val: sum.code, color: "#8b5cf6" },
+        ];
+        const mixTot = parts.reduce((a, b) => a + b.val, 0);
+        fill(chartWrap, h("div", { class: "card u-chart-card" },
+          h("div", { class: "u-chart-head" },
+            h("b", {}, t("usage_chart_today")),
+            h("small", { class: "muted" }, t("usage_kpi_reqs", { n: sum.requests }))),
+          mixTot > 0
+            ? h("div", { class: "u-mix-bar" }, ...parts.filter((p) => p.val > 0).map((p) =>
+                h("span", { class: "u-mix-seg", style: `width:${Math.max(3, (p.val / mixTot) * 100).toFixed(1)}%;background:${p.color}` })))
+            : h("small", { class: "muted" }, t("usage_chart_empty")),
+          h("div", { class: "u-mix-legend" }, ...parts.map((p) =>
+            h("span", {}, h("span", { class: "u-dot", style: `background:${p.color}` }), `${p.label}: ${p.val}`)))));
+      } else if (seriesAll.length) {
+        const winN = period === "month" ? seriesAll.length : Math.min(7, seriesAll.length);
+        const slice = seriesAll.slice(-winN);
+        const vals = slice.map((pt) => Number(pt[metric] || 0));
+        const peak = Math.max(0, ...vals);
+        const metrics = [
+          ["bytes", t("usage_m_bytes")],
+          ["jobs", t("usage_m_jobs")],
+          ["ai", t("usage_m_ai")],
+          ["requests", t("usage_m_requests")],
+        ];
+        fill(chartWrap, h("div", { class: "card u-chart-card" },
+          h("div", { class: "u-chart-head" },
+            h("b", {}, t("usage_chart_title", { n: winN })),
+            h("small", { class: "muted" }, t("usage_chart_peak", { v: _uFmtMetric(metric, peak) }))),
+          h("div", { class: "u-chart-pills" }, ...metrics.map(([key, lbl]) =>
+            h("button", {
+              type: "button",
+              class: `u-mpill${metric === key ? " active" : ""}`,
+              onclick: () => { metric = _usageMetric = key; renderBody(); },
+            }, lbl))),
+          peak > 0 ? _uTrendSvg(slice, metric) : h("small", { class: "muted" }, t("usage_chart_empty")),
+          h("div", { class: "u-chart-axis" },
+            h("span", {}, _uShortDay(slice[0].day)),
+            winN >= 14 ? h("span", {}, _uShortDay(slice[Math.floor(winN / 2)].day)) : null,
+            h("span", {}, _uShortDay(slice[slice.length - 1].day)))));
+      } else {
+        fill(chartWrap);
+      }
+    }
+
+    const q = query.trim().toLowerCase();
+    const filtered = people.filter((p) => !q || String(p.address || "").toLowerCase().includes(q));
+    filtered.sort((a, b) => {
+      if (sortBy === "name") return String(a.address).localeCompare(String(b.address));
+      const wa = _uPersonWindow(a, period), wb = _uPersonWindow(b, period);
+      const diff = Number(wb[sortBy] || 0) - Number(wa[sortBy] || 0);
+      if (diff !== 0) return diff;
+      const bdiff = Number(wb.bytes || 0) - Number(wa.bytes || 0);
+      return bdiff !== 0 ? bdiff : String(a.address).localeCompare(String(b.address));
+    });
+
+    const rows = filtered.map((person) => {
+      const limited = limitedList.includes(person.address);
+      const pw = _uPersonWindow(person, period);
+      const wDay = _uPersonWindow(person, "day");
+      const wWeek = _uPersonWindow(person, "week");
+      const wMonth = _uPersonWindow(person, "month");
+      const pct = Math.round((pw.share || 0) * 100);
+      const barVal = (pw.share || 0) > 0 ? pw.share * 1000 : ((pw.share_requests || 0) * 1000);
+      const showRich = hasRichData && person.windows;
+      const activeMax = period === "month" ? 30 : 7;
+      const activeCnt = period === "month" ? Number(person.active_days_30 || 0) : Number(person.active_days_7 || 0);
+
+      return h("div", { class: "share" },
+        h("div", { class: "row" },
+          icon("user"),
+          h("b", { class: "grow clamp1" }, person.address),
+          person.admin ? h("span", { class: "u-role" }, t("usage_admin_tag")) : null,
+          pw.heavy ? h("span", { class: "badge bad" }, t("usage_heavy")) : null,
+          person.over ? h("span", { class: "badge" }, t("usage_over")) : null,
+          limited ? h("span", { class: "badge" }, t("usage_limited")) : null,
+          showRich && pct > 0 ? h("span", { class: "u-share-pct" }, `${pct}%`) : null),
+        bar(barVal, 1000),
+        showRich
+          ? h("div", { class: "u-pills" },
+              h("span", { class: "u-pill" }, h("strong", {}, fmtSize(pw.bytes)), " ", t("usage_m_bytes").toLowerCase()),
+              h("span", { class: "u-pill" }, h("strong", {}, String(pw.jobs)), " ", t("usage_m_jobs").toLowerCase()),
+              h("span", { class: "u-pill" }, h("strong", {}, String(pw.ai)), " ", t("usage_m_ai")),
+              (pw.images || pw.code) ? h("span", { class: "u-pill" }, t("usage_kpi_extra", { img: pw.images, code: pw.code })) : null,
+              h("span", { class: "u-pill" }, t("usage_kpi_reqs", { n: pw.requests })))
+          : h("small", { class: "muted" }, t("usage_line", {
+              share: pct, size: fmtSize(person.bytes), bytes: fmtSize(person.today || person.bytes),
+              n: person.requests, ai: person.ai, img: person.images || 0, code: person.code || 0,
+              jobs: person.jobs, today: fmtSize(person.today || person.bytes || 0),
+            })),
+        showRich ? h("div", { class: "u-meta-line" },
+          h("span", {}, person.last_active ? t("usage_last_active", { d: _uShortDay(person.last_active) }) : t("usage_never_active")),
+          period !== "day" ? h("span", {}, t("usage_days_active", { n: activeCnt, max: activeMax })) : null) : null,
+        showRich ? h("details", { class: "u-cmp" },
+          h("summary", {}, icon("down", "caret"), t("usage_cmp_btn")),
+          h("div", { class: "u-cmp-grid" },
+            h("span", { class: "u-cmp-head" }, t("usage_cmp_hdr")),
+            h("span", { class: "u-cmp-head" }, t("usage_m_bytes")),
+            h("span", { class: "u-cmp-head" }, t("usage_m_jobs")),
+            h("span", { class: "u-cmp-head" }, t("usage_m_ai")),
+            h("span", {}, t("usage_win_day")), h("span", {}, fmtSize(wDay.bytes)), h("span", {}, String(wDay.jobs)), h("span", {}, String(wDay.ai)),
+            h("span", {}, t("usage_win_week")), h("span", {}, fmtSize(wWeek.bytes)), h("span", {}, String(wWeek.jobs)), h("span", {}, String(wWeek.ai)),
+            h("span", {}, t("usage_win_month")), h("span", {}, fmtSize(wMonth.bytes)), h("span", {}, String(wMonth.jobs)), h("span", {}, String(wMonth.ai)))) : null,
+        person.admin || privateMode ? null : h("div", { class: "chips" },
+          h("button", { class: "chip action", onclick: () => adminOp(box, { do: limited ? "unlimit" : "limit", address: person.address }, limited ? "" : t("usage_limit_q", { address: person.address })) },
+            icon(limited ? "play" : "pause"), limited ? t("usage_unlimit") : t("usage_limit"))));
+    });
+
+    fill(listWrap, ...(rows.length ? rows : [h("p", { class: "empty small" }, t(q ? "usage_none_filter" : "usage_none"))]));
+  };
+
+  let toolbar = null;
+  if (hasRichData && people.length >= 2) {
+    const sortOpts = [
+      ["bytes", t("usage_m_bytes")],
+      ["jobs", t("usage_m_jobs")],
+      ["ai", t("usage_m_ai")],
+      ["requests", t("usage_m_requests")],
+      ["name", t("usage_sort_name")],
+    ];
+    const sortRow = h("div", { class: "u-chart-pills" });
+    const drawSorts = () => fill(sortRow, ...sortOpts.map(([k, lbl]) =>
+      h("button", {
+        type: "button",
+        class: `u-mpill${sortBy === k ? " active" : ""}`,
+        onclick: () => { sortBy = _usageSort = k; drawSorts(); renderBody(); },
+      }, lbl)));
+    drawSorts();
+    toolbar = h("div", { class: "u-toolbar" },
+      people.length >= 3 ? h("input", {
+        type: "search", class: "input u-search", placeholder: t("usage_filter_ph"),
+        oninput: (ev) => { query = ev.target.value || ""; renderBody(); },
+      }) : null,
+      sortRow);
+  }
+
+  const periodControl = hasRichData
+    ? h("div", { class: "u-period-bar" },
+        segmented(period, [
+          ["day", t("usage_win_day")],
+          ["week", t("usage_win_week")],
+          ["month", t("usage_win_month")],
+        ], (val) => { period = _usagePeriod = val; renderBody(); }))
+    : null;
+
+  renderBody();
+
+  const heading = privateMode
+    ? t("usage_private_title", { n: usage.days })
+    : (hasRichData ? t("usage_dash_title") : t("usage_title", { n: usage.days }));
+
+  return section(heading,
     h("p", { class: "muted small" }, t(privateMode ? "usage_private_hint" : "usage_hint")),
-    h("div", { class: "card" }, rows.length ? rows : h("p", { class: "empty small" }, t("usage_none"))),
-    h("div", { class: "card list" },
-      privateMode ? null : h("div", { class: "list-row" }, icon("downloads"), h("span", { class: "grow" }, t("usage_rules", { n: usage.max_jobs, mb: usage.budget_mb ? `${usage.budget_mb} MB` : t("usage_no_quota") })),
-        h("button", { class: "btn small ghost", onclick: () => goTab("settings") }, t("usage_change"))),
-      usage.ai && !privateMode ? h("div", { class: "list-row" }, icon("ai"), h("span", { class: "grow" }, t("usage_ai_rules", {
-        ask: usage.ai.ask || "∞", image: usage.ai.image || "∞", code: usage.ai.code || "∞", reserve: usage.ai.reserve, left: usage.ai.left }))) : null,
-      h("label", { class: "setting" }, h("span", { class: "grow" }, t("usage_pause_all")),
-        h("input", { type: "checkbox", class: "switch", checked: usage.paused, onchange: (event) => adminOp(box, { do: "pause_queue", value: event.target.checked }) })),
-      h("button", { class: "list-row", onclick: () => adminOp(box, { do: "reset_usage" }, t(privateMode || preserveHistory ? "usage_private_reset_q" : "usage_reset_q")) }, icon("trash"), h("span", { class: "grow" }, t(privateMode || preserveHistory ? "usage_private_reset" : "usage_reset")))));
+    h("div", { class: "u-dash" },
+      periodControl,
+      hasRichData ? kpiWrap : null,
+      hasRichData ? chartWrap : null,
+      hasRichData ? _uHostCard(usage.host_limits) : null,
+      h("div", { class: "card" }, toolbar, listWrap),
+      h("div", { class: "card list" },
+        privateMode ? null : h("div", { class: "list-row" }, icon("downloads"), h("span", { class: "grow" }, t("usage_rules", { n: usage.max_jobs, mb: usage.budget_mb ? `${usage.budget_mb} MB` : t("usage_no_quota") })),
+          h("button", { class: "btn small ghost", onclick: () => goTab("settings") }, t("usage_change"))),
+        usage.ai && !privateMode ? h("div", { class: "list-row" }, icon("ai"), h("span", { class: "grow" }, t("usage_ai_rules", {
+          ask: usage.ai.ask || "∞", image: usage.ai.image || "∞", code: usage.ai.code || "∞", reserve: usage.ai.reserve, left: usage.ai.left }))) : null,
+        h("label", { class: "setting" }, h("span", { class: "grow" }, t("usage_pause_all")),
+          h("input", { type: "checkbox", class: "switch", checked: usage.paused, onchange: (event) => adminOp(box, { do: "pause_queue", value: event.target.checked }) })),
+        h("button", { class: "list-row", onclick: () => adminOp(box, { do: "reset_usage" }, t(privateMode || preserveHistory ? "usage_private_reset_q" : "usage_reset_q")) }, icon("trash"), h("span", { class: "grow" }, t(privateMode || preserveHistory ? "usage_private_reset" : "usage_reset"))))));
 }
 
 function logSection(box, data) {

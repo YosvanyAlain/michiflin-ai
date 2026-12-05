@@ -66,7 +66,7 @@ jobs:
       INVITE_AUTO_ACCESS: "1"
       REVOKE_LEGACY_MINIAPPS: "1"
       MINIAPP_CURRENT_ONLY: "1"
-      MINIAPP_RELEASE: "ui-premium-20261204-v15"
+      MINIAPP_RELEASE: "ui-premium-20261205-v16"
       PUBLIC_ACCESS_RELEASE: "private-invites-20261119-v1"
       PURGE_NON_OWNER_ONCE: ${{ vars.PURGE_NON_OWNER_ONCE }}
       # Optional one-shot request is bound to a single exact revision.
@@ -157,13 +157,16 @@ jobs:
       # This reviewed runtime must not start unless that fence is in place.
       STATE_BACKUP_FENCE_REQUIRED: "1"
       STATE_BACKUP_INCLUDE_BLOBS: "0"
-      # Owner requested a light runtime: no archived or completed download copies.
+      # Owner requested a light runtime: no archived or completed download copies across handovers.
       STATE_BACKUP_INCLUDE_MEDIA: "0"
       RETAIN_DOWNLOADED_MEDIA: "0"
-      # Per-person delivery budget: heavy users are deprioritized, not banned.
-      USER_DAILY_MB: "1024"
-      # Cap a single file so one download cannot fill the runner or the snapshot.
+      # Unlimited daily downloads per user (0 = no daily MB quota); protect the host with shared size/disk caps.
+      USER_DAILY_MB: "0"
+      # Host-saturation limits shared across all concurrent users.
       MAX_FILE_MB: "1024"
+      MAX_QUEUE_MB: "4096"
+      MAX_FILEKIT_MB: "2048"
+      MIN_FREE_DISK_MB: "2048"
       GROUP_PUBLIC_TOOLS: "0"
       AUTO_LEAVE_GROUPS: "1"
       OWNER_ALLOW_RELAY_ROTATION: "1"

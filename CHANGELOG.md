@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.2.1 (2026-12-05)
+
+- **Unlimited daily downloads per user with shared host-saturation caps:** Removed the `1024 MB` daily per-user download quota in production (`USER_DAILY_MB=0` in `michiflin.yml` and `config.py`). Reinforced shared host limits across all concurrent users so simultaneous downloads/uploads cannot exhaust the host: `MAX_FILE_MB=1024`, `MAX_QUEUE_MB=4096`, `MAX_FILEKIT_MB=2048` (new global reservation-tracked File Kit cap in `michiflin/filekit.py`), and `MIN_FREE_DISK_MB=2048`.
+- **Non-persistent downloaded media across handovers by default:** Defaulted `RETAIN_DOWNLOADED_MEDIA=0` and `STATE_BACKUP_INCLUDE_MEDIA=0` everywhere (not only in GitHub Actions), expanded `media_retention.py` to exclude extra audio/video suffixes plus `.part`/`.ytdl`/numbered split chunks (`.001`–`.999`) from `-blobs/` in `state_backup.py`, and run immediate stale-media cleanup on `queue.start()`.
+- **Enhanced admin usage analytics (Daily / Weekly / Monthly):** Extended `michiflin/usage.py` retention from 7 to **35 UTC days** (backwards-compatible payload adding `windows.{day,week,month}`, 30-day `series`, `host_limits`, and per-user `windows`, `last_active`, `active_days_7`, `active_days_30`). Upgraded `usageSection()` in `webxdc/app.js` with **Today / 7d / 30d** switching, 4 KPI summary cards, a pure-SVG trend chart (Data / Downloads / AI / Requests), live host capacity & ephemeral-media card, user filter/sort controls, and expandable 3-period comparison per user.
+
 ## 6.2.0 (2026-12-04)
 
 - **Dedicated Community card on Home:** Moved Community out of Apps into its own highlighted entry card on the Home screen with a crisp monochrome SVG chat icon (`chatDots`).

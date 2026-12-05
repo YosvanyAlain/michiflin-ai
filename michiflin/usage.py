@@ -1,13 +1,16 @@
 """Per-person usage for fair sharing: daily counters only, never what was asked or downloaded."""
 from __future__ import annotations
 
+import shutil
 import time
 from typing import Any
 
 from . import access, admin, config, state
 from .util import local_time, tr, utc_day
 
-DAYS = 7
+DAYS = 7                      # default weekly window (preserved for compatibility)
+MONTH_DAYS = 30               # monthly summary & daily trend horizon
+RETENTION_DAYS = 35           # retain 35 UTC calendar days per user for day/week/month stats
 HEAVY_SHARE = 0.5             # more than half of all traffic among two or more active people
 HEAVY_MIN_BYTES = 200 * 1024 * 1024
 HEAVY_MIN_REQUESTS = 150
@@ -37,13 +40,19 @@ def note(address: str, **counts: int) -> None:
         for index, name in enumerate(FIELDS):
             row[index] = int(row[index]) + int(counts.get(name, 0))
         if not access.preserve_history():
-            for stale in sorted(days)[:-DAYS]:
+            keep_n = max(DAYS, RETENTION_DAYS)
+            for stale in sorted(days)[:-keep_n]:
                 days.pop(stale, None)
     state._save_soon()
 
 
+def _day_keys(days: int, now: float | None = None) -> list[str]:
+    base = time.time() if now is None else now
+    return [time.strftime("%Y-%m-%d", time.gmtime(base - 86400 * back)) for back in range(days - 1, -1, -1)]
+
+
 def totals(days: int = DAYS) -> dict[str, list[int]]:
-    keep = {time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400 * back)) for back in range(days)}
+    keep = set(_day_keys(max(1, int(days))))
     found: dict[str, list[int]] = {}
     with state.lock:
         for address, rows in _book().items():
@@ -83,70 +92,259 @@ def priority(job: dict[str, Any], busy: dict[str, int] | None = None) -> tuple:
     return (over_budget(owner), (busy or {}).get(owner, 0), sent_today(owner), int(job["id"]))
 
 
-def report(extra_addresses: list[str] | None = None) -> dict[str, Any]:
-    """Shares of the last days and who uses a disproportionate part of the bot (amounts only).
+def _host_limits() -> dict[str, Any]:
+    """Current host-saturation guards & ephemeral media retention status."""
+    from . import filekit, queue
 
-    Includes every address with traffic in the window, plus any extra addresses
-    (allow-list / admins) so the admin panel lists all known people, not only
-    those who already generated counters this week.
+    try:
+        q_used = int(queue.queue_bytes())
+    except Exception:
+        q_used = 0
+    try:
+        fk_used = int(filekit.total_bytes())
+    except Exception:
+        fk_used = 0
+    try:
+        probe = config.JOB_ROOT if config.JOB_ROOT.exists() else config.CONFIG_DIR
+        du = shutil.disk_usage(probe if probe.exists() else "/")
+        disk_free, disk_total = int(du.free), int(du.total)
+    except Exception:
+        disk_free, disk_total = 0, 0
+    mib = config.MIB
+    return {
+        "max_file_mb": int(config.MAX_FILE_BYTES // mib),
+        "max_queue_mb": int(config.MAX_QUEUE_BYTES // mib),
+        "max_filekit_mb": int(getattr(config, "MAX_FILEKIT_BYTES", 0) // mib),
+        "min_free_disk_mb": int(config.MIN_FREE_DISK_BYTES // mib),
+        "queue_used_bytes": q_used,
+        "filekit_used_bytes": fk_used,
+        "disk_free_bytes": disk_free,
+        "disk_total_bytes": disk_total,
+        "retain_media": bool(config.RETAIN_DOWNLOADED_MEDIA),
+        "user_daily_mb": int(state.setting("user_daily_mb")),
+        "user_jobs": int(state.setting("user_jobs")),
+        "preparers": int(getattr(queue, "PREPARERS", 2)),
+    }
+
+
+def _window_summary(days_count: int, bucket: dict[str, list[int]]) -> dict[str, Any]:
+    sums = [0] * len(FIELDS)
+    active = 0
+    for row in bucket.values():
+        if any(row):
+            active += 1
+        for i in range(len(FIELDS)):
+            sums[i] += int(row[i])
+    all_bytes, all_jobs, all_reqs, all_ai, all_img, all_code = sums
+    heavy_min_b = HEAVY_MIN_BYTES if days_count >= 7 else HEAVY_MIN_BYTES // 2
+    heavy_min_r = HEAVY_MIN_REQUESTS if days_count >= 7 else HEAVY_MIN_REQUESTS // 3
+    heavy_count = 0
+    if active >= 2:
+        for row in bucket.values():
+            sb = row[0] / all_bytes if all_bytes else 0.0
+            sr = row[2] / all_reqs if all_reqs else 0.0
+            if (sb > HEAVY_SHARE and row[0] >= heavy_min_b) or (sr > HEAVY_SHARE and row[2] >= heavy_min_r):
+                heavy_count += 1
+    return {
+        "days": days_count,
+        "bytes": all_bytes,
+        "jobs": all_jobs,
+        "requests": all_reqs,
+        "ai": all_ai,
+        "images": all_img,
+        "code": all_code,
+        "active": active,
+        "avg_bytes_day": int(all_bytes // max(1, days_count)),
+        "avg_bytes_user": int(all_bytes // active) if active else 0,
+        "avg_requests_day": round(all_reqs / max(1, days_count), 1),
+        "heavy_count": heavy_count,
+    }
+
+
+def _person_window(row: list[int], summary: dict[str, Any]) -> dict[str, Any]:
+    all_bytes = summary["bytes"]
+    all_reqs = summary["requests"]
+    days_count = summary["days"]
+    active = summary["active"]
+    sb = row[0] / all_bytes if all_bytes else 0.0
+    sr = row[2] / all_reqs if all_reqs else 0.0
+    heavy_min_b = HEAVY_MIN_BYTES if days_count >= 7 else HEAVY_MIN_BYTES // 2
+    heavy_min_r = HEAVY_MIN_REQUESTS if days_count >= 7 else HEAVY_MIN_REQUESTS // 3
+    heavy = active >= 2 and ((sb > HEAVY_SHARE and row[0] >= heavy_min_b)
+                             or (sr > HEAVY_SHARE and row[2] >= heavy_min_r))
+    return {
+        "bytes": int(row[0]),
+        "jobs": int(row[1]),
+        "requests": int(row[2]),
+        "ai": int(row[3]),
+        "images": int(row[4]),
+        "code": int(row[5]),
+        "share": round(sb, 3),
+        "share_requests": round(sr, 3),
+        "heavy": heavy,
+    }
+
+
+def report(extra_addresses: list[str] | None = None) -> dict[str, Any]:
+    """Daily (1d), weekly (7d) and monthly (30d) shares & trends (amounts only, never contents).
+
+    Preserves all legacy keys (`days`, `bytes`, `requests`, `active`, and flat
+    per-person fields) for full compatibility with existing tests and older UIs.
     """
-    week = totals(DAYS)
-    day = totals(1)
-    known: set[str] = set(week) | set(day)
+    now = time.time()
+    keys_30 = _day_keys(MONTH_DAYS, now)
+    set_30 = set(keys_30)
+    set_7 = set(keys_30[-DAYS:])
+    today_key = keys_30[-1]
+
+    day: dict[str, list[int]] = {}
+    week: dict[str, list[int]] = {}
+    month: dict[str, list[int]] = {}
+    last_active: dict[str, str] = {}
+    active_days_7: dict[str, int] = {}
+    active_days_30: dict[str, int] = {}
+    series_map: dict[str, list[int]] = {k: [0] * (len(FIELDS) + 1) for k in keys_30}  # +1 for active users count
+
+    known: set[str] = set()
     for item in extra_addresses or []:
         address = (item or "").strip().lower()
         if address and "@" in address:
             known.add(address)
-    # Also surface every address still present in the durable people book so a
-    # quiet day does not hide someone who used the bot earlier in the window
-    # after a partial prune edge case.
+
     with state.lock:
-        for address in _book():
-            if isinstance(address, str) and "@" in address and config.service_access_allowed(address):
-                known.add(address.strip().lower())
-    all_bytes = sum(row[0] for row in week.values())
-    all_requests = sum(row[2] for row in week.values())
+        for raw_addr, rows in _book().items():
+            address = (raw_addr or "").strip().lower()
+            if not address or not config.service_access_allowed(address):
+                continue
+            if "@" in address:
+                known.add(address)
+            d_tot = [0] * len(FIELDS)
+            w_tot = [0] * len(FIELDS)
+            m_tot = [0] * len(FIELDS)
+            d7_cnt = 0
+            d30_cnt = 0
+            latest = ""
+            for dkey, row in rows.items():
+                vals = [int(v) for v in row[:len(FIELDS)]]
+                if len(vals) < len(FIELDS):
+                    vals.extend([0] * (len(FIELDS) - len(vals)))
+                if not any(vals):
+                    continue
+                if dkey > latest:
+                    latest = dkey
+                if dkey == today_key:
+                    for i in range(len(FIELDS)):
+                        d_tot[i] += vals[i]
+                if dkey in set_7:
+                    d7_cnt += 1
+                    for i in range(len(FIELDS)):
+                        w_tot[i] += vals[i]
+                if dkey in set_30:
+                    d30_cnt += 1
+                    srow = series_map[dkey]
+                    for i in range(len(FIELDS)):
+                        m_tot[i] += vals[i]
+                        srow[i] += vals[i]
+                    srow[len(FIELDS)] += 1
+            if any(d_tot):
+                day[address] = d_tot
+            if any(w_tot):
+                week[address] = w_tot
+            if any(m_tot):
+                month[address] = m_tot
+            if latest:
+                last_active[address] = latest
+            active_days_7[address] = d7_cnt
+            active_days_30[address] = d30_cnt
+
+    known |= set(month) | set(week) | set(day)
+    win_day = _window_summary(1, day)
+    win_week = _window_summary(DAYS, week)
+    win_month = _window_summary(MONTH_DAYS, month)
+
+    all_bytes = win_week["bytes"]
+    all_requests = win_week["requests"]
     active = sum(1 for row in week.values() if row[0] or row[2])
     people = []
     zero = [0] * len(FIELDS)
 
     def sort_key(address: str) -> tuple:
-        row = week.get(address, zero)
-        return (-int(row[0]), -int(row[2]), address)
+        row_w = week.get(address, zero)
+        row_m = month.get(address, zero)
+        return (-int(row_w[0]), -int(row_w[2]), -int(row_m[0]), address)
 
     for address in sorted(known, key=sort_key):
         if not config.service_access_allowed(address):
             continue
-        row = week.get(address, zero)
-        today = day.get(address, zero)
-        share_bytes = row[0] / all_bytes if all_bytes else 0.0
-        share_requests = row[2] / all_requests if all_requests else 0.0
-        heavy = active >= 2 and ((share_bytes > HEAVY_SHARE and row[0] >= HEAVY_MIN_BYTES)
-                                 or (share_requests > HEAVY_SHARE and row[2] >= HEAVY_MIN_REQUESTS))
-        # Miniapp line is labeled Hoy/Today: jobs/ai/today are calendar-day only.
-        # period_* keep the 7-day totals used for share and heavy.
+        row_d = day.get(address, zero)
+        row_w = week.get(address, zero)
+        row_m = month.get(address, zero)
+        pw_day = _person_window(row_d, win_day)
+        pw_week = _person_window(row_w, win_week)
+        pw_month = _person_window(row_m, win_month)
+        share_bytes = row_w[0] / all_bytes if all_bytes else 0.0
+        share_requests = row_w[2] / all_requests if all_requests else 0.0
+        heavy = active >= 2 and ((share_bytes > HEAVY_SHARE and row_w[0] >= HEAVY_MIN_BYTES)
+                                 or (share_requests > HEAVY_SHARE and row_w[2] >= HEAVY_MIN_REQUESTS))
         people.append({
             "address": address,
-            "bytes": int(row[0]),
-            "jobs": int(today[1]),
-            "requests": int(today[2]),
-            "ai": int(today[3]),
-            "images": int(today[4]),
-            "code": int(today[5]),
+            "bytes": int(row_w[0]),
+            "jobs": int(row_d[1]),
+            "requests": int(row_d[2]),
+            "ai": int(row_d[3]),
+            "images": int(row_d[4]),
+            "code": int(row_d[5]),
             "share": round(share_bytes, 3),
             "share_requests": round(share_requests, 3),
             "heavy": heavy,
-            "today": int(today[0]),
-            "period_bytes": int(row[0]),
-            "period_jobs": int(row[1]),
-            "period_requests": int(row[2]),
-            "period_ai": int(row[3]),
+            "today": int(row_d[0]),
+            "period_bytes": int(row_w[0]),
+            "period_jobs": int(row_w[1]),
+            "period_requests": int(row_w[2]),
+            "period_ai": int(row_w[3]),
+            "month_bytes": int(row_m[0]),
+            "month_jobs": int(row_m[1]),
+            "month_requests": int(row_m[2]),
+            "month_ai": int(row_m[3]),
+            "windows": {"day": pw_day, "week": pw_week, "month": pw_month},
+            "last_active": last_active.get(address, ""),
+            "active_days_7": int(active_days_7.get(address, 0)),
+            "active_days_30": int(active_days_30.get(address, 0)),
             "over": over_budget(address),
             "admin": admin.is_admin(address),
         })
-    return {"days": DAYS, "bytes": all_bytes, "requests": all_requests, "active": active, "people": people,
-            "budget_mb": int(state.setting("user_daily_mb")), "max_jobs": int(state.setting("user_jobs")),
-            "paused": bool(state.flag("queue_paused")), "limited": sorted(state.flag("limited") or []), "ai": _ai_rules()}
+
+    series = [
+        {
+            "day": dkey,
+            "bytes": int(series_map[dkey][0]),
+            "jobs": int(series_map[dkey][1]),
+            "requests": int(series_map[dkey][2]),
+            "ai": int(series_map[dkey][3]),
+            "images": int(series_map[dkey][4]),
+            "code": int(series_map[dkey][5]),
+            "active": int(series_map[dkey][6]),
+        }
+        for dkey in keys_30
+    ]
+
+    return {
+        "days": DAYS,
+        "retention_days": RETENTION_DAYS,
+        "bytes": all_bytes,
+        "requests": all_requests,
+        "active": active,
+        "total_people": len(people),
+        "people": people,
+        "windows": {"day": win_day, "week": win_week, "month": win_month},
+        "series": series,
+        "host_limits": _host_limits(),
+        "budget_mb": int(state.setting("user_daily_mb")),
+        "max_jobs": int(state.setting("user_jobs")),
+        "paused": bool(state.flag("queue_paused")),
+        "limited": sorted(state.flag("limited") or []),
+        "ai": _ai_rules(),
+    }
 
 
 def _ai_rules() -> dict[str, int]:
@@ -223,4 +421,3 @@ def clear() -> None:
         else:
             state.data["people"] = {}
     state.save()
-

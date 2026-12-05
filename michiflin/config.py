@@ -189,8 +189,8 @@ MEDIA_PROXY = env("MEDIA_PROXY")
 WEB_PROXY = env("WEB_PROXY", MEDIA_PROXY)
 YTDLP_COOKIES = env("YTDLP_COOKIES")
 
-# The owner may discard completed local download copies, not pending delivery bytes.
-RETAIN_DOWNLOADED_MEDIA = env("RETAIN_DOWNLOADED_MEDIA", "1") != "0"
+# Discard completed local download copies by default so media is non-persistent across handovers.
+RETAIN_DOWNLOADED_MEDIA = env("RETAIN_DOWNLOADED_MEDIA", "0") != "0"
 
 # Runtime paths.
 CONFIG_DIR = Path(env("CONFIG_DIR", str(Path.home() / ".config" / APP_NAME)))
@@ -225,10 +225,11 @@ def private_dir(path: Path) -> Path:
     return path
 
 
-# Storage and download limits (permissive; disk space is checked live).
-MAX_FILE_BYTES = env_int("MAX_FILE_MB", 4096) * MIB
-MAX_QUEUE_BYTES = env_int("MAX_QUEUE_MB", 12288) * MIB
-MIN_FREE_DISK_BYTES = env_int("MIN_FREE_DISK_MB", 1536) * MIB
+# Storage and host-saturation limits (shared across all users; disk space is checked live).
+MAX_FILE_BYTES = env_int("MAX_FILE_MB", 1024) * MIB
+MAX_QUEUE_BYTES = env_int("MAX_QUEUE_MB", 4096) * MIB
+MAX_FILEKIT_BYTES = env_int("MAX_FILEKIT_MB", 2048) * MIB
+MIN_FREE_DISK_BYTES = env_int("MIN_FREE_DISK_MB", 2048) * MIB
 MAX_MEDIA_MINUTES = env_int("MAX_DURATION_MINUTES", 0)
 MAX_PAGE_BYTES = env_int("MAX_WEB_PREVIEW_MB", 8) * MIB
 MAX_DOCUMENT_BYTES = env_int("MAX_AI_DOCUMENT_MB", 20) * MIB
@@ -275,6 +276,8 @@ DEFAULTS = {
 if INVITE_AUTO_ACCESS:
     DEFAULTS.update({
         "user_jobs": env_int("USER_MAX_JOBS", 5),
+        "user_daily_mb": env_int("USER_DAILY_MB", 0),
+        "daily_cap_mb": env_int("MAIL_SAFETY_CAP_MB", 0),
         "ai_daily": env_int("USER_AI_DAILY", 0),
         "image_daily": env_int("USER_IMAGE_DAILY", 0),
         "code_daily": env_int("USER_CODE_DAILY", 0),

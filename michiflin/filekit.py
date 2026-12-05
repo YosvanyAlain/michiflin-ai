@@ -90,8 +90,25 @@ def error_text(code: str, locale: str) -> str:
 
 _locks_lock = threading.Lock()
 _locks: dict[str, _WorkspaceLock] = {}
+_staging_lock = threading.Lock()
+_staging_bytes: int = 0
 _OBJECT = re.compile(r"^[0-9a-f]{32}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f/\\]")
+
+
+def total_bytes(base: Path | None = None) -> int:
+    """Total bytes currently stored across ALL temporary File Kit workspaces."""
+    root = base or (config.JOB_ROOT / "_filekit")
+    total = 0
+    if not root.exists():
+        return 0
+    for item in root.rglob("*"):
+        try:
+            if item.is_file() and not item.is_symlink():
+                total += item.stat().st_size
+        except OSError:
+            continue
+    return total
 
 
 def _name(value: Any) -> str:
@@ -300,11 +317,16 @@ class Workspace:
 
     def _stage(self, source: BinaryIO, combined: Any = None) -> tuple[str, int, str]:
         """A failed/paused copy never publishes a partial file."""
+        global _staging_bytes
         identity = uuid.uuid4().hex
         temporary = self.objects / (identity + ".part")
         final = self.objects / identity
         count = 0
+        reserved = 0
         digest = hashlib.sha256()
+        cap_shared = int(getattr(config, "MAX_FILEKIT_BYTES", 0) or 0)
+        base_root = self.root.parent
+        baseline = total_bytes(base_root) if cap_shared > 0 else 0
         try:
             with temporary.open("xb") as target:
                 os.chmod(temporary, 0o600)
@@ -313,9 +335,18 @@ class Workspace:
                     block = source.read(1024 * 1024)
                     if not block:
                         break
-                    count += len(block)
+                    blen = len(block)
+                    count += blen
                     if count > config.MAX_FILE_BYTES:
                         raise FileKitError("input_limit")
+                    if cap_shared > 0:
+                        if count % (16 * 1024 * 1024) < blen:
+                            baseline = max(0, total_bytes(base_root) - count + blen)
+                        with _staging_lock:
+                            if baseline + _staging_bytes + blen > cap_shared:
+                                raise FileKitError("disk_full")
+                            _staging_bytes += blen
+                            reserved += blen
                     if shutil.disk_usage(self.root).free < config.MIN_FREE_DISK_BYTES:
                         raise FileKitError("disk_full")
                     digest.update(block)
@@ -333,6 +364,10 @@ class Workspace:
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
+        finally:
+            if reserved:
+                with _staging_lock:
+                    _staging_bytes = max(0, _staging_bytes - reserved)
 
     def _transaction(self, label: str, plan: Any) -> None:
         with self.lock, self._db() as db:

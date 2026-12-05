@@ -128,7 +128,7 @@ class TestMultiRelayIdentity:
 class TestGroupAutoLeave:
     def test_workflow_disables_public_groups_and_enables_auto_leave(self):
         wf = (ROOT / ".github" / "workflows" / "michiflin.yml").read_text()
-        assert 'MINIAPP_RELEASE: "ui-premium-20261204-v15"' in wf
+        assert 'MINIAPP_RELEASE: "ui-premium-20261205-v16"' in wf
         assert 'GROUP_PUBLIC_TOOLS: "0"' in wf
         assert 'AUTO_LEAVE_GROUPS: "1"' in wf
 
@@ -287,7 +287,7 @@ class TestModularPackage:
     def test_version_and_modular_xdc_entries(self, monkeypatch, tmp_path):
         import michiflin
         from michiflin import config, miniapp
-        assert michiflin.__version__ == "6.2.0"
+        assert michiflin.__version__ == "6.2.1"
         monkeypatch.setattr(config, "TEMP_ROOT", tmp_path)
         xdc = miniapp.build()
         assert xdc.exists()
