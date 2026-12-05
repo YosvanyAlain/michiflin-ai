@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import secrets
 import socket
 import threading
@@ -27,6 +28,10 @@ HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7",
     "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
 }
 # Pre-accepted consent cookies for common consent walls (Google/YouTube and generic CMPs).
 CONSENT_COOKIES = [
@@ -125,6 +130,41 @@ def cookie_jar() -> requests.cookies.RequestsCookieJar:
 def _blocked(address: str) -> bool:
     """Treat only globally routable unicast addresses as public."""
     return not egress._public(address)
+
+
+_BARE_HOST_RE = re.compile(
+    r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#].*)?$",
+    re.I,
+)
+
+
+def normalize_url(raw: str) -> str:
+    """Add https:// to bare domain inputs and unwrap safe search-redirect wrappers."""
+    text = str(raw or "").strip()
+    if not text or any(ch.isspace() for ch in text):
+        return text
+    if "://" not in text and ":" not in text.split("/", 1)[0]:
+        if _BARE_HOST_RE.fullmatch(text):
+            text = "https://" + text
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return text
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    if parsed.scheme in {"http", "https"} and parsed.query:
+        from urllib.parse import parse_qs
+        qs = parse_qs(parsed.query)
+        target = ""
+        if (host == "bing.com" or host.endswith(".bing.com")) and path == "/news/apiclick.aspx":
+            target = (qs.get("url") or [""])[0].strip()
+        elif (host == "duckduckgo.com" or host.endswith(".duckduckgo.com")) and path in {"/l", "/l/"}:
+            target = (qs.get("uddg") or [""])[0].strip()
+        elif (host == "google.com" or host.endswith(".google.com")) and path == "/url":
+            target = ((qs.get("url") or qs.get("q") or [""])[0]).strip()
+        if target.startswith(("http://", "https://")) and len(target) <= 4096:
+            return target
+    return text
 
 
 def validate_public_url(url: str) -> str:

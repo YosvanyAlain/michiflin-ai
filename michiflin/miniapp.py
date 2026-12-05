@@ -2332,6 +2332,7 @@ def op_read(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     try:
         from . import net
 
+        url = net.normalize_url(url)
         net.validate_public_url(url)
         loaded = (reader.cached(url) if number > 1 else None) or reader.load(url)
     except reader.NotHtml:

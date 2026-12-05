@@ -361,9 +361,11 @@ def prune_history(max_age: int = 3600, per_chat: int = 400, keep: set[int] | Non
 
 
 _MISSING_RPC_RE = re.compile(
-    r"does not exist|not found|special message|can not load special|no such (?:message|chat)",
+    r"does not exist|not found|special message|can ?not load|failed to load message|"
+    r"no such (?:message|chat)|query ?returned ?no ?rows|is deleted|invalid message",
     re.I,
 )
+_cleanup_warned_at = -1e9
 
 
 def _is_missing_rpc_error(exc: Exception) -> bool:
@@ -438,5 +440,10 @@ def discard_delivered_media(message_ids: list[int], *, include_archives: bool = 
                         continue
             return removed
     except Exception as exc:
-        log.warning("local media cleanup deferred (%s)", type(exc).__name__)
+        global _cleanup_warned_at
+        now = time.monotonic()
+        if now - _cleanup_warned_at >= 3600:
+            _cleanup_warned_at = now
+            short = re.sub(r"\s+", " ", str(exc))[:140]
+            log.warning("local media cleanup deferred (%s: %s)", type(exc).__name__, short)
         return 0

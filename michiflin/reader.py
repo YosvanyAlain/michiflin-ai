@@ -168,6 +168,9 @@ class _ChallengeProbe(HTMLParser):
             return
         if self.in_title and len(self.title) < 4:
             self.title.append(data[:250])
+        stripped = data.strip()
+        if stripped:
+            self.total_visible = getattr(self, "total_visible", 0) + len(stripped)
         if self.size < 2500:
             part = data[:2500 - self.size]
             self.text.append(part)
@@ -184,10 +187,14 @@ _CHALLENGE_TEXT = re.compile(
 
 def _challenge_markup(markup: str) -> bool:
     # Inspect only a bounded prefix, before parsing or requesting thumbnails.
+    # Real CAPTCHA/verification interstitials are short; never falsely flag full articles
+    # (> 4,500 visible chars) that happen to mention verification or CAPTCHA concepts.
     try:
         probe = _ChallengeProbe()
         probe.feed(markup[:200_000])
         probe.close()
+        if getattr(probe, "total_visible", 0) > 4500:
+            return False
         title = " ".join(probe.title).strip().casefold().rstrip(". !")
         return bool(title in {"just a moment", "attention required", "captcha", "verificación de seguridad"}
                     or _CHALLENGE_TEXT.search(" ".join(probe.text)))
@@ -240,7 +247,7 @@ def _tiny_image(source: str) -> str:
         _image_slots.release()
 
 
-def _remove_junk(soup) -> None:
+def _remove_junk(soup, *, gentle: bool = False) -> None:
     # Retain an ordinary <img> fallback inside <picture>, or remember a source
     # candidate if it only has a data-URI placeholder. <source> itself is not
     # sent to the client and never causes a network request there.
@@ -261,16 +268,26 @@ def _remove_junk(soup) -> None:
     for node in soup.find_all(True):
         if getattr(node, "decomposed", False) or node.name in {"html", "body", "main", "article"}:
             continue
+        # Never discard a wrapper that encloses the main article/content node.
+        if node.find(["article", "main"]):
+            continue
         attrs = getattr(node, "attrs", None) or {}
-        marker = " ".join([str(attrs.get("id", ""))] + [str(item) for item in attrs.get("class", []) or []])
-        role = str(attrs.get("role", "")).lower()
         style = str(attrs.get("style", "")).replace(" ", "").lower()
         hidden = "display:none" in style or "visibility:hidden" in style or attrs.get("aria-hidden") == "true" or "hidden" in attrs
+        if gentle:
+            if hidden:
+                node.decompose()
+            continue
+        marker = " ".join([str(attrs.get("id", ""))] + [str(item) for item in attrs.get("class", []) or []])
+        role = str(attrs.get("role", "")).lower()
         junk = role in {"dialog", "alertdialog", "banner", "navigation", "complementary"} or (marker.strip() and JUNK_PATTERN.search(marker))
         if hidden or (junk and len(node.get_text(" ", strip=True)) < 1500):
             node.decompose()
     for node in soup.find_all(["header", "footer", "nav", "aside"]):
         if getattr(node, "decomposed", False):
+            continue
+        if node.find(["article", "main"]):
+            node.unwrap()
             continue
         # Author and date inside an article are content, not the site's menu.
         if node.name in {"header", "footer"} and node.find_parent(["article", "main"]):
@@ -320,7 +337,12 @@ def _clean(soup, base: str, images: bool, image_budget: list[int]) -> None:
 
 
 def _main(soup):
-    for selector in ["article", "main", "[role=main]", "#content", "#main", ".post-content", ".entry-content", ".article-body", ".content"]:
+    for selector in [
+        "article", "main", "[role=main]", "[itemprop='articleBody']",
+        "#content", "#main", ".post-content", ".entry-content", ".article-body",
+        ".article-content", ".story-body", ".single-content", ".news-content",
+        ".td-post-content", ".content",
+    ]:
         found = soup.select(selector)
         if found:
             best = max(found, key=lambda node: len(node.get_text(" ", strip=True)))
@@ -410,9 +432,73 @@ def decode_page(data: bytes, content_type: str) -> str:
         return data.decode("cp1252", errors="replace")
 
 
+def _parse_feed_xml(url: str, markup: str) -> Page | None:
+    """Render RSS/Atom XML feeds as a clean list of links and summaries."""
+    try:
+        from defusedxml import ElementTree as ET
+        root = ET.fromstring(markup.encode("utf-8", errors="replace"))
+    except Exception:
+        return None
+    tag = root.tag.rsplit("}", 1)[-1].lower()
+    entries: list[tuple[str, str, str]] = []
+    feed_title = ""
+    if tag == "rss" or root.find("./channel") is not None:
+        ch = root.find("./channel")
+        if ch is None:
+            return None
+        feed_title = compact(ch.findtext("title") or "", 200)
+        for item in ch.findall("./item")[:60]:
+            t = compact(html.unescape(item.findtext("title") or ""), 200)
+            link = _url(url, item.findtext("link") or "")
+            desc = compact(re.sub(r"<[^>]+>", " ", html.unescape(item.findtext("description") or "")), 300)
+            if t or desc:
+                entries.append((t or link, link, desc))
+    elif tag == "feed":
+        ns_match = re.match(r"^(\{[^}]+\})", root.tag)
+        ns = ns_match.group(1) if ns_match else ""
+        feed_title = compact(root.findtext(f"{ns}title") or "", 200)
+        for item in root.findall(f"{ns}entry")[:60]:
+            t = compact(html.unescape(item.findtext(f"{ns}title") or ""), 200)
+            link = ""
+            for ln in item.findall(f"{ns}link"):
+                href = _url(url, ln.attrib.get("href") or "")
+                if href and ln.attrib.get("rel", "alternate") in {"", "alternate"}:
+                    link = href
+                    break
+            desc = compact(re.sub(r"<[^>]+>", " ", html.unescape(item.findtext(f"{ns}summary") or item.findtext(f"{ns}content") or "")), 300)
+            if t or desc:
+                entries.append((t or link, link, desc))
+    else:
+        return None
+    if not entries:
+        return None
+    blocks: list[str] = []
+    plain: list[str] = []
+    for title_e, link_e, desc_e in entries:
+        head = f'<a href="{html.escape(_href(link_e), quote=True)}"><b>{html.escape(title_e)}</b></a>' if link_e else f"<b>{html.escape(title_e)}</b>"
+        body = f"<br>{html.escape(desc_e)}" if desc_e else ""
+        blocks.append(f"<p>{head}{body}</p>")
+        plain.append(f"{title_e}\n{desc_e}".strip())
+    return Page(url=url, title=feed_title or unlinked(host_of(url)), blocks=blocks, text="\n\n".join(plain))
+
+
+def _parse_plain_text(url: str, text_body: str) -> Page:
+    clean = clean_text(text_body)
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", clean) if p.strip()]
+    blocks = [f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs]
+    return Page(url=url, title=unlinked(host_of(url)), blocks=blocks, text=clean)
+
+
 def parse(url: str, markup: str, image_budget: list[int] | None = None) -> Page:
     from bs4 import BeautifulSoup
 
+    stripped_head = markup.lstrip()[:200].lower()
+    if stripped_head.startswith(("<?xml", "<rss", "<feed")):
+        feed_page = _parse_feed_xml(url, markup)
+        if feed_page is not None:
+            return feed_page
+
+    budget = image_budget if image_budget is not None else [IMAGE_ATTEMPTS]
     soup = BeautifulSoup(markup, "lxml")
     title = compact(soup.title.get_text(" ", strip=True) if soup.title else "", 200)
     meta = soup.find("meta", attrs={"name": "description"}) or soup.find("meta", attrs={"property": "og:description"})
@@ -422,9 +508,16 @@ def parse(url: str, markup: str, image_budget: list[int] | None = None) -> Page:
     images = state.setting("reader_images") == "low"
     _remove_junk(soup)
     main = _main(soup)
+    # If aggressive class-based junk removal emptied a valid page, retry gently.
+    if len(main.get_text(" ", strip=True)) < 120 and not main.find("img"):
+        gentle_soup = BeautifulSoup(markup, "lxml")
+        _remove_junk(gentle_soup, gentle=True)
+        gentle_main = _main(gentle_soup)
+        if len(gentle_main.get_text(" ", strip=True)) > len(main.get_text(" ", strip=True)) + 60:
+            main = gentle_main
     # Do not fetch tracking images from menus or unrelated page sections. A
     # browser fallback shares the same attempt budget as the first fetch.
-    _clean(main, url, images, image_budget if image_budget is not None else [IMAGE_ATTEMPTS])
+    _clean(main, url, images, budget)
     heading = main.find("h1")
     if (title and heading and compact(heading.get_text(" ", strip=True), 200).casefold() == title.casefold()
             and not heading.find(["a", "img"])):
@@ -437,6 +530,9 @@ def parse(url: str, markup: str, image_budget: list[int] | None = None) -> Page:
     blocks = _split_blocks(markup_out)
     text = clean_text(main.get_text("\n", strip=True))
     text = re.sub(r"(?<=[(\[«¿¡])\n|\n(?=[.,;:!?)\]»%])", "", text)
+    if not text and not blocks and description:
+        blocks = [f"<p>{html.escape(description)}</p>"]
+        text = description
     return Page(url=url, title=title or unlinked(host_of(url)), description=description, blocks=blocks, text=text, nav=nav)
 
 
@@ -562,30 +658,37 @@ def load(url: str, force_browser: bool = False) -> Page:
     if _site_paused(url):
         raise ValueError("rate_limited")
     key = _cache_key(url)
-    final_url, markup = url, ""
+    final_url, markup, plain_text = url, "", False
     if not force_browser:
         response = net.fetch(url, stream=True, timeout=(15, 40), retry_blocked=False)
         try:
             content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+            disposition = str(response.headers.get("content-disposition", "") or "").lower()
             if response.status_code == 429:
                 _pause_site(url)
                 _pause_site(response.url)
             if response.status_code >= 400:
                 raise ValueError(f"http_{response.status_code}")
-            if content_type and "html" not in content_type and "xml" not in content_type:
+            is_plain = content_type in {"text/plain", "text/markdown"} and "attachment" not in disposition
+            if content_type and "html" not in content_type and "xml" not in content_type and not is_plain:
                 raise NotHtml(content_type)
-            data = net.read_limited(response, MAX_PAGE_BYTES)
+            cap = min(MAX_PAGE_BYTES, 512 * 1024) if is_plain else MAX_PAGE_BYTES
+            data = net.read_limited(response, cap)
             final_url = response.url
             markup = decode_page(data, response.headers.get("content-type", ""))
+            plain_text = is_plain
         finally:
             response.close()
-        if _challenge_markup(markup):
+        if not plain_text and _challenge_markup(markup):
             _pause_site(url)
             _pause_site(final_url)
             raise ValueError("challenge")
     image_budget = [IMAGE_ATTEMPTS]
-    page = parse(final_url, markup, image_budget) if markup else Page(url=final_url)
-    weak = len(page.text) < 500 or bool(re.search(r"enable javascript|habilita javascript", page.text[:2000], re.I))
+    if plain_text:
+        page = _parse_plain_text(final_url, markup)
+    else:
+        page = parse(final_url, markup, image_budget) if markup else Page(url=final_url)
+    weak = (not plain_text) and (len(page.text) < 500 or bool(re.search(r"enable javascript|habilita javascript", page.text[:2000], re.I)))
     if weak and browser.available():
         try:
             rendered_url, rendered = browser.render(final_url)

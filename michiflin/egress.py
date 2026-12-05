@@ -190,6 +190,8 @@ def _resolve_public(host: str, port: int) -> list[tuple[int, int, int, str, tupl
     # returned connection target is numeric and already vetted.
     if not candidates or any("%" in item[4][0] or not _public(item[4][0]) for item in candidates):
         raise EgressError("private")
+    # Prefer IPv4 on dual-stack hosts so IPv4-only runners avoid ENETUNREACH delays.
+    candidates.sort(key=lambda item: 0 if item[0] == socket.AF_INET else 1)
     return candidates
 
 

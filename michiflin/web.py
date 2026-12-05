@@ -37,6 +37,15 @@ def url_error(exc: Exception, locale: str) -> str:
     if code == "challenge":
         return tr(locale, "⚠️ El sitio solicita una verificación. No se intentó eludirla.",
                   "⚠️ The site requested verification. No attempt was made to bypass it.")
+    if code == "http_403":
+        return tr(locale, "⚠️ El sitio bloqueó el acceso automático (error 403). Algunos sitios restringen servidores externos.",
+                  "⚠️ The site blocked automated access (error 403). Some sites restrict external servers.")
+    if code in {"http_404", "http_410"}:
+        return tr(locale, f"⚠️ Esa página no existe o fue eliminada (error {code[5:]}).",
+                  f"⚠️ That page does not exist or was removed (error {code[5:]}).")
+    if code == "http_451":
+        return tr(locale, "⚠️ El sitio no está disponible por restricción regional (error 451).",
+                  "⚠️ The site is unavailable due to regional restriction (error 451).")
     if code.startswith("http_"):
         return tr(locale, f"⚠️ El sitio respondió con error {code[5:]}.", f"⚠️ The site answered with error {code[5:]}.")
     if isinstance(exc, requests.Timeout):
@@ -76,6 +85,7 @@ def _probe_for_routing(url: str) -> files.FileInfo:
 
 def route(chat_id: int, url: str, locale: str) -> None:
     """Plain URL: media card for streaming sites, file card for files, reader view for pages."""
+    url = net.normalize_url(url)
     try:
         net.validate_public_url(url)
     except ValueError as exc:
@@ -102,6 +112,7 @@ def route(chat_id: int, url: str, locale: str) -> None:
 
 
 def read(chat_id: int, url: str, locale: str, page: int = 1) -> None:
+    url = net.normalize_url(url)
     cached = reader.cached(url) if page > 1 else None
     progress.phase(f"🌐 Abriendo {unlinked(host_of(url))}…", f"🌐 Opening {unlinked(host_of(url))}…")
     try:

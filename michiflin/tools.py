@@ -155,12 +155,259 @@ def _ddgs_text(query: str, locale: str, limit: int) -> list[Result]:
     return found[:limit]
 
 
+_EXA_SEARCH_URL = "https://mcp.exa.ai/mcp"
+_EXA_SEARCH_USAGE = "exa:free-mcp"
+_BING_RSS_URL = "https://www.bing.com/search"
+_BING_RSS_USAGE = "bing:rss"
+_BING_NEWS_RSS_URL = "https://www.bing.com/news/search"
+_BING_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+}
 _FREE_SEARCH_URL = "https://api.you.com/mcp/free"
 _FREE_SEARCH_USAGE = "you:free-mcp"
-# The advertised keyless limit is 100 requests/day. Keep a margin for shared
-# usage and diagnostic calls; count attempts rather than only successes.
+# The advertised keyless limit for You.com MCP is 100 requests/day. Keep a
+# safety margin; You.com MCP is now only a last-resort fallback behind Exa MCP
+# and Bing RSS so standard and advanced (You.com keyed API) stay independent.
 _FREE_SEARCH_DAILY = 90
 _MCP_MAX_RESPONSE = 2 * 1024 * 1024
+_EXA_ENTRY_SPLIT = re.compile(r"\n+---\n+|\n+(?=Title:\s)")
+_EXA_MD_NOISE = re.compile(r"[#*_`>\[\]]+")
+
+
+def _valid_result_url(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme in {"http", "https"} and bool(parts.hostname) and not parts.username and not parts.password
+
+
+def _canon_url(url: str) -> str:
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    path = parts.path.rstrip("/") or "/"
+    return f"{host}{path}?{parts.query}" if parts.query else f"{host}{path}"
+
+
+def _provider_in_cooldown(key: str, *, clear_legacy_burst: bool = False, daily_cap: int = 0) -> str:
+    """Return 'limited' or 'unavailable' if key is cooling down, else ''."""
+    until = state.cooldown_until(key)
+    if not until:
+        return ""
+    reason = state.cooldown_reason(key)
+    if (clear_legacy_burst and reason == "limited" and until - time.time() > 600
+            and (not daily_cap or state.usage_today(key) < daily_cap)):
+        state.set_cooldown(key, 0, "")
+        return ""
+    return "limited" if reason in {"limited", "quota"} else "unavailable"
+
+
+def _bing_rss_search(query: str, locale: str, limit: int) -> tuple[list[Result], str]:
+    """Official Bing XML RSS search feed — keyless, fast, direct destination URLs."""
+    cooling = _provider_in_cooldown(_BING_RSS_USAGE)
+    if cooling:
+        return [], cooling
+    lang = "en" if locale == "en" else "es"
+    mkt = "en-US" if locale == "en" else "es-419"
+    headers = {**_BING_HEADERS, "Accept-Language": "en-US,en;q=0.9" if lang == "en" else "es-419,es;q=0.9,en;q=0.6"}
+    try:
+        response = requests.get(
+            _BING_RSS_URL,
+            params={"q": query, "format": "rss", "count": min(20, max(10, limit + 2)), "setlang": lang, "mkt": mkt},
+            headers=headers, timeout=(6, 12), allow_redirects=False, stream=True,
+        )
+        try:
+            status = int(response.status_code)
+            if status == 429:
+                state.set_cooldown(_BING_RSS_USAGE, _retry_after_seconds(response.headers, 120), "limited")
+                return [], "limited"
+            if status != 200:
+                state.set_cooldown(_BING_RSS_USAGE, 30, "unavailable")
+                return [], "unavailable"
+            raw = bytearray()
+            for part in response.iter_content(65536):
+                raw.extend(part)
+                if len(raw) > _MCP_MAX_RESPONSE:
+                    state.set_cooldown(_BING_RSS_USAGE, 30, "unavailable")
+                    return [], "unavailable"
+        finally:
+            response.close()
+        root = ET.fromstring(bytes(raw))
+    except (requests.RequestException, ET.ParseError, ValueError):
+        state.set_cooldown(_BING_RSS_USAGE, 25, "unavailable")
+        return [], "unavailable"
+    found: list[Result] = []
+    seen: set[str] = set()
+    items = root.findall("./channel/item")
+    for item in items:
+        url = (item.findtext("link") or "").strip()
+        title = unescape(item.findtext("title") or "").strip()
+        desc = unescape(item.findtext("description") or "").strip()
+        if not url or not _valid_result_url(url) or not _relevant(url, title, query):
+            continue
+        key = _canon_url(url)
+        if key in seen:
+            continue
+        seen.add(key)
+        date_str = _parse_rss_date(item.findtext("pubDate") or "")
+        found.append(Result(compact(title, 140), url, compact(desc, 260), "Bing", date_str))
+        if len(found) >= limit:
+            break
+    return found, ("ok" if found else "empty")
+
+
+def _parse_rss_date(raw: str) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    try:
+        dt = parsedate_to_datetime(text)
+        return dt.strftime("%Y-%m-%d")
+    except Exception:
+        m = re.match(r"(\d{4}-\d{2}-\d{2})", text)
+        return m.group(1) if m else ""
+
+
+def _parse_exa_text(text: str, query: str, limit: int) -> list[Result]:
+    found: list[Result] = []
+    seen: set[str] = set()
+    for block in _EXA_ENTRY_SPLIT.split(text.strip()):
+        tm = re.search(r"^Title:\s*(.+)$", block, re.M)
+        um = re.search(r"^URL:\s*(https?://\S+)$", block, re.M)
+        if not tm or not um:
+            continue
+        title = tm.group(1).strip()
+        url = um.group(1).strip().rstrip(".,);")
+        if not _valid_result_url(url) or not _relevant(url, title, query):
+            continue
+        key = _canon_url(url)
+        if key in seen:
+            continue
+        seen.add(key)
+        pm = re.search(r"^Published:\s*(.+)$", block, re.M)
+        pub_raw = pm.group(1).strip() if pm else ""
+        date_str = pub_raw[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", pub_raw) else ""
+        hm = re.search(r"^(?:Highlights|Text|Summary):\s*(.+)$", block, re.M | re.S)
+        snippet_raw = hm.group(1) if hm else ""
+        snippet_lines = [
+            _EXA_MD_NOISE.sub(" ", ln).strip(" -\t")
+            for ln in snippet_raw.splitlines()
+            if ln.strip() and not ln.strip().startswith(("http://", "https://"))
+        ]
+        snippet = compact(" · ".join(ln for ln in snippet_lines if len(ln) > 12)[:400], 260)
+        found.append(Result(compact(title, 140), url, snippet, "Exa", date_str))
+        if len(found) >= limit:
+            break
+    return found
+
+
+def _exa_search(query: str, locale: str, limit: int) -> tuple[list[Result], str]:
+    """Official keyless Exa public MCP search (single stateless JSON-RPC POST)."""
+    del locale
+    cooling = _provider_in_cooldown(_EXA_SEARCH_USAGE)
+    if cooling:
+        return [], cooling
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "web_search_exa",
+            "arguments": {"query": query, "numResults": min(15, max(5, limit))},
+        },
+    }
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", **UA}
+    try:
+        response = requests.post(
+            _EXA_SEARCH_URL, headers=headers, json=payload,
+            timeout=(6, 14), allow_redirects=False, stream=True,
+        )
+        try:
+            status = int(response.status_code)
+            if status == 429:
+                state.set_cooldown(_EXA_SEARCH_USAGE, _retry_after_seconds(response.headers, 120), "limited")
+                return [], "limited"
+            if status != 200:
+                state.set_cooldown(_EXA_SEARCH_USAGE, 30, "unavailable")
+                return [], "unavailable"
+            raw_bytes = bytearray()
+            for part in response.iter_content(65536):
+                raw_bytes.extend(part)
+                if len(raw_bytes) > _MCP_MAX_RESPONSE:
+                    state.set_cooldown(_EXA_SEARCH_USAGE, 30, "unavailable")
+                    return [], "unavailable"
+            ctype = str(response.headers.get("Content-Type", "")).lower()
+        finally:
+            response.close()
+        raw = raw_bytes.decode("utf-8", errors="replace")
+        if "text/event-stream" in ctype:
+            events = [ln[5:].strip() for ln in raw.splitlines() if ln.startswith("data:")]
+            decoded = None
+            for ev in reversed(events):
+                try:
+                    cand = json.loads(ev)
+                except ValueError:
+                    continue
+                if isinstance(cand, dict) and cand.get("id") == 1:
+                    decoded = cand
+                    break
+        else:
+            decoded = json.loads(raw)
+        if not isinstance(decoded, dict):
+            state.set_cooldown(_EXA_SEARCH_USAGE, 25, "unavailable")
+            return [], "unavailable"
+        if decoded.get("error"):
+            detail = str(decoded["error"])[:2000]
+            if re.search(r"quota|daily limit", detail, re.I):
+                state.set_cooldown(_EXA_SEARCH_USAGE, 6 * 3600, "quota")
+                return [], "limited"
+            if _SEARCH_CHALLENGE.search(detail):
+                state.set_cooldown(_EXA_SEARCH_USAGE, 120, "limited")
+                return [], "limited"
+            state.set_cooldown(_EXA_SEARCH_USAGE, 25, "unavailable")
+            return [], "unavailable"
+        result = decoded.get("result")
+        if not isinstance(result, dict):
+            state.set_cooldown(_EXA_SEARCH_USAGE, 25, "unavailable")
+            return [], "unavailable"
+        if result.get("isError"):
+            detail = str(result.get("content", ""))[:2000]
+            if re.search(r"quota|daily limit", detail, re.I):
+                state.set_cooldown(_EXA_SEARCH_USAGE, 6 * 3600, "quota")
+                return [], "limited"
+            if _SEARCH_CHALLENGE.search(detail):
+                state.set_cooldown(_EXA_SEARCH_USAGE, 120, "limited")
+                return [], "limited"
+            state.set_cooldown(_EXA_SEARCH_USAGE, 25, "unavailable")
+            return [], "unavailable"
+        content = result.get("content")
+        if not isinstance(content, list) or not content or not isinstance(content[0], dict):
+            state.set_cooldown(_EXA_SEARCH_USAGE, 25, "unavailable")
+            return [], "unavailable"
+        body_text = str(content[0].get("text") or "")
+        found = _parse_exa_text(body_text, query, limit)
+        return found, ("ok" if found else "empty")
+    except (requests.RequestException, ValueError, TypeError, KeyError):
+        state.set_cooldown(_EXA_SEARCH_USAGE, 25, "unavailable")
+        return [], "unavailable"
+
+
+def _merge_results(groups: list[list[Result]], limit: int) -> list[Result]:
+    merged: list[Result] = []
+    seen: set[str] = set()
+    for group in groups:
+        for item in group:
+            key = _canon_url(item.url)
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(item)
+            if len(merged) >= limit:
+                return merged
+    return merged
 
 
 class _FreeSearchLimited(Exception):
@@ -206,8 +453,19 @@ def _mcp_response(session: Any, payload: dict[str, Any], session_id: str = "") -
         raw = data.decode("utf-8")
         if "text/event-stream" in str(response.headers.get("Content-Type", "")).lower():
             events = [line[5:].strip() for line in raw.splitlines() if line.startswith("data:")]
-            raw = events[-1] if events else ""
-        decoded = json.loads(raw)
+            decoded = None
+            for ev in reversed(events):
+                try:
+                    cand = json.loads(ev)
+                except ValueError:
+                    continue
+                if isinstance(cand, dict) and cand.get("id") == payload.get("id"):
+                    decoded = cand
+                    break
+            if decoded is None:
+                raise _FreeSearchUnavailable()
+        else:
+            decoded = json.loads(raw)
         if not isinstance(decoded, dict) or decoded.get("id") != payload.get("id"):
             raise _FreeSearchUnavailable()
         if decoded.get("error"):
@@ -225,22 +483,14 @@ def _mcp_response(session: Any, payload: dict[str, Any], session_id: str = "") -
         response.close()
 
 
-def _free_search(query: str, locale: str, limit: int) -> list[Result]:
-    """Use the official keyless MCP profile, with no paid key or fallback."""
+def _you_free_search(query: str, locale: str, limit: int) -> tuple[list[Result], str]:
+    """Use the official You.com keyless MCP profile with its own per-provider cooldown."""
     del locale  # Search text itself controls language; no hidden query rewriting.
     if state.usage_today(_FREE_SEARCH_USAGE) >= _FREE_SEARCH_DAILY:
-        _search_local.status = "limited"
-        return []
-    if state.cooldown_until(_FREE_SEARCH_USAGE):
-        reason = state.cooldown_reason(_FREE_SEARCH_USAGE)
-        until = state.cooldown_until(_FREE_SEARCH_USAGE)
-        # Clear legacy 6-hour burst lockouts inherited from older state snapshots
-        # when the reason was a transient rate limit rather than daily quota.
-        if reason == "limited" and until - time.time() > 600 and state.usage_today(_FREE_SEARCH_USAGE) < _FREE_SEARCH_DAILY:
-            state.set_cooldown(_FREE_SEARCH_USAGE, 0, "")
-        else:
-            _search_local.status = "limited" if reason in {"limited", "quota"} else "unavailable"
-            return []
+        return [], "limited"
+    cooling = _provider_in_cooldown(_FREE_SEARCH_USAGE, clear_legacy_burst=True, daily_cap=_FREE_SEARCH_DAILY)
+    if cooling:
+        return [], cooling
     try:
         with requests.Session() as session:
             init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -250,9 +500,6 @@ def _free_search(query: str, locale: str, limit: int) -> list[Result]:
             if not isinstance(initial.get("result"), dict):
                 raise _FreeSearchUnavailable()
             _mcp_response(session, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
-            # A timeout may still consume provider quota. Record one attempt
-            # before the query leaves; the normal state save is deferred and a
-            # crash can lose it. Never automatically repeat the query.
             state.record_usage(_FREE_SEARCH_USAGE, True)
             request = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
                 "name": "you-search", "arguments": {"query": query, "count": min(20, limit + 2), "safesearch": "moderate"}}}
@@ -281,24 +528,66 @@ def _free_search(query: str, locale: str, limit: int) -> list[Result]:
             if not isinstance(item, dict):
                 continue
             url, title = str(item.get("url") or "").strip(), str(item.get("title") or "")
-            parts = urlsplit(url)
-            if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password or not _relevant(url, title, query):
+            if not _valid_result_url(url) or not _relevant(url, title, query):
                 continue
             contents = item.get("contents") if isinstance(item.get("contents"), dict) else {}
             highlights = contents.get("highlights") if isinstance(contents.get("highlights"), list) else []
             snippets = item.get("snippets") if isinstance(item.get("snippets"), list) else []
             snippet = item.get("description") or (snippets[0] if snippets else "") or (highlights[0] if highlights else "")
             found.append(Result(compact(title, 140), url, compact(snippet, 260), "You.com", str(item.get("page_age") or "")[:10]))
-        _search_local.status = "ok" if found else "empty"
-        return found[:limit]
+        return found[:limit], ("ok" if found else "empty")
     except _FreeSearchLimited as exc:
         state.set_cooldown(_FREE_SEARCH_USAGE, exc.seconds, "quota" if exc.daily else "limited")
-        _pause_search()
-        return []
+        return [], "limited"
     except (requests.RequestException, ValueError, TypeError, KeyError, _FreeSearchUnavailable):
         state.set_cooldown(_FREE_SEARCH_USAGE, 20, "unavailable")
+        return [], "unavailable"
+
+
+def _free_search(query: str, locale: str, limit: int) -> list[Result]:
+    """Quota-free standard web search independent from the keyed You.com API.
+
+    Uses Exa public MCP and Bing official XML RSS first (each with its own
+    respectful per-provider cooldown on HTTP 429/quota, never retrying a
+    challenged provider), and only touches You.com free MCP if both are down.
+    """
+    statuses: list[str] = []
+    groups: list[list[Result]] = []
+
+    exa_hits, exa_status = _exa_search(query, locale, min(limit, 12))
+    statuses.append(exa_status)
+    if exa_hits:
+        groups.append(exa_hits)
+
+    # Supplement with Bing RSS when Exa had fewer than requested hits or failed/cooled down.
+    if len(exa_hits) < limit:
+        bing_hits, bing_status = _bing_rss_search(query, locale, limit)
+        statuses.append(bing_status)
+        if bing_hits:
+            groups.append(bing_hits)
+
+    merged = _merge_results(groups, limit)
+    if merged:
+        _search_local.status = "ok"
+        return merged
+
+    # Only fall back to You.com keyless MCP when neither Exa nor Bing returned any hit.
+    if "empty" not in statuses:
+        you_hits, you_status = _you_free_search(query, locale, limit)
+        statuses.append(you_status)
+        if you_hits:
+            _search_local.status = "ok"
+            return you_hits[:limit]
+
+    if "empty" in statuses:
+        _search_local.status = "empty"
+    elif statuses and all(st == "limited" for st in statuses):
+        _pause_search()
+    elif "limited" in statuses:
+        _search_local.status = "limited"
+    else:
         _search_local.status = "unavailable"
-        return []
+    return []
 
 
 def search_limited() -> bool:
@@ -525,7 +814,7 @@ def _you_search(query: str, limit: int) -> list[Result]:
         _search_local.status = "limited"
         return []
     if state.cooldown_until(key):
-        _search_local.status = "unavailable"
+        _search_local.status = "limited" if state.cooldown_reason(key) == "limited" else "unavailable"
         return []
     try:
         response = requests.get("https://ydc-index.io/v1/search", params={"query": query, "count": min(20, limit + 2), "safesearch": "moderate"},
@@ -540,11 +829,11 @@ def _you_search(query: str, limit: int) -> list[Result]:
         return []
     state.record_usage(key, response.ok)
     if not response.ok:
-        state.set_cooldown(key, 6 * 3600 if response.status_code in {401, 402, 403, 429} else 600)
-        if response.status_code == 429:
-            _pause_search()
-        else:
-            _search_local.status = "unavailable"
+        state.set_cooldown(key, 6 * 3600 if response.status_code in {401, 402, 403, 429} else 600,
+                           "limited" if response.status_code == 429 else "unavailable")
+        # Keep advanced (You.com keyed API) cooldown isolated so a 429 on
+        # advanced never locks out standard quota-free Web searches.
+        _search_local.status = "limited" if response.status_code == 429 else "unavailable"
         return []
     found = []
     for item in ((response.json().get("results") or {}).get("web") or []):
@@ -557,9 +846,56 @@ def _you_search(query: str, limit: int) -> list[Result]:
     return found[:limit]
 
 
-def news_results(query: str, locale: str, limit: int = 7) -> list[Result]:
-    region = "us-en" if locale == "en" else "xl-es"
+def _bing_news_rss(query: str, locale: str, limit: int) -> list[Result]:
+    """Bing News official RSS feed with direct destination URL extraction."""
+    lang = "en" if locale == "en" else "es"
+    mkt = "en-US" if locale == "en" else "es-US"
+    headers = {**_BING_HEADERS, "Accept-Language": "en-US,en;q=0.9" if lang == "en" else "es-419,es;q=0.9,en;q=0.6"}
+    try:
+        response = requests.get(
+            _BING_NEWS_RSS_URL,
+            params={"q": query, "format": "rss", "setlang": lang, "mkt": mkt},
+            headers=headers, timeout=(6, 12), allow_redirects=False,
+        )
+        if response.status_code != 200:
+            return []
+        root = ET.fromstring(response.content)
+    except Exception:
+        return []
     found: list[Result] = []
+    seen: set[str] = set()
+    for item in root.findall("./channel/item"):
+        raw_link = (item.findtext("link") or "").strip()
+        qs = parse_qs(urlsplit(raw_link).query)
+        url = (qs.get("url") or [raw_link])[0].strip()
+        if not url or not _valid_result_url(url):
+            continue
+        key = _canon_url(url)
+        if key in seen:
+            continue
+        seen.add(key)
+        src = ""
+        for child in item:
+            if child.tag.rsplit("}", 1)[-1].lower() == "source" and child.text:
+                src = child.text.strip()
+                break
+        title = unescape(item.findtext("title") or "").strip()
+        desc = re.sub(r"<[^>]+>", " ", unescape(item.findtext("description") or "")).strip()
+        found.append(Result(
+            compact(title, 200), url, compact(desc, 220),
+            compact(src, 60), _parse_rss_date(item.findtext("pubDate") or ""),
+        ))
+        if len(found) >= limit:
+            break
+    return found
+
+
+def news_results(query: str, locale: str, limit: int = 7) -> list[Result]:
+    """Return news with direct openable article URLs (Bing News RSS -> DDGS -> Google News RSS)."""
+    found = _bing_news_rss(query, locale, limit)
+    if found:
+        return found[:limit]
+    region = "us-en" if locale == "en" else "xl-es"
     if DDGS is not None:
         try:
             for item in DDGS().news(query, region=region, safesearch="moderate", max_results=limit) or []:
@@ -577,7 +913,8 @@ def news_results(query: str, locale: str, limit: int = 7) -> list[Result]:
     for item in ET.fromstring(response.content).findall("./channel/item")[:limit]:
         source = item.find("source")
         found.append(Result(compact(item.findtext("title"), 200), (item.findtext("link") or "").strip(), "",
-                            source.text.strip() if source is not None and source.text else ""))
+                            source.text.strip() if source is not None and source.text else "",
+                            _parse_rss_date(item.findtext("pubDate") or "")))
     return found
 
 
