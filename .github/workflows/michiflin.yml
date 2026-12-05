@@ -192,11 +192,11 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
 
-      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb  # v2.0.3
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed  # v2.0.5
         with:
           deno-version: v2.x
 
@@ -491,7 +491,7 @@ jobs:
       - name: Save local AI startup diagnostics
         if: ${{ env.LOCAL_GGUF_TEST_REQUESTED == '1' && (steps.gguf_prepare.outcome == 'failure' || steps.gguf_start.outcome == 'failure') }}
         continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: local-gguf-startup-diagnostic
           path: ${{ runner.temp }}/gguf-*-status.log
@@ -523,7 +523,7 @@ jobs:
       - name: Save only synthetic hybrid test results
         continue-on-error: true
         if: always() && env.LOCAL_AI_TEST == '1' && steps.gguf_hybrid_preflight.outcome != 'skipped'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: local-hybrid-synthetic-preflight
           path: ${{ runner.temp }}/local-hybrid-preflight.json
@@ -548,7 +548,8 @@ jobs:
           echo "::warning::Local AI was not verified; explicit extractive research remains available."
 
       - name: Apply the owner-requested public private-chat cutover once
-        # One-shot migration; must not block the bot if already applied or ineligible.
+        # One-shot migration for public-private-20261119-v1; skip cleanly on newer releases.
+        if: ${{ env.MINIAPP_RELEASE == 'public-private-20261119-v1' && env.PUBLIC_ACCESS_RELEASE == 'private-invites-20261119-v1' }}
         continue-on-error: true
         run: python tools/open_private_invite_access.py
 

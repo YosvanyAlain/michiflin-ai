@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -359,6 +360,38 @@ def prune_history(max_age: int = 3600, per_chat: int = 400, keep: set[int] | Non
     return removed
 
 
+_MISSING_RPC_RE = re.compile(
+    r"does not exist|not found|special message|can not load special|no such (?:message|chat)",
+    re.I,
+)
+
+
+def _is_missing_rpc_error(exc: Exception) -> bool:
+    return type(exc).__name__ == "JsonRpcError" and bool(_MISSING_RPC_RE.search(str(exc)))
+
+
+def _read_msg_meta(msg_id: int) -> tuple[int, str, str] | None:
+    """Return (state, file, mime) for msg_id, or None when already deleted/special."""
+    if msg_id <= 0:
+        return None
+    try:
+        msg = _bot.rpc.get_message(_accid, msg_id)
+        value = getattr(msg, "state", 0)
+        return (int(getattr(value, "value", value) or 0),
+                str(getattr(msg, "file", "") or ""),
+                str(getattr(msg, "file_mime", "") or ""))
+    except ValueError:
+        # Old or newer informational enums are irrelevant to file safety.
+        raw = _bot.rpc.transport.call("get_message", _accid, msg_id)
+        return (int(raw.get("state", 0) or 0),
+                str(raw.get("file", "") or ""),
+                str(raw.get("file_mime", "") or ""))
+    except Exception as exc:
+        if _is_missing_rpc_error(exc):
+            return None
+        raise
+
+
 def discard_delivered_media(message_ids: list[int], *, include_archives: bool = False) -> int:
     """Remove only this bot's delivered audio/video blobs; keep messages and pending sends."""
     if config.RETAIN_DOWNLOADED_MEDIA or not ready() or not message_ids:
@@ -367,12 +400,14 @@ def discard_delivered_media(message_ids: list[int], *, include_archives: bool = 
     try:
         with _lock:
             candidates = set()
-            for msg_id in message_ids:
-                msg = _bot.rpc.get_message(_accid, int(msg_id))
-                path = Path(str(getattr(msg, "file", "") or ""))
-                value = getattr(msg, "state", 0)
-                if (int(getattr(value, "value", value) or 0) in DELIVERED
-                        and (is_downloaded_media(str(path), getattr(msg, "file_mime", "") or "")
+            for raw_id in message_ids:
+                meta = _read_msg_meta(int(raw_id))
+                if meta is None:
+                    continue
+                state_val, file_str, mime = meta
+                path = Path(file_str)
+                if (state_val in DELIVERED
+                        and (is_downloaded_media(file_str, mime)
                              or (include_archives and path.suffix.lower() not in {".xdc", ".asc"}))
                         and account_blob(path, config.CONFIG_DIR)):
                     candidates.add(path)
@@ -380,21 +415,27 @@ def discard_delivered_media(message_ids: list[int], *, include_archives: bool = 
                 return 0
             # A content-addressed blob may also back a newer outgoing message.
             for chat_id in _bot.rpc.get_chatlist_entries(_accid, None, None, None):
-                for msg_id in _bot.rpc.get_message_ids(_accid, chat_id, False, False):
-                    try:
-                        msg = _bot.rpc.get_message(_accid, msg_id)
-                        value, file = getattr(msg, "state", 0), getattr(msg, "file", "")
-                    except ValueError:
-                        # Old informational enums are irrelevant to file safety.
-                        raw = _bot.rpc.transport.call("get_message", _accid, msg_id)
-                        value, file = raw.get("state", 0), raw.get("file", "")
-                    if int(getattr(value, "value", value) or 0) in PENDING_OUT:
-                        candidates.discard(Path(str(file or "")))
+                cid = int(chat_id)
+                if cid <= 9:
+                    continue  # virtual Delta Chat rows (archived link, hints, trash)
+                try:
+                    chat_msgs = _bot.rpc.get_message_ids(_accid, cid, False, False)
+                except Exception as exc:
+                    if _is_missing_rpc_error(exc):
+                        continue
+                    raise
+                for msg_id in chat_msgs:
+                    meta = _read_msg_meta(int(msg_id))
+                    if meta is not None and meta[0] in PENDING_OUT:
+                        candidates.discard(Path(meta[1]))
             removed = 0
             for path in candidates:
                 if account_blob(path, config.CONFIG_DIR):
-                    path.unlink()
-                    removed += 1
+                    try:
+                        path.unlink(missing_ok=True)
+                        removed += 1
+                    except OSError:
+                        continue
             return removed
     except Exception as exc:
         log.warning("local media cleanup deferred (%s)", type(exc).__name__)

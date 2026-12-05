@@ -765,6 +765,26 @@ def _bootstrap_email_recovery(bot: Any, accid: int) -> None:
 _core_seen: dict[str, float] = {}
 _CORE_EVENTS = (EventTypeWarning, EventTypeError, EventTypeImapConnected,
                 EventTypeIncomingMsg, EventTypeSecurejoinInviterProgress)
+# Harmless, unfixable Delta Chat Core warnings that flood logs & Admin -> Registros
+# (never suppresses EventTypeError or unexpected real failures):
+# - IPv6 probe failure (os error 101 Network unreachable) on IPv4-only runners before instant IPv4 fallback
+# - MDN read-receipt requests intentionally ignored by bots
+# - Remote delete requests targeting messages already absent/pruned
+# - Unencrypted incoming mail rejected by design
+# - Single transient SMTP retry emitted while falling back from IPv6 to IPv4
+_BENIGN_CORE_WARNINGS = (
+    "network unreachable (os error 101)",
+    "requested a read receipt to",
+    "fetched unencrypted message, ignoring",
+    "send_smtp_messages failed: failed to send message: retry.",
+)
+
+
+def _is_benign_core_warning(text: str) -> bool:
+    low = text.lower()
+    if any(needle in low for needle in _BENIGN_CORE_WARNINGS):
+        return True
+    return "delete message:" in low and "not found." in low
 
 
 @cli.on(events.RawEvent(func=lambda event: isinstance(event, _CORE_EVENTS)))
@@ -780,6 +800,9 @@ def on_core_event(bot: Any, accid: int, event: Any) -> None:
         return
     # Preserve more diagnostic context, but sanitize before deduplication or logging.
     text = admin.redact_log(str(getattr(event, "msg", "")))[:2000]
+    if isinstance(event, EventTypeWarning) and _is_benign_core_warning(text):
+        log.debug("core (ignored benign warning): %s", text)
+        return
     key = text.split(":", 2)[-1][:80]
     now = time.time()
     if now - _core_seen.get(key, 0) < 600:

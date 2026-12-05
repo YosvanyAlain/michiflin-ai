@@ -33,6 +33,7 @@ import sqlite3
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 from contextlib import closing
 from pathlib import Path
@@ -521,28 +522,50 @@ def _verify_plaintext(plaintext: bytes) -> None:
                     raise ValueError("state database failed its integrity check")
 
 
+_TRANSIENT_HTTP_STATUS = frozenset({429, 500, 502, 503, 504})
+_UPLOAD_ATTEMPTS = 3
+
+
+def _is_transient_request_error(exc: Exception) -> bool:
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return True
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        return int(exc.response.status_code) in _TRANSIENT_HTTP_STATUS
+    return False
+
+
 def _download_asset(token: str, repo: str, asset_id: int) -> bytes:
-    response = requests.get(f"{_repo_base(repo)}/releases/assets/{asset_id}",
-                            headers={**headers(token), "Accept": "application/octet-stream"},
-                            timeout=180, stream=True)
-    try:
-        response.raise_for_status()
-        declared = response.headers.get("Content-Length")
-        if declared is not None:
+    last_exc: Exception | None = None
+    for attempt in range(1, _UPLOAD_ATTEMPTS + 1):
+        try:
+            response = requests.get(f"{_repo_base(repo)}/releases/assets/{asset_id}",
+                                    headers={**headers(token), "Accept": "application/octet-stream"},
+                                    timeout=180, stream=True)
             try:
-                length = int(declared)
-            except (TypeError, ValueError):
-                raise ValueError("remote backup has an invalid length") from None
-            if length < 0 or length > MAX_RELEASE_BACKUP_BYTES:
-                raise ValueError("remote backup exceeds the safe release size limit")
-        result = io.BytesIO()
-        for chunk in response.iter_content(chunk_size=1024 * 1024):
-            if result.tell() + len(chunk) > MAX_RELEASE_BACKUP_BYTES:
-                raise ValueError("remote backup exceeds the safe release size limit")
-            result.write(chunk)
-        return result.getvalue()
-    finally:
-        response.close()
+                response.raise_for_status()
+                declared = response.headers.get("Content-Length")
+                if declared is not None:
+                    try:
+                        length = int(declared)
+                    except (TypeError, ValueError):
+                        raise ValueError("remote backup has an invalid length") from None
+                    if length < 0 or length > MAX_RELEASE_BACKUP_BYTES:
+                        raise ValueError("remote backup exceeds the safe release size limit")
+                result = io.BytesIO()
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if result.tell() + len(chunk) > MAX_RELEASE_BACKUP_BYTES:
+                        raise ValueError("remote backup exceeds the safe release size limit")
+                    result.write(chunk)
+                return result.getvalue()
+            finally:
+                response.close()
+        except requests.RequestException as exc:
+            last_exc = exc
+            if attempt >= _UPLOAD_ATTEMPTS or not _is_transient_request_error(exc):
+                raise
+            time.sleep(3 * attempt)
+    assert last_exc is not None
+    raise last_exc
 
 
 def _mark_ready(token: str, repo: str) -> None:
@@ -623,21 +646,40 @@ def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True
     pending_name, final_name = pending_prefix + stamp, state_prefix + stamp
     # Construct the upload URL ourselves; never send credentials to a URL from a response.
     upload = f"https://uploads.github.com/repos/{repo}/releases/{rid}/assets"
-    response = requests.post(upload, headers={**headers(token), "Content-Type": "application/octet-stream"},
-                             params={"name": pending_name}, data=encrypted, timeout=180, allow_redirects=False)
-    response.raise_for_status()
-    asset = response.json()
-    if not isinstance(asset.get("id"), int) or asset["id"] <= 0:
-        raise ValueError("backup upload returned invalid metadata; previous copies were kept")
-    asset_id = asset["id"]
+    asset_id = 0
+    for attempt in range(1, _UPLOAD_ATTEMPTS + 1):
+        try:
+            response = requests.post(upload, headers={**headers(token), "Content-Type": "application/octet-stream"},
+                                     params={"name": pending_name}, data=encrypted, timeout=180, allow_redirects=False)
+            response.raise_for_status()
+            asset = response.json()
+            if not isinstance(asset.get("id"), int) or asset["id"] <= 0:
+                raise ValueError("backup upload returned invalid metadata; previous copies were kept")
+            asset_id = asset["id"]
+            break
+        except requests.RequestException as exc:
+            if attempt >= _UPLOAD_ATTEMPTS or not _is_transient_request_error(exc):
+                raise
+            # Use a fresh pending name on retry in case GitHub left a partial starter asset.
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(8) + ".bin"
+            pending_name, final_name = pending_prefix + stamp, state_prefix + stamp
+            time.sleep(3 * attempt)
     downloaded = _download_asset(token, repo, asset_id)
     if not secrets.compare_digest(hashlib.sha256(downloaded).digest(), hashlib.sha256(encrypted).digest()):
         raise ValueError("uploaded backup did not match its download; previous copies were kept")
     _verify_plaintext(decrypt_backup(downloaded, passphrase))
-    response = requests.patch(f"{_repo_base(repo)}/releases/assets/{asset_id}", headers=headers(token),
-                              json={"name": final_name}, timeout=60)
-    response.raise_for_status()
-    renamed = response.json()
+    renamed: dict = {}
+    for attempt in range(1, _UPLOAD_ATTEMPTS + 1):
+        try:
+            response = requests.patch(f"{_repo_base(repo)}/releases/assets/{asset_id}", headers=headers(token),
+                                      json={"name": final_name}, timeout=60)
+            response.raise_for_status()
+            renamed = response.json()
+            break
+        except requests.RequestException as exc:
+            if attempt >= _UPLOAD_ATTEMPTS or not _is_transient_request_error(exc):
+                raise
+            time.sleep(3 * attempt)
     if renamed.get("name") != final_name or renamed.get("id") != asset_id or renamed.get("state") != "uploaded":
         raise RuntimeError("verified backup could not be marked ready; old copies were kept")
     _mark_ready(token, repo)
@@ -865,8 +907,13 @@ def main() -> int:
         else:
             restore()
     except Exception as exc:
-        # A request exception may contain a signed asset URL. Never log it.
-        detail = "remote request failed; previous backups were kept" if isinstance(exc, requests.RequestException) else str(exc)
+        # A request exception may contain a signed asset URL. Never log it; an integer HTTP status code is safe.
+        if isinstance(exc, requests.HTTPError) and exc.response is not None:
+            detail = f"HTTP {int(exc.response.status_code)} remote request failed; previous backups were kept"
+        elif isinstance(exc, requests.RequestException):
+            detail = "remote request failed; previous backups were kept"
+        else:
+            detail = str(exc)
         print(f"[backup] error: {exc.__class__.__name__}: {detail}", file=sys.stderr)
         return 1
     return 0

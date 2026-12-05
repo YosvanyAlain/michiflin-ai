@@ -918,7 +918,12 @@ def _call(item: Provider, model: Model, messages: list[dict[str, Any]], images: 
         kind = _cooldown_for(item, model, response.status_code, response.text[:2000], str(response.headers.get("Retry-After", "")))
         # Error bodies can echo private project content. Keep diagnostics to
         # status and category, never log the provider's raw response.
-        log.warning("AI %s %s: HTTP %s -> %s", item.key, model.model, response.status_code, kind)
+        # Routine HTTP 429 busy/quota on free-tier providers triggers automatic
+        # fallback to the next model; record at INFO so Admin -> Registros stays clean.
+        if response.status_code == 429 and kind in {"busy", "quota"}:
+            log.info("AI %s %s: HTTP %s -> %s (fallback)", item.key, model.model, response.status_code, kind)
+        else:
+            log.warning("AI %s %s: HTTP %s -> %s", item.key, model.model, response.status_code, kind)
         if kind in {"model", "auth"}:
             _mark(item, model, kind)
         return AIResult(provider=item.name, model=model.title(), error=kind)
