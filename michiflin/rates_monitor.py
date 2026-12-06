@@ -109,7 +109,7 @@ def record_health(error: str = "", now: float | None = None) -> None:
 
 def poll_once() -> None:
     """Refresh once and archive yesterday's actual API window, never synthesized data."""
-    if state.maintenance_active() or not config.OWNER_ADDRESS or state.get_kill_switch(config.OWNER_ADDRESS):
+    if state.maintenance_active() or not config.OWNER_ADDRESS:
         return
     try:
         with state.guard_work(config.OWNER_ADDRESS):
@@ -138,7 +138,7 @@ def run(stop: threading.Event) -> None:
     """Run in a daemon thread, pause cooperatively and resume after maintenance."""
     due = 0.0
     while not stop.is_set():
-        paused = state.maintenance_active() or (config.OWNER_ADDRESS and state.get_kill_switch(config.OWNER_ADDRESS))
+        paused = state.maintenance_active()
         if paused:
             due = 0.0
             stop.wait(5)

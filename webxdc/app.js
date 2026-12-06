@@ -56,6 +56,7 @@ installLazyView("coder", ["brands.js", "coder.js"], "ai", "coder");
 installLazyView("live_web", ["live.js"], "web", "live_title");
 installLazyView("books", ["book-original.js", "books.js"], "apps", "tile_books");
 installLazyView("community", ["views/community.js"], "home", "community_title");
+installLazyView("feedback", ["views/community.js"], "settings", "feedback_title");
 
 // Keep the latest request markers in memory as well: local storage may reject
 // a marker after the bridge has already saved and sent the tracked request.
@@ -185,7 +186,7 @@ function pendingTarget(meta) {
   return null; // health/automatic updates are not user-facing tasks
 }
 function notificationCounts() {
-  const counts = Object.fromEntries(TABS.map(({ id }) => [id, { pending: 0, unread: 0 }]));
+  const counts = Object.fromEntries([...TABS.map(({ id }) => id), "community"].map(id => [id, { pending: 0, unread: 0 }]));
   for (const item of store.get("notices", [])) {
     if (item.unread && !item.hidden && !pendingNoticePaint.has(item.id) && counts[item.category || "home"]) counts[item.category || "home"].unread += 1;
   }
@@ -194,7 +195,7 @@ function notificationCounts() {
     if (target && counts[target.category]) counts[target.category].pending += 1;
   }
   counts.downloads.pending += cache.jobs.filter((job) => !["done", "failed", "cancelled"].includes(job.status)).length;
-  for (const id of ["ai", "web", "apps", "downloads", "settings"]) {
+  for (const id of ["ai", "web", "apps", "downloads", "settings", "community"]) {
     counts.home.pending += counts[id].pending;
     counts.home.unread += counts[id].unread;
   }
@@ -1326,11 +1327,6 @@ async function sync(force, quiet = false) {
       models: data.models, health: data.health, settings: data.settings,
       maintenance_notice: data.maintenance_notice || null, modes: data.modes || null, lang: lang(), at: now() });
     saveCache();
-    rateDerivedApproved = data.rates_derived_allowed === true;
-    if (data.rates_summary && data.rates_summary.rates) {
-      const currentRates = store.get("rates", null);
-      if (!currentRates || Number(data.rates_summary.at) >= Number(currentRates.at)) { store.set("rates", data.rates_summary); saveRateObservation(data.rates_summary); }
-    }
     if (data.weather_home) saveWeatherHome(data.weather_home);
     setJobs(data.jobs, false);
     bus.emit("rates");
@@ -1384,8 +1380,7 @@ const TILES = [
   ["youtube", "tile_youtube", "youtube"],
   ["audio", "tile_music", "music"],
   ["translate", "tile_translate", "translate"],
-  ["rates", "tile_rates", "rates"],
-  ["weather", "tile_weather", "weather"],
+    ["weather", "tile_weather", "weather"],
   ["news", "tile_news", "news"],
   ["tools", "tile_tools", "tools"],
   ["book", "tile_books", "books"],
@@ -1600,40 +1595,6 @@ function noticeList() {
   return box;
 }
 
-// An old local cache cannot grant permission in a new miniapp session.
-let rateDerivedApproved = false;
-let sharedRateRefresh = null;
-let sharedRateRequestId = null;
-
-function refreshSharedRates(quiet = true) {
-  if (sharedRateRefresh) {
-    // A manual refresh can adopt the in-flight automatic request without
-    // issuing another network operation or hiding the user's explicit work.
-    if (!quiet && sharedRateRequestId) {
-      const pending = bridge.pending(), meta = pending[sharedRateRequestId];
-      if (meta && meta.quiet) { meta.quiet = false; bridge.save(pending); bridge.changed(); }
-    }
-    return sharedRateRefresh;
-  }
-  const request = bridge.request("rates", {}, null, { quiet });
-  sharedRateRequestId = request.id;
-  sharedRateRefresh = request.promise.then((data) => {
-    rateDerivedApproved = data.derived_allowed === true;
-    store.set("rates", data);
-    saveRateObservation(data);
-    bus.emit("rates");
-    return data;
-  }).catch((error) => {
-    const saved = store.get("rates", null);
-    if (saved && saved.rates) {
-      store.set("rates", { ...saved, stale: true });
-      bus.emit("rates");
-    }
-    throw error;
-  }).finally(() => { sharedRateRefresh = null; sharedRateRequestId = null; });
-  return sharedRateRefresh;
-}
-
 function quietRefreshBusy() {
   // Quiet refreshes yield to user-visible work and to the messenger's
   // recommended interval. This does not delay or silently repeat user tasks.
@@ -1643,37 +1604,13 @@ function quietRefreshBusy() {
   return recent || !!syncing || Object.values(bridge.pending()).some((meta) => !!pendingTarget(meta));
 }
 
-function watchVisibleRates(element) {
-  let nextAttempt = 0;
-  const check = async () => {
-    if (!element.isConnected) return;
-    const saved = store.get("rates", null);
-    const age = saved ? now() - Number(saved.at || 0) : Infinity;
-    const interval = Math.max(120, Number((saved || {}).refresh_seconds || 300));
-    if (document.visibilityState !== "hidden" && age >= interval && now() >= nextAttempt && !quietRefreshBusy()) {
-      nextAttempt = now() + interval;  // back off even when the bridge or API fails
-      try {
-        const result = await refreshSharedRates();
-        nextAttempt = now() + Math.max(interval, Number(result.retry_after || 0));
-      } catch (_error) { /* last saved rate remains explicitly marked */ }
-    }
-    if (element.isConnected) setTimeout(check, 30000);
-  };
-  setTimeout(check, 8000);
-}
-
 // Per-person bot snapshot plus an offline device copy.
-function isLegacyWeatherDefault(city) {
-  const value = String(city || "").trim().toLowerCase();
-  return value === "la habana, cuba" || value === "la habana" || value === "havana" || value === "havana, cuba";
-}
-
 function weatherHome() {
   const saved = store.get("weatherHome", null);
   const empty = { city: "", auto: false, last: null, next_at: 0, interval: 21600 };
   if (!saved || typeof saved !== "object") return empty;
   // Old builds assumed a regional city; only keep it if the user locked a place id.
-  if (isLegacyWeatherDefault(saved.city) && !Number(saved.place_id)) {
+  if (saved.city && !Number(saved.place_id)) {
     const cleaned = { ...saved, city: "", auto: false, next_at: 0 };
     try { store.set("weatherHome", cleaned); } catch (_error) { /* keep in-memory */ }
     return cleaned;
@@ -1774,113 +1711,6 @@ function weatherBannerArt(current) {
 
 // Retain only real, bounded observations already received from the bot. A
 // stale fallback or redraw cannot manufacture a new point or a fresh timestamp.
-function saveRateObservation(data) {
-  const at = Number(data && data.at), value = Number(data && data.rates && data.rates.USD);
-  if (!Number.isFinite(at) || at <= 0 || at > now() + 300 || !Number.isFinite(value) || value <= 0 || data.stale) return;
-  const saved = store.get("rates.observations", []);
-  if (Array.isArray(saved) && saved.some((point) => point && point.at === at && point.value === value)) return;
-  const points = (Array.isArray(saved) ? saved : []).filter((point) => point && Number.isFinite(point.at) &&
-    Number.isFinite(point.value) && point.value > 0 && point.at >= now() - 7 * 86400 && point.at < at);
-  if (Array.isArray(saved) && saved.some((point) => point && point.at > at)) return;
-  points.push({ at, value });
-  store.set("rates.observations", points.slice(-48), true);
-}
-
-function rateObservationChart(data) {
-  saveRateObservation(data);
-  const saved = store.get("rates.observations", []);
-  const points = (Array.isArray(saved) ? saved : []).filter((point) => point && Number.isFinite(point.at) &&
-    Number.isFinite(point.value) && point.value > 0 && point.at >= now() - 7 * 86400).slice(-48);
-  const head = h("span", { class: "rate-obs-head" }, h("small", {}, t("home_rates_readings")));
-  const box = h("span", { class: "rate-observations" }, head);
-  if (points.length < 2) {
-    add(box, h("span", { class: "rate-chart-empty" }, icon("rates"), t("home_rates_need_readings")));
-    return box;
-  }
-  const first = points[0], last = points[points.length - 1];
-  const delta = Math.round((last.value - first.value) * 10) / 10;
-  const deltaCls = delta > 0.05 ? "up" : delta < -0.05 ? "down" : "flat";
-  const deltaTxt = `${delta > 0.05 ? "+" : ""}${fmtRate(delta)} CUP`;
-  add(head, h("small", { class: `rate-delta ${deltaCls}` }, deltaTxt));
-
-  // Optional local USD short-term linear trend projection when >=3 readings span >=6h.
-  const canProject = rateDerivedApproved && prefs.derived !== false && points.length >= 3 && (last.at - first.at) >= 6 * 3600;
-  let projVal = null;
-  if (canProject) {
-    const recent = points.slice(-12);
-    const t0 = recent[0].at, n = recent.length;
-    const xs = recent.map((p) => (p.at - t0) / 86400);
-    const ys = recent.map((p) => p.value);
-    const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
-    let num = 0, den = 0;
-    for (let i = 0; i < n; i += 1) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
-    if (den > 1e-4) {
-      const slope = Math.max(-last.value * 0.03, Math.min(last.value * 0.03, num / den));
-      projVal = Math.max(1, last.value + slope * 3);
-    }
-  }
-
-  const allVals = projVal !== null ? [...points.map((p) => p.value), projVal] : points.map((p) => p.value);
-  const min = Math.min(...allVals), max = Math.max(...allVals);
-  const realMin = Math.min(...points.map((p) => p.value)), realMax = Math.max(...points.map((p) => p.value));
-  const xStart = 6, xSpan = projVal !== null ? 214 : 268, yTop = 10, yBot = 58, ySpan = yBot - yTop;
-  const mapY = (v) => (max === min ? (yTop + yBot) / 2 : yBot - ySpan * (v - min) / (max - min));
-  const coords = points.map((p) => [xStart + xSpan * (p.at - first.at) / (last.at - first.at || 1), mapY(p.value)]);
-
-  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
-  const el = (tag, attrs) => { const node = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v)); return node; };
-  const gid = "rg-" + Math.random().toString(36).slice(2, 7);
-  svg.setAttribute("viewBox", "0 0 280 68"); svg.setAttribute("class", "rate-sparkline");
-  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${t("home_rates_readings")}: ${fmtRate(first.value)} → ${fmtRate(last.value)} CUP`);
-
-  const defs = el("defs", {});
-  const grad = el("linearGradient", { id: gid, x1: "0", y1: "0", x2: "0", y2: "1" });
-  grad.append(el("stop", { offset: "0%", "stop-color": "#6ee7b7", "stop-opacity": "0.42" }),
-    el("stop", { offset: "100%", "stop-color": "#6ee7b7", "stop-opacity": "0.02" }));
-  defs.append(grad);
-  svg.append(defs);
-
-  // Subtle horizontal reference lines
-  svg.append(
-    el("line", { x1: xStart, y1: yTop, x2: 274, y2: yTop, class: "rate-grid-line" }),
-    el("line", { x1: xStart, y1: (yTop + yBot) / 2, x2: 274, y2: (yTop + yBot) / 2, class: "rate-grid-line" }),
-    el("line", { x1: xStart, y1: yBot, x2: 274, y2: yBot, class: "rate-grid-line" })
-  );
-
-  // Smooth quadratic area fill
-  let smooth = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
-  for (let i = 1; i < coords.length; i += 1) {
-    const [x0, y0] = coords[i - 1], [x1, y1] = coords[i];
-    const cx = ((x0 + x1) / 2).toFixed(1);
-    smooth += ` C ${cx} ${y0.toFixed(1)}, ${cx} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-  }
-  const [lx, ly] = coords[coords.length - 1];
-  const area = `${smooth} L ${lx.toFixed(1)} ${yBot} L ${coords[0][0].toFixed(1)} ${yBot} Z`;
-  svg.append(el("path", { d: area, fill: `url(#${gid})`, class: "rate-area" }));
-
-  // Preserve exact polyline points contract for real observations
-  const polyline = el("polyline", { points: coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "), class: "rate-polyline-raw" });
-  svg.append(polyline);
-  svg.append(el("path", { d: smooth, fill: "none", class: "rate-curve" }));
-
-  if (projVal !== null) {
-    const py = mapY(projVal), px = 270;
-    svg.append(el("line", { x1: lx.toFixed(1), y1: ly.toFixed(1), x2: px, y2: py.toFixed(1), class: "rate-forecast-line" }));
-    svg.append(el("circle", { cx: px, cy: py.toFixed(1), r: "2.8", class: "rate-forecast-dot" }));
-  }
-
-  svg.append(
-    el("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "5.5", class: "rate-dot-halo" }),
-    el("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "2.8", class: "rate-dot" })
-  );
-
-  add(box, svg, h("span", { class: "rate-chart-scale" },
-    h("small", {}, `${fmtRate(realMin)}–${fmtRate(realMax)} CUP`),
-    projVal !== null ? h("small", { class: "rate-forecast-tag" }, `${t("rates_trend_est")}: ~${fmtRate(Math.round(projVal))} CUP`) :
-      h("small", {}, `${fmtTime(first.at)} → ${fmtTime(last.at)}`)));
-  return box;
-}
-
 function homeForecast(data) {
   if (!data || !Array.isArray(data.days)) return null;
   let today;
@@ -1928,28 +1758,12 @@ function homeWeatherBanner() {
     h("span", { class: "rate-banner-foot" }, last ? [t(old ? "weather_banner_old" : "weather_banner_saved"), " · ", fmtTime(last.at)] : t("weather_source")));
 }
 
-function homeRatesBanner() {
-  const data = store.get("rates", null);
-  const valid = data && data.rates && typeof data.rates === "object";
-  const stale = valid && (data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300));
-  const picks = valid ? ["USD", Number(data.rates.EUR) > 0 ? "EUR" : "ECU", "MLC", "CAD", "MXN", "TRX"].filter((code) => Number.isFinite(Number(data.rates[code])) && Number(data.rates[code]) > 0) : [];
-  return h("button", { class: `rate-banner${stale ? " is-stale" : ""}`, onclick: () => go("rates") },
-    h("div", { class: "rate-banner-top" }, h("span", { class: "rate-kicker" }, icon("rates"), t("rates_banner_title")),
-      h("span", { class: "rate-banner-brand" }, "elTOQUE · ", t("rates_open_tool"), icon("next"))),
-    h("span", { class: "rate-banner-grid" },
-      picks.length ? h("span", { class: "rate-banner-values", "data-count": String(picks.length) }, picks.map((code) =>
-        h("span", { class: "rate-pill" }, h("small", { class: "rate-code" }, rateDisplayCode(code)), h("b", { class: "rate-num" }, fmtRate(data.rates[code])), h("small", { class: "rate-unit" }, "CUP")))) :
-        h("span", { class: "rate-banner-empty" }, icon("rates", "rate-banner-empty-icon"), h("span", {}, t("rates_banner_empty"))),
-      valid ? rateObservationChart(data) : null),
-    h("span", { class: "rate-banner-foot" }, valid ? [t(stale ? "rates_saved_status" : "rates_live_status"), " · ", fmtTime(data.at), " · ", since(data.at)] : t("rates_banner_sub")));
-}
 
 function homeCarousel() {
   const slot = h("div", { class: "home-banner-slot", "aria-live": "off" });
-  const labels = ["home_banner_countdown", "home_banner_rates", "home_banner_weather"];
+  const labels = ["home_banner_countdown", "home_banner_weather"];
   const slides = [
     homeCountdownBanner,
-    homeRatesBanner,
     homeWeatherBanner,
   ];
   let active = 0;
@@ -2038,7 +1852,6 @@ function homeCarousel() {
     observer.observe(root);
   }
   requestAnimationFrame(scheduleRotate);
-  watchVisibleRates(root);
   watchHomeWeather(root);
   return root;
 }
@@ -2048,16 +1861,9 @@ VIEWS.home = {
   render(main) {
     add(main,
       homeCarousel(),
-      searchBox({}, false, true),
-      h("button", { class: "card link-card home-community-card", onclick: () => go("community") },
-        h("span", { class: "space-icon home-comm-icon", "data-tone": "info" }, icon("chatDots")),
-        h("span", { class: "grow" },
-          h("b", {}, t("community_title")),
-          h("small", {}, t("community_home_sub"))),
-        icon("next")),
-      section(t("shortcuts"), tiles([], ["health", "rates"])),
-      h("button", { class: "card link-card", onclick: () => go("help") }, icon("help"),
-        h("span", { class: "grow" }, h("b", {}, t("help_title")), h("small", {}, t("help_sub"))), icon("next")));
+      h("button", { class: "card link-card home-community-compact", onclick: () => go("community") },
+        icon("chatDots"), h("b", { class: "grow" }, t("community_title")), icon("next")),
+      section(t("shortcuts"), tiles([], ["health", "rates", "news"])));
     refreshStaleHealthOnHome();
   },
 };
@@ -3763,7 +3569,7 @@ VIEWS.apps = {
   render(main) {
     const extra = [["live", "tile_live", "web", { section: "live" }]];
     if (cache.admin) extra.push(["shield", "tile_admin", "admin"]);
-    add(main, tiles(extra), h("p", { class: "note" }, icon("info"), t("apps_hint")));
+    add(main, tiles(extra, ["rates"]));
   },
 };
 
@@ -3788,208 +3594,6 @@ function askBox({ placeholder, value = "", onsubmit, iconName = "search", label 
   });
   return h("div", { class: "search-field" }, icon(iconName), input, h("button", { class: "btn primary small", onclick: submit }, label || t("go")));
 }
-
-// Source keys and observations remain unchanged. ECU is displayed as EUR;
-// elTOQUE's table marks BTC and USDT (TRC20) per USD in the crypto, not per coin.
-function rateUnit(_data, code) {
-  if (["BTC", "USDT", "USDT_TRC20"].includes(code)) return "usd_crypto";
-  if (["USD", "EUR", "ECU", "MLC", "TRX", "CAD", "MXN", "CUP"].includes(code)) return "unit";
-  return "unknown"; // do not extrapolate to future, undocumented suffixes
-}
-
-function rateDisplayCode(code) {
-  return ({ ECU: "EUR", USDT_TRC20: "USDT (TRC20)" })[code] || code;
-}
-
-function rateAmountLabel(data, code) {
-  const shown = rateDisplayCode(code);
-  return rateUnit(data, code) === "usd_crypto" ? t("rates_crypto_amount", { code: shown }) : shown;
-}
-
-function fmtRate(value) {
-  return Number(value).toLocaleString(lang(), { maximumFractionDigits: 20 });
-}
-
-function rateLabel(data, code) {
-  const kind = rateUnit(data, code), shown = rateDisplayCode(code);
-  if (kind === "usd_crypto") return t("rates_crypto_unit", { code: shown });
-  if (kind === "unknown") return t("rates_unknown_unit", { code: shown });
-  return `1 ${shown}`;
-}
-
-function rateHistory() {
-  const container = h("div", { class: "stack" });
-  let history = store.get("rates.history", null);
-  let code = "USD";
-  let days = "7";
-  const body = h("div", { class: "stack" });
-  const draw = () => {
-    if (!history || !Array.isArray(history.history) || !history.history.length) {
-      fill(body, h("p", { class: "muted small" }, t("history_no_data"))); return;
-    }
-    const codes = [...new Set(history.history.flatMap((point) => Object.keys(point.rates || {})))];
-    if (!codes.includes(code)) code = codes[0] || "USD";
-    const points = history.history.filter((point) => Number.isFinite(Number(point.rates && point.rates[code])) && Number(point.rates[code]) > 0)
-      .map((point) => ({ date: point.date, value: Number(point.rates[code]), queried_at: point.queried_at }));
-    if (!points.length) { fill(body, h("p", { class: "muted small" }, t("history_no_data"))); return; }
-    const vals = points.map((point) => point.value);
-    const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
-    const chart = h("div", { class: "rate-chart" + (points.length <= 7 ? " chart-short" : ""), role: "img", "aria-label": t("history_chart", { code: rateDisplayCode(code) }) },
-      points.map((point) => h("div", { class: "chart-day", title: `${point.date}: ${fmtRate(point.value)} CUP` },
-        h("span", { class: "chart-value" }, fmtRate(point.value)),
-        h("span", { class: "chart-bar", style: `height:${30 + 70 * (point.value - min) / span}%` }),
-        h("small", {}, point.date.slice(5)))));
-    let scenario = null;
-    const consecutive = points.length >= 5 && points.every((point, index) => !index ||
-      (Date.parse(point.date + "T00:00:00Z") - Date.parse(points[index - 1].date + "T00:00:00Z")) === 86400000);
-    if (rateDerivedApproved && history.derived_allowed === true && consecutive && history.complete && !history.stale && rateUnit(history, code) !== "unknown") {
-      const n = points.length, meanX = (n - 1) / 2, meanY = vals.reduce((a, b) => a + b, 0) / n;
-      const numerator = vals.reduce((sum, value, i) => sum + (i - meanX) * (value - meanY), 0);
-      const denominator = vals.reduce((sum, _value, i) => sum + (i - meanX) ** 2, 0);
-      const estimated = vals[n - 1] + (numerator / denominator) * 3;
-      if (Number.isFinite(estimated) && estimated > 0) scenario = estimated;
-    }
-    const details = h("details", { class: "rate-history-table" },
-      h("summary", {}, t("history_table"), icon("down", "caret")),
-      h("div", { class: "history-rows" },
-        h("div", { class: "history-row heading" }, h("span", {}, t("history_date")), h("span", {}, t("history_value"))),
-        points.map((point) => h("div", { class: "history-row" }, h("span", {}, point.date),
-          h("b", {}, `${fmtRate(point.value)} CUP`)))));
-    fill(body,
-      h("div", { class: "row between wrap" }, h("b", {}, t("history_chart", { code: rateDisplayCode(code) })),
-        select(code, codes.map((item) => [item, rateDisplayCode(item)]), (value) => { code = value; draw(); })),
-      h("small", { class: "muted" }, rateLabel(history, code)),
-      chart, h("small", { class: "muted" }, t("history_scale")),
-      points.length > 7 ? h("small", { class: "muted" }, t("history_scroll")) : null,
-      !history.complete ? h("p", { class: "note warn" }, icon("alert"), t("history_incomplete"),
-        history.error === "rate_limit" ? " " + t("history_limited") : "") : null,
-      history.stale ? h("p", { class: "note warn" }, icon("clock"), t("history_saved")) : null,
-      details, h("small", { class: "muted" }, t("history_source")),
-      rateDerivedApproved && history.derived_allowed === true ? h("div", { class: "scenario" }, h("b", {}, t("history_forecast")),
-        scenario == null ? h("p", { class: "muted small" }, t(rateUnit(history, code) === "unknown" ? "history_unit_unknown" : "history_insufficient")) :
-          h("p", {}, h("strong", {}, `≈ ${fmtNumber(scenario, 0)} CUP / ${rateLabel(history, code)}`)),
-        h("small", { class: "muted" }, t("history_estimate"))) :
-        h("p", { class: "note" }, icon("info"), t("rates_derived_disabled")));
-  };
-  const load = async () => {
-    loadButton.disabled = true;
-    fill(body, loading());
-    try {
-      history = await bridge.call("rates", { history: true, days: Number(days) });
-      rateDerivedApproved = history.derived_allowed === true;
-      store.set("rates.history", history);
-      bus.emit("rates");
-      if (body.isConnected) draw();
-    } catch (error) {
-      if (!error.cancelled && body.isConnected) {
-        if (history && history.history && history.history.length) {
-          history = { ...history, stale: true };
-          store.set("rates.history", history);
-          draw();
-          toast(error.message, "bad");
-        } else fill(body, failure(error.message));
-      }
-    } finally { loadButton.disabled = false; }
-  };
-  const loadButton = h("button", { class: "btn primary small", onclick: load }, icon("refresh"), t("history_load"));
-  add(container,
-    h("div", { class: "row wrap" }, select(days, [["7", t("history_7")], ["14", t("history_14")], ["30", t("history_30")]], (value) => { days = value; }), loadButton), body,
-    h("div", { class: "row wrap" },
-      h("button", { class: "btn ghost small", onclick: () => openLiveAddress("https://eltoque.com/tasas-de-cambio-cuba") }, icon("web"), t("history_official")),
-      h("button", { class: "btn ghost small", onclick: () => copyText("https://eltoque.com/tasas-de-cambio-cuba") }, icon("copy"), t("rates_copy_source"))),
-    h("small", { class: "rate-source-url" }, "https://eltoque.com/tasas-de-cambio-cuba"));
-  bus.on("rates", () => { if (body.isConnected) draw(); });
-  draw();
-  return container;
-}
-
-VIEWS.rates = {
-  tab: "apps",
-  title: () => t("tile_rates"),
-  render(main) {
-    const saved = store.get("rates", null);
-    const board = h("div", { class: "stack" });
-    const result = h("div", { class: "convert-out" });
-    const derivedNotice = h("p", { class: "note", hidden: true }, icon("info"), t("rates_derived_disabled"));
-    let amount = store.get("rates.amount", "100");
-    let code = store.get("rates.code", "USD");
-    let toCup = store.get("rates.toCup", true);
-    const convert = () => {
-      const data = store.get("rates", null);
-      if (!rateDerivedApproved || !data || data.derived_allowed !== true || data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300)
-          || !data.rates || rateUnit(data, code) === "unknown" || !(Number(data.rates[code]) > 0)) {
-        result.textContent = ""; return;
-      }
-      const value = Number(String(amount).replace(",", "."));
-      if (!Number.isFinite(value) || value < 0) { result.textContent = ""; return; }
-      const out = toCup ? value * data.rates[code] : value / data.rates[code];
-      if (!Number.isFinite(out)) { result.textContent = ""; return; }
-      const denomination = rateAmountLabel(data, code);
-      fill(result, h("b", {}, `${fmtNumber(value, 2)} ${toCup ? denomination : "CUP"}`), " ≈ ", h("b", { class: "accent" }, `${fmtNumber(out, 2)} ${toCup ? "CUP" : denomination}`));
-      store.set("rates.amount", amount); store.set("rates.code", code); store.set("rates.toCup", toCup);
-    };
-    const codes = h("div", { class: "row" });
-    const amountInput = field({ type: "number", inputmode: "decimal", min: "0", value: amount, oninput: (event) => { amount = event.target.value; convert(); } });
-    const swapButton = iconButton("swap", t("swap"), () => { toCup = !toCup; convert(); });
-    const draw = (data) => {
-      if (!data || !data.rates) return;
-      const order = ["USD", "EUR", "ECU", "MLC", "CAD", "MXN", "ZELLE", "CLA", "BTC", "USDT_TRC20", "TRX"];
-      const entries = Object.entries(data.rates).filter(([_name, value]) => Number.isFinite(Number(value)) && Number(value) > 0)
-        .sort(([a], [b]) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)) || a.localeCompare(b));
-      const convertible = entries.filter(([name]) => rateUnit(data, name) !== "unknown");
-      const stale = !!data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300);
-      fill(board,
-        h("div", { class: "rates-summary" },
-          h("div", { class: "row between wrap" }, h("span", { class: `rate-status ${stale ? "stale" : "fresh"}` }, h("i"), t(stale ? "rates_saved_status" : "rates_live_status")),
-            h("small", {}, fmtTime(data.at), " · ", since(data.at))),
-          h("strong", {}, "elTOQUE"),
-          h("small", {}, data.source || "elTOQUE", " · ", t("rates_reference_note"))),
-        stale ? h("p", { class: "note warn compact-note", role: "status" }, icon("alert"), t("rates_saved_status"), " · ", t("rates_consulted"), " ", fmtTime(data.at)) : null,
-        h("div", { class: "rate-grid" }, entries.map(([name, value]) => h("div", { class: "card rate" }, h("small", { class: "muted" }, rateLabel(data, name)),
-          h("b", {}, fmtRate(value)), h("small", { class: "muted" }, "CUP")))));
-      if (!convertible.some(([name]) => name === code)) code = convertible.length ? convertible[0][0] : "";
-      const allowed = rateDerivedApproved && data.derived_allowed === true && !stale;
-      amountInput.disabled = !allowed || !convertible.length;
-      swapButton.disabled = !allowed || !convertible.length;
-      derivedNotice.hidden = allowed;
-      if (!allowed) fill(derivedNotice, icon("info"), t(data.derived_allowed === true && stale ? "rates_calc_stale" : "rates_derived_disabled"));
-      fill(codes, allowed && convertible.length ? select(code, convertible.map(([name]) => [name, rateAmountLabel(data, name)]), (value) => { code = value; convert(); }) :
-        allowed ? h("small", { class: "muted" }, t("rates_no_convertible")) : null);
-      convert();
-    };
-    const refresh = async (button) => {
-      if (button) button.classList.add("busy");
-      if (!store.get("rates", null)) fill(board, loading());
-      try {
-        const data = await refreshSharedRates(!button);
-        if (board.isConnected) draw(data);
-      } catch (error) {
-        if (!error.cancelled) {
-          toast(error.message, "bad");
-          if (board.isConnected && !store.get("rates", null)) fill(board, failure(error.message, () => refresh()));
-        }
-      } finally { if (button) button.classList.remove("busy"); }
-    };
-    const refreshButton = iconButton("refresh", t("refresh"), () => refresh(refreshButton));
-    const methodology = "https://eltoque.com/metodologia-de-la-tasa-representativa-del-mercado-informal-de-eltoque";
-    const about = h("details", { class: "card rate-about" },
-      h("summary", {}, icon("info"), h("b", {}, t("rates_about_title")), icon("down", "caret")),
-      h("div", { class: "stack" }, h("p", {}, t("rates_about_offers")), h("p", {}, t("rates_about_crypto")),
-        h("p", {}, t("rates_about_api")), h("p", {}, t("rates_about_time")), h("b", {}, t("rates_about_sources")),
-        h("div", { class: "row wrap" },
-          h("button", { class: "btn ghost small", onclick: () => openLiveAddress(methodology) }, icon("web"), t("rates_open_source")),
-          h("button", { class: "btn ghost small", onclick: () => copyText(methodology) }, icon("copy"), t("rates_copy_source"))),
-        h("small", { class: "rate-source-url" }, methodology)));
-    bus.on("rates", () => { const data = store.get("rates", null); if (board.isConnected && data) draw(data); });
-    add(main, headRow(t("rates_title"), refreshButton), board,
-      section(t("converter"), card(derivedNotice, h("div", { class: "row convert-row" }, amountInput, codes, swapButton), result,
-        h("p", { class: "muted small" }, t("rates_calc_note")))),
-      section(t("history_title"), card(rateHistory())), about);
-    if (saved) draw(saved);
-    if (!saved || now() - saved.at > Number(saved.refresh_seconds || 300)) refresh();
-    watchVisibleRates(board);
-  },
-};
 
 function weatherIcon(code, isDay = 1) {
   code = Number(code);
@@ -4160,7 +3764,7 @@ VIEWS.weather = {
   },
 };
 
-const TOPICS = ["topic_cuba", "topic_world", "topic_tech", "topic_sports", "topic_economy", "topic_science"];
+const TOPICS = [ "topic_world", "topic_tech", "topic_sports", "topic_economy", "topic_science"];
 
 VIEWS.news = {
   tab: "apps",
@@ -4170,7 +3774,7 @@ VIEWS.news = {
     const run = (q) => swap("news", { q });
     add(main, askBox({ placeholder: t("news_placeholder"), value: params.q || "", onsubmit: run, iconName: "news" }),
       h("div", { class: "chips" }, TOPICS.map((key) => h("button", { class: `chip ${params.q === t(key) ? "on" : ""}`, onclick: () => run(t(key)) }, t(key)))), box);
-    const q = params.q || t("topic_cuba");
+    const q = params.q || t("topic_world");
     fetchView(box, "search", { q, engine: "news" }, (data) => fill(box, ...resultList(data)), { label: t("searching") });
   },
 };
@@ -4408,7 +4012,7 @@ function downloadPanel(main) {
           h("button", { class: "chip action", onclick: start("audio") }, icon("audio"), t("act_audio")),
           h("button", { class: "chip action", onclick: start("info") }, icon("info"), t("act_info")))),
       section(null, headRow(t("queue"), refresh, iconButton("trash", t("clear_done"), () => queueOp("clear", ""))), list),
-      h("p", { class: "note" }, icon("info"), t("downloads_hint")));
+      null);
     draw();
     return draw;
 }
@@ -4519,7 +4123,7 @@ function mountGroupSettings(main) {
       : "To chat with other users without exposing emails or flooding your chat, use the private Community app inside the miniapp (zero notifications unless opened)."),
     h("div", { class: "row wrap tight" },
       h("button", { class: "btn primary small", onclick: () => go("community") }, icon("chatDots"), " ", t("tile_community")),
-      h("button", { class: "btn ghost small", onclick: () => go("community", { tab: "feedback" }) }, icon("info"), " ", t("feedback_send")))));
+      h("button", { class: "btn ghost small", onclick: () => go("feedback") }, icon("info"), " ", t("feedback_send")))));
 }
 
 function clearKeys(prefix) {
@@ -4571,14 +4175,13 @@ VIEWS.settings = {
           prefs.engine = value;
           savePrefs();
         })))),
-      section(t("set_modes"), modes),
       botSettings(),
       section(t("more"), h("div", { class: "card list" },
         cache.admin ? h("button", { class: "list-row", onclick: () => go("admin") }, icon("shield"), h("span", { class: "grow" }, t("tile_admin")), icon("next")) : null,
         h("button", { class: "list-row", onclick: () => go("changelog") }, icon("info"),
           h("span", { class: "grow" }, lang() === "en" ? "Version history" : "Historial de versiones"),
           h("span", { class: "chip subtle" }, `v${cache.version || APP_VERSION} · ${shortMiniappVersion(cache.release)}`), icon("next")),
-        h("button", { class: "list-row", onclick: () => go("community", { tab: "feedback" }) }, icon("chatDots"), h("span", { class: "grow" }, t("feedback_send")), icon("next")),
+        h("button", { class: "list-row", onclick: () => go("feedback") }, icon("chatDots"), h("span", { class: "grow" }, t("feedback_send")), icon("next")),
         h("button", { class: "list-row", onclick: () => onboarding(true) }, icon("apps"), h("span", { class: "grow" }, t("tour_again")), icon("next")),
         h("button", { class: "list-row", onclick: () => go("help") }, icon("help"), h("span", { class: "grow" }, t("help_title")), icon("next")),
         h("button", { class: "list-row", onclick: () => hello(true) }, icon("refresh"), h("span", { class: "grow" }, t("sync")), icon("next")))),
@@ -4597,8 +4200,6 @@ VIEWS.settings = {
         h("button", { class: "btn ghost", onclick: () => openLiveAddress("https://github.com/YosvanyAlain/michiflin-ai") }, icon("web"), t("about_repository")),
         h("details", { class: "context-help" }, h("summary", {}, icon("user"), h("span", {}, t("about_collaborate")), icon("down", "caret")),
           h("p", { class: "muted small" }, t("about_support"))))));
-    modeControl(modes, "nauta_strict", t("tile_nauta"), "nauta");
-    modeControl(modes, "kill_switch", t("tile_killswitch"), "killswitch");
     const es = lang() !== "en", nodes = [...main.children];
     const link = (glyph, label, view, args = {}) => h("button", { class: "list-row", onclick: () => go(view, args) }, icon(glyph), h("span", { class: "grow" }, label), icon("next"));
     const engine = nodes[0].querySelectorAll(".setting")[4];
@@ -5537,62 +5138,7 @@ VIEWS.links = {
 };
 
 // ---------------------------------------------------------------------------
-// Nauta and the kill switch: wait for authoritative state before enabling controls.
 // ---------------------------------------------------------------------------
-function modeControl(main, op, title, prefix) {
-  const box = h("div", { class: "stack" });
-  add(main, box);
-  const draw = (data) => {
-    if (!data || typeof data.active !== "boolean") {
-      fill(box, h("div", { class: "card" }, h("p", { class: "muted small" }, t("mode_snapshot_pending")),
-        h("button", { class: "btn ghost small", onclick: load }, icon("refresh"), t("mode_refresh"))));
-      return;
-    }
-    const active = data.active;
-    const toggle = h("button", { class: `btn ${active ? "primary" : "ghost"}`, "aria-pressed": String(active), onclick: async () => {
-      toggle.disabled = true;
-      try {
-        const updated = await bridge.call(op, { value: !active });
-        cache.modes = cache.modes || {}; cache.modes[op] = updated; saveCache();
-        if (box.isConnected) draw(updated);
-      } catch (error) {
-        // A lost reply may have applied the change: hide stale state until user checks.
-        if (cache.modes) delete cache.modes[op]; saveCache();
-        if (box.isConnected && !error.cancelled) fill(box, failure(error.message, load));
-      }
-    } }, icon(active ? "pause" : "play"), t(active ? "mode_disable" : "mode_enable"));
-    const mode = op === "nauta_strict" ? "nauta" : "killswitch";
-    fill(box, h("div", { class: `card mode-card mode-${mode}` },
-      h("div", { class: "mode-heading" }, h("span", { class: `mode-icon ${mode}-color` }, icon(mode)), h("h2", {}, title)),
-      h("p", { role: "status" }, t(prefix + (active ? "_on" : "_off"))),
-      op === "nauta_strict" && data.part_mb != null ? h("p", { class: "muted" }, t("nauta_part", { mb: data.part_mb })) : null,
-      toggle));
-  };
-  const load = async () => {
-    fill(box, loading());
-    try {
-      // This read-only check happens only after the user explicitly asks.
-      const data = await bridge.call(op, {});
-      cache.modes = cache.modes || {}; cache.modes[op] = data; saveCache();
-      if (box.isConnected) draw(data);
-    } catch (error) { if (box.isConnected && !error.cancelled) fill(box, failure(error.message, load)); }
-  };
-  bus.on("hello", () => { if (box.isConnected) draw(cache.modes && cache.modes[op]); });
-  draw(cache.modes && cache.modes[op]);
-}
-
-VIEWS.nauta_strict = {
-  tab: "settings",
-  title: () => t("tile_nauta"),
-  render(main) { modeControl(main, "nauta_strict", t("tile_nauta"), "nauta"); },
-};
-
-VIEWS.kill_switch = {
-  tab: "settings",
-  title: () => t("tile_killswitch"),
-  render(main) { modeControl(main, "kill_switch", t("tile_killswitch"), "killswitch"); },
-};
-
 VIEWS.estado = {
   tab: "apps",
   title: () => t("estado_title"),
@@ -5679,3 +5225,31 @@ boot();
 
 /* VIEWS.books provided by installLazyView; books.js replaces it on demand */
 
+
+let communitySummaryBusy = false;
+async function checkCommunitySummary() {
+  if (!store.get("community.joined", false) || document.visibilityState === "hidden" || communitySummaryBusy || current.view === "community") return;
+  communitySummaryBusy = true;
+  try {
+    const data = await bridge.call("community", { do: "summary" }, { quiet: true });
+    if (!data.subscribed) return;
+    const cursors = store.get("community.summary", {});
+    for (const room of data.rooms || []) {
+      const seq = Number(room.seq || 0), old = cursors[room.id];
+      if (old !== undefined && seq > Number(old)) {
+        const records = store.get("notices", []);
+        // One unread summary per room, not a new card for every polling cycle.
+        if (!records.some(n => n.unread && n.category === "community" && n.target?.params?.room === room.id)) {
+          notice(lang() === "en" ? "New community messages" : "Nuevos mensajes en Comunidad", "info",
+            { category: "community", target: { view: "community", params: { room: room.id } } });
+        }
+      }
+      cursors[room.id] = seq;
+    }
+    store.set("community.summary", cursors);
+  } catch (_) { /* A failed summary does not discard unread state. */ }
+  finally { communitySummaryBusy = false; }
+}
+setInterval(checkCommunitySummary, 90000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "hidden") checkCommunitySummary(); });
+bus.on("hello", checkCommunitySummary);

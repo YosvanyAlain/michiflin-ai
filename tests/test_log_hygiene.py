@@ -128,7 +128,7 @@ def test_state_backup_transient_error_classifier_and_download_retry(monkeypatch)
 
 def test_workflow_guards_oneshot_cutover_and_keeps_v16_miniapp_release():
     wf = (REPO / ".github" / "workflows" / "michiflin.yml").read_text(encoding="utf-8")
-    assert 'MINIAPP_RELEASE: "ui-premium-20261205-v18"' in wf
+    assert 'MINIAPP_RELEASE: "international-v19"' in wf
     assert "if: ${{ env.MINIAPP_RELEASE == 'public-private-20261119-v1' && env.PUBLIC_ACCESS_RELEASE == 'private-invites-20261119-v1' }}" in wf
     assert "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce" in wf
     assert "denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed" in wf

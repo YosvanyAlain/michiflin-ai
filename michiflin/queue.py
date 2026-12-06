@@ -127,9 +127,6 @@ def _new_job(chat_id: int, kind: str, url: str, title: str, size: int, **extra: 
         "part_mb": int(state.setting("part_mb")), "batch": int(state.setting("batch")),
         "delay": int(state.setting("delay")), "daily_cap_mb": int(state.setting("daily_cap_mb")),
     })
-    # Nauta strict is a ceiling, never a floor: preserve any smaller verified limit.
-    if state.get_nauta_strict(address):
-        delivery["part_mb"] = min(delivery["part_mb"], 10)
     job = {
         "id": _next_id(), "chat": chat_id, "kind": kind, "url": url, "title": title, "name": "", "ext": "",
         "mime": "", "label": "", "size_est": size, "size": 0, "quality": 0, "audio_format": state.setting("audio_format"),
@@ -150,8 +147,6 @@ def _new_job(chat_id: int, kind: str, url: str, title: str, size: int, **extra: 
         "delay": int(job.get("delivery_delay", delivery["delay"])),
         "daily_cap_mb": int(job.get("delivery_daily_cap_mb", delivery["daily_cap_mb"])),
     })
-    if state.get_nauta_strict(address):
-        delivery["part_mb"] = min(delivery["part_mb"], 10)
     job["part_mb"] = delivery["part_mb"]
     job["delivery_batch"] = delivery["batch"]
     job["delivery_delay"] = delivery["delay"]
@@ -256,7 +251,7 @@ def enqueue_local(chat_id: int, source: BinaryIO, name: str, size: int, mime: st
     A complete copy is committed before the ordinary queue sees this job. If an
     ephemeral runner loses the copy, recovery must pause instead of trying a URL.
     """
-    if not chat.sender() or size < 0 or (part_mb is not None and not 1 <= part_mb <= 20):
+    if not chat.sender() or size < 0 or (part_mb is not None and not 1 <= part_mb <= 100):
         return None, tr(locale, "⚠️ Solicitud de envío no válida.", "⚠️ Invalid delivery request.")
     filename = clean_filename(name, "archivo")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "bin"
@@ -696,7 +691,7 @@ def _retained_progress(job: dict[str, Any], work: Path) -> int:
 def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
     stop = _stop_flags.setdefault(job["id"], threading.Event())
     owner = usage.job_owner(job)
-    admitted = state.kill_generation(owner) if generation is None else generation
+    admitted = state.work_generation(owner) if generation is None else generation
     interrupted = lambda: stop.is_set() or not access.job_allowed(job) or state.work_interrupted(owner, admitted)
     _checkpoint(interrupted)
     # Files may have disappeared after startup (for example on an ephemeral
@@ -831,10 +826,10 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
 
 
 def _blocked(job: dict[str, Any]) -> bool:
-    """Globally paused queue, kill switch, or downloads of one person paused by an administrator."""
+    """Globally paused queue, access and maintenance controls, or downloads of one person paused by an administrator."""
     owner = usage.job_owner(job)
     return (not access.job_allowed(job) or state.maintenance_active() or bool(state.flag("queue_paused"))
-            or state.get_kill_switch(owner) or owner in (state.flag("limited") or []))
+            or owner in (state.flag("limited") or []))
 
 
 def _next_queued() -> dict[str, Any] | None:
@@ -859,7 +854,7 @@ def _next_queued() -> dict[str, Any] | None:
         job = min(pending, key=lambda item: (_prepare_turns[usage.job_owner(item)], *usage.priority(item, busy)))
         _prepare_seq += 1
         _prepare_turns[usage.job_owner(job)] = _prepare_seq
-        _claim_generations[str(job["id"])] = state.kill_generation(usage.job_owner(job))
+        _claim_generations[str(job["id"])] = state.work_generation(usage.job_owner(job))
         job["status"] = "downloading"
         return job
 
@@ -874,7 +869,7 @@ def _preparer() -> None:
                 break
             owner = usage.job_owner(job)
             with _claim:
-                generation = _claim_generations.pop(str(job["id"]), state.kill_generation(owner))
+                generation = _claim_generations.pop(str(job["id"]), state.work_generation(owner))
             try:
                 with state.person(job.get("addr", "")):
                     _prepare(job, generation)
@@ -1051,7 +1046,7 @@ def _deliverable() -> dict[str, Any] | None:
         _delivery_seq += 1
         _delivery_turns[usage.job_owner(job)] = _delivery_seq
         _delivery_job_turns[str(job["id"])] = _delivery_seq
-        _delivery_generations[str(job["id"])] = state.kill_generation(usage.job_owner(job))
+        _delivery_generations[str(job["id"])] = state.work_generation(usage.job_owner(job))
         return job
 
 
@@ -1089,7 +1084,7 @@ def _retry_with_smaller_parts(job: dict[str, Any], error: str) -> bool:
 def _send_one(job: dict[str, Any]) -> None:
     owner = usage.job_owner(job)
     with state.lock:
-        generation = _delivery_generations.pop(str(job["id"]), state.kill_generation(owner))
+        generation = _delivery_generations.pop(str(job["id"]), state.work_generation(owner))
         if _blocked(job) or state.work_interrupted(owner, generation) or job.get("hold"):
             return
     if not _verified_target(job):

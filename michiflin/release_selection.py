@@ -73,7 +73,7 @@ def candidate(rpc: Any, account: int, address: str, current_build: str) -> Candi
         return None
     try:
         if (config.MAINTENANCE_MODE or state.maintenance_active() or not admin.is_allowed(address)
-                or admin.is_blocked(address) or state.get_kill_switch(address)):
+                or admin.is_blocked(address)):
             return None
         is_admin = config.is_owner_admin(address)
         grant = access.session_stamp(address)

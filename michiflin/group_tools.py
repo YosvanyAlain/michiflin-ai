@@ -101,7 +101,7 @@ def public_answer(command: str, argument: str, locale: str = 'es') -> str:
 
 
 def _enabled(rpc, account: int, chat_id: int) -> bool:
-    if config.MAINTENANCE_MODE or state.maintenance_active() or state.get_kill_switch(config.OWNER_ADDRESS):
+    if config.MAINTENANCE_MODE or state.maintenance_active():
         return False
     if not state.data.get('public_groups', {}).get(str(chat_id), {}).get('enabled'):
         return False

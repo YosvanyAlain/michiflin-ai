@@ -257,7 +257,7 @@ def main() -> int:
         if not root.is_dir() or not (root / "accounts").is_dir():
             raise DeliveryError("account_unavailable")
         state.load()
-        if config.MAINTENANCE_MODE or state.maintenance_active() or state.get_kill_switch(owner):
+        if config.MAINTENANCE_MODE or state.maintenance_active():
             raise DeliveryError("paused")
         if not state_backup.configuration():
             raise DeliveryError("backup_unavailable")

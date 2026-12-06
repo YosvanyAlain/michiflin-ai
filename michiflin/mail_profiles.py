@@ -1,4 +1,4 @@
-"""Explicit, verified per-mailbox delivery limits; never infer them from an email domain."""
+"""Mailbox delivery defaults and independently verified provider ceilings."""
 from __future__ import annotations
 
 import json
@@ -34,7 +34,7 @@ def parse_profiles(raw: str) -> dict[str, DeliveryProfile]:
         raise ValueError("MAILBOX_PROFILES_JSON must be a JSON object")
     profiles: dict[str, DeliveryProfile] = {}
     limits = {
-        "safe_part_mb": (1, 20),
+        "safe_part_mb": (1, 100),
         "min_delay_seconds": (0, 86400),
         "max_batch_parts": (1, 200),
         "daily_cap_mb": (1, 100000),
@@ -85,7 +85,7 @@ def _domain(address: str) -> str:
     return normalized.rsplit("@", 1)[1].rstrip(".") if normalized.count("@") == 1 else ""
 
 
-def is_nauta(address: str) -> bool:
+def small_mailbox(address: str) -> bool:
     """Recognize ETECSA's documented public mailbox domain, not arbitrary lookalike suffixes."""
     return _domain(address) == "nauta.cu"
 
@@ -100,15 +100,13 @@ def profile_for(address: str, raw: str | None = None) -> DeliveryProfile | None:
 
 
 def effective_settings(address: str, settings: dict[str, int], raw: str | None = None) -> dict[str, int]:
-    """Use 20 MB for non-Nauta by default, cap Nauta at 10 MB, then apply verified stricter bounds."""
+    """Respect selected part size and apply verified stricter bounds."""
     result = {key: int(value) for key, value in settings.items()}
-    base_ranges = {"part_mb": (1, 20), "batch": (0, 200), "delay": (0, 86400), "daily_cap_mb": (0, 100000)}
+    base_ranges = {"part_mb": (1, 100), "batch": (0, 200), "delay": (0, 86400), "daily_cap_mb": (0, 100000)}
     for name, (minimum, maximum) in base_ranges.items():
         value = result.get(name)
         if value is not None and not minimum <= value <= maximum:
             raise ValueError(f"effective {name} must be in {minimum}..{maximum}")
-    if is_nauta(address):
-        result["part_mb"] = min(result.get("part_mb", 10), 10)
     profile = profile_for(address, raw)
     if not profile or not profile.verified:
         return result
@@ -127,8 +125,13 @@ def effective_settings(address: str, settings: dict[str, int], raw: str | None =
 
 def part_limit_bytes(address: str, raw: str | None = None) -> int | None:
     """Current built-in or verified ceiling for one part, or None when none is configured."""
-    ceilings: list[int] = [10] if is_nauta(address) else []
+    ceilings: list[int] = []
     profile = profile_for(address, raw)
     if profile and profile.verified and profile.safe_part_mb is not None:
         ceilings.append(profile.safe_part_mb)
     return min(ceilings) * config.MIB if ceilings else None
+
+
+def default_part_mb(address: str) -> int:
+    """Domain-specific default; a personal preference may override it."""
+    return 10 if small_mailbox(address) else max(1, min(100, int(config.DEFAULTS["part_mb"])))

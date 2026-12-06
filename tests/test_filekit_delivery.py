@@ -21,6 +21,7 @@ class LocalDeliveryTests(unittest.TestCase):
         state.data["flags"]["job_seq"] = 0
         patches = [
             mock.patch.object(config, "JOB_ROOT", Path(self.tmp.name) / "jobs"),
+            mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0),
             mock.patch.object(state, "save"), mock.patch.object(state, "check_work_allowed"),
             mock.patch.object(state, "work_interrupted", return_value=False),
             mock.patch.object(queue, "_capacity_error", return_value=""),
@@ -42,8 +43,7 @@ class LocalDeliveryTests(unittest.TestCase):
 
     def test_splits_with_mailbox_ceiling_and_does_not_touch_original(self):
         original = b"a" * (2 * 1024 * 1024 + 31)
-        with mock.patch.object(state, "get_nauta_strict", return_value=True):
-            job, error = queue.enqueue_local(11, io.BytesIO(original), "clip.dat", len(original), "application/octet-stream", "es", part_mb=1)
+        job, error = queue.enqueue_local(11, io.BytesIO(original), "clip.dat", len(original), "application/octet-stream", "es", part_mb=1)
         self.assertFalse(error)
         self.assertEqual(job["part_mb"], 1)
         self.assertTrue(job["send_requested"])
@@ -55,11 +55,10 @@ class LocalDeliveryTests(unittest.TestCase):
         self.assertTrue(all(len(part) <= 1024 * 1024 for part in parts))
         self.assertEqual(original, b"a" * (2 * 1024 * 1024 + 31))
 
-    def test_explicit_twenty_is_clamped_to_ten_and_empty_file_survives(self):
-        with mock.patch.object(state, "get_nauta_strict", return_value=True):
-            job, error = queue.enqueue_local(11, io.BytesIO(b""), "vacio.txt", 0, "text/plain", "es", part_mb=20)
+    def test_selected_twenty_and_empty_file_survive(self):
+        job, error = queue.enqueue_local(11, io.BytesIO(b""), "vacio.txt", 0, "text/plain", "es", part_mb=20)
         self.assertFalse(error)
-        self.assertEqual(job["part_mb"], 10)
+        self.assertEqual(job["part_mb"], 20)
         queue._prepare(job)
         self.assertEqual(job["status"], "sending")
         self.assertEqual(Path(job["part_files"][0]).read_bytes(), b"")

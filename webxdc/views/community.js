@@ -131,8 +131,9 @@ window.CommunityApp = (() => {
     stopPolling();
     const es = lang() !== "en";
     const shell = h("div", { class: "comm-shell" });
-    let activeTab = params.tab === "feedback" ? "feedback" : "chat";
-    let activeRoom = store.get("comm.room", "general");
+    let activeTab = params.feedbackOnly ? "feedback" : "chat";
+    let activeRoom = ["anuncios", "general"].includes(params.room) ? params.room : store.get("comm.room", "general");
+    if (!["anuncios", "general"].includes(activeRoom)) activeRoom = "general";
     let stateSnap = null;
     let msgMap = new Map();
     let lastSeq = 0;
@@ -146,15 +147,7 @@ window.CommunityApp = (() => {
     const ignored = getIgnored();
 
     const bodyBox = h("div", { class: "comm-body" });
-    const topTabs = segmented(activeTab, [
-      ["chat", t("comm_rooms")],
-      ["feedback", t("feedback_title")],
-    ], val => {
-      activeTab = val;
-      if (val === "chat") renderChatShell(true);
-      else { stopPolling(); renderFeedbackTab(); }
-    });
-    add(shell, h("div", { class: "comm-top" }, topTabs), bodyBox);
+    add(shell, bodyBox);
     fill(main, shell);
 
     // -----------------------------------------------------------------------
@@ -613,6 +606,14 @@ window.CommunityApp = (() => {
         const wasAtBottom = !feedEl || (feedEl.scrollHeight - feedEl.clientHeight - feedEl.scrollTop < 60);
         stateSnap = res;
         lastSeq = Number(res.seq || lastSeq);
+        if (res.me && res.me.alias) store.set("community.joined", true);
+        // Only advance a room cursor when its chat is actually visible.
+        if (document.visibilityState !== "hidden" && current.view === "community") {
+          const cursors = store.get("community.summary", {});
+          for (const room of res.rooms || []) if (cursors[room.id] === undefined) cursors[room.id] = lastSeq;
+          cursors[activeRoom] = lastSeq;
+          store.set("community.summary", cursors);
+        }
         const removed = Array.isArray(res.removed_ids) ? res.removed_ids : [];
         removed.forEach(id => msgMap.delete(id));
         const incoming = Array.isArray(res.messages) ? res.messages : [];
@@ -621,7 +622,7 @@ window.CommunityApp = (() => {
           else msgMap.set(m.id, m);
         });
         // Room pills (SVG icons + lock indicator on read-only rooms)
-        const rooms = res.rooms || [];
+        const rooms = (res.rooms || []).filter(r => ["anuncios", "general"].includes(r.id));
         const currentMeta = rooms.find(r => r.id === activeRoom) || rooms[0];
         fill(roomsBar, ...rooms.map(r => {
           const isRo = r.admin_only || r.locked;
@@ -629,7 +630,7 @@ window.CommunityApp = (() => {
             type: "button", class: "comm-room-pill" + (r.id === activeRoom ? " active" : ""),
             onclick: () => {
               if (r.id === activeRoom) return;
-              activeRoom = r.id; store.set("comm.room", activeRoom);
+              activeRoom = r.id; store.set("comm.room", activeRoom); current.params = { room: activeRoom };
               replyTo = null; editingMsg = null; paintComposeBars();
               syncRoom(true);
             }
@@ -1050,4 +1051,10 @@ VIEWS.community = {
   tab: "home",
   title: () => t("community_title"),
   render(main, params) { window.CommunityApp.mount(main, params || {}); },
+};
+
+VIEWS.feedback = {
+  tab: "settings",
+  title: () => t("feedback_title"),
+  render(main) { window.CommunityApp.mount(main, { feedbackOnly: true }); },
 };

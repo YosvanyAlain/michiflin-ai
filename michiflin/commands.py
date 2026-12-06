@@ -60,7 +60,7 @@ SETTINGS: dict[str, tuple[str, str, Callable[[str], Any], str, str]] = {
     "audio_kbps": ("audio", "audio", lambda v: media.resolve_quality("audio", v, 0) or None,
                    f"32 · 48 · 64 · 96 · 128 · 160 · {LEVELS_ES}", f"32 · 48 · 64 · 96 · 128 · 160 · {LEVELS_EN}"),
     "audio_format": ("formato", "format", _choice({"m4a": "m4a", "mp3": "mp3", "opus": "opus"}), "m4a · mp3 · opus", "m4a · mp3 · opus"),
-    "part_mb": ("parte", "part", _int, "1–20 MB", "1–20 MB"),
+    "part_mb": ("parte", "part", _int, "1–100 MB", "1–100 MB"),
     "part_format": ("empaque", "packing", _choice({"raw": "raw", "partes": "raw", "parts": "raw", "7z": "7z", "zip": "zip"}),
                     "partes · 7z · zip", "parts · 7z · zip"),
     "batch": ("lote", "batch", _int, "0 = todas · N partes y pausa", "0 = all · N parts then pause"),
@@ -180,7 +180,7 @@ def dispatch(chat_id: int, text: str, locale: str) -> bool:
     from . import collab_agent
     if collab_agent.local_only(text):
         pending = take_pending(chat_id)
-        safe = parsed and parsed[0] in {"kill_switch", "nauta_strict", "estado", "health"}
+        safe = parsed and parsed[0] in {"estado", "health"}
         if (parsed or pending) and not safe:
             chat.text(chat_id, tr(locale, "🔒 Pediste solo local. No ejecuté este comando, que podría usar Internet; usa el Agente local.",
                                   "🔒 You requested local only. I did not run this command, which could use the Internet; use the local Agent."))
@@ -313,8 +313,6 @@ def help_pages(locale: str, owner: bool) -> list[str]:
             f"{c('set', setting_name(locale, 'reactions'), t('si', 'yes'))} – ⏳ ✅ ❌",
             f"{c('set', setting_name(locale, 'language'), 'auto')} – auto · es · en",
             f"{c('github')} · {c('github', 'account')} · {c('github', 'notifications')}",
-            f"{c('nauta_strict')} – " + t("partes ≤ 10 MB para Nauta/Cuba", "parts ≤ 10 MB for Nauta/Cuba"),
-            f"{c('kill_switch')} – " + t("bloquear/desbloquear descargas", "block/unblock downloads"),
             f"{c('estado')} – " + t("estado corto de tu sesión", "short status of your session"),
         ]),
     ]
@@ -1029,65 +1027,21 @@ def cmd_procesar_enlace(chat_id: int, args: list[str], rest: str, locale: str) -
 
 
 # ---------------------------------------------------------------------------
-# A1: Modo Nauta estricto
-# ---------------------------------------------------------------------------
-@command("nauta_strict", "nauta", "modo_nauta")
-def cmd_nauta_strict(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    value = rest.strip().lower()
-    if value in YES:
-        state.set_nauta_strict(chat.sender(), True)
-        chat.text(chat_id, tr(locale, "📶 Modo Nauta estricto ACTIVADO: partes ≤ 10 MB (o menos según el perfil del buzón).",
-                              "📶 Nauta strict mode ON: parts ≤ 10 MB (or less according to the mailbox profile)."))
-    elif value in NO:
-        state.set_nauta_strict(chat.sender(), False)
-        chat.text(chat_id, tr(locale, "📶 Modo Nauta estricto DESACTIVADO.", "📶 Nauta strict mode OFF."))
-    else:
-        active = state.get_nauta_strict(chat.sender())
-        chat.text(chat_id, tr(locale, f"📶 Modo Nauta estricto: {'ACTIVO' if active else 'INACTIVO'}.\nUso: /nauta_strict sí | no",
-                              f"📶 Nauta strict mode: {'ON' if active else 'OFF'}.\nUsage: /nauta_strict yes | no"))
-
-
-# ---------------------------------------------------------------------------
-# F2: Kill switch
-# ---------------------------------------------------------------------------
-@command("kill_switch", "pausar_todo", "pause_all")
-def cmd_kill_switch(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    value = rest.strip().lower()
-    if value in YES:
-        state.set_kill_switch(chat.sender(), True)
-        queue.wake()
-        chat.text(chat_id, tr(locale, "🛑 Kill switch ACTIVADO: cola, IA y descargas en pausa. Usa /kill_switch no para reanudar.",
-                              "🛑 Kill switch ON: queue, AI and downloads paused. Use /kill_switch no to resume."))
-    elif value in NO:
-        state.set_kill_switch(chat.sender(), False)
-        queue.wake()
-        chat.text(chat_id, tr(locale, "▶️ Kill switch DESACTIVADO: la cola puede continuar. Revisa Descargas antes de repetir.",
-                              "▶️ Kill switch OFF: the queue can continue. Check Downloads before retrying."))
-    else:
-        active = state.get_kill_switch(chat.sender())
-        chat.text(chat_id, tr(locale, f"🛑 Kill switch: {'ACTIVO' if active else 'INACTIVO'}.\nUso: /kill_switch sí | no",
-                              f"🛑 Kill switch: {'ON' if active else 'OFF'}.\nUsage: /kill_switch yes | no"))
-
-
-# ---------------------------------------------------------------------------
-# F1: One-line health summary
 # ---------------------------------------------------------------------------
 @command("estado", "status")
 def cmd_estado(chat_id: int, args: list[str], rest: str, locale: str) -> None:
     address = chat.sender()
     active = queue.active_count()
     qbytes = queue.queue_bytes()
-    killed = state.get_kill_switch(address)
-    nauta = state.get_nauta_strict(address)
     notes = len(state.list_notes(address))
     links_q = len(state.list_links(address))
     ai_state = ai.short_status() if hasattr(ai, "short_status") else "IA disponible"
 
     size = (" · " + human_size(qbytes)) if qbytes else ""
-    parts_es = ["🟢 Sesión OK" if not killed else "🛑 Kill switch ACTIVO", f"cola {active} activa{size}",
-                f"notas {notes} · enlaces {links_q}", f"Nauta {'estricto' if nauta else 'normal'}", ai_state]
-    parts_en = ["🟢 Session OK" if not killed else "🛑 Kill switch ON", f"queue {active} active{size}",
-                f"notes {notes} · links {links_q}", f"Nauta {'strict' if nauta else 'normal'}", ai_state]
+    parts_es = ["🟢 Sesión OK", f"cola {active} activa{size}",
+                f"notas {notes} · enlaces {links_q}", ai_state]
+    parts_en = ["🟢 Session OK", f"queue {active} active{size}",
+                f"notes {notes} · links {links_q}", ai_state]
     chat.text(chat_id, " · ".join(parts_en if locale == "en" else parts_es))
 
 
@@ -1111,8 +1065,6 @@ def cmd_estimar(chat_id: int, args: list[str], rest: str, locale: str) -> None:
     from . import mail_profiles
 
     part_mb = mail_profiles.effective_settings(address, {"part_mb": int(state.setting("part_mb"))})["part_mb"]
-    if state.get_nauta_strict(address):
-        part_mb = min(part_mb, 10)
     lines = [tr(locale, "📊 Estimador de descarga", "📊 Download estimator"), ""]
     lines.append(f"🎬 {info.title[:120]}")
     if info.duration:
@@ -1131,8 +1083,6 @@ def cmd_estimar(chat_id: int, args: list[str], rest: str, locale: str) -> None:
                 parts = queue.parts_for(size, part_mb)
                 lines.append(f"  {rate} kbps ≈{human_size(size)} ({parts} {tr(locale, 'partes', 'parts')})")
     limit_note = ""
-    if state.get_nauta_strict(address):
-        limit_note = tr(locale, " · Nauta estricto: partes ≤ 10 MB", " · Nauta strict: parts ≤ 10 MB")
     lines.append("")
     lines.append(tr(locale, f"Tamaño de parte: {part_mb} MB{limit_note}", f"Part size: {part_mb} MB{limit_note}"))
     lines.append(tr(locale, "Usa /video o /audio con la calidad deseada para descargar.", "Use /video or /audio with the desired quality to download."))

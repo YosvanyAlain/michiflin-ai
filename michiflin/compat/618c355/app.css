@@ -330,8 +330,6 @@ button.chip:active { transform: scale(0.96); }
 .tile-health { --tint: #4775dc; }
 .tile-notes { --tint: #cb8421; }
 .tile-links { --tint: #805ad0; }
-.tile-nauta { --tint: #2383bb; }
-.tile-killswitch { --tint: #d75261; }
 .tile-status { --tint: #4775dc; }
 .tile-shield { --tint: #ef4444; }
 
@@ -635,8 +633,6 @@ details[open] .caret { transform: rotate(180deg); }
 .mode-heading > * + *, .status-brief > * + * { margin-top: 0; }
 .mode-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; flex: none; }
 .mode-icon .ic { width: 22px; height: 22px; }
-.nauta-color { color: #237eb3; background: rgba(35,126,179,.13); }
-.killswitch-color { color: #d64b5a; background: rgba(214,75,90,.13); }
 .status-color { color: #4775dc; background: rgba(71,117,220,.13); }
 .status-brief p { margin: 4px 0 0; }
 .segmented button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }

@@ -253,7 +253,7 @@ def poll_once(at: float | None = None) -> bool:
                           and _number(row.get("next_at")) <= timestamp), key=lambda item: (item[0], item[1]))
         for _when, key, address in due:
             scope = _scope(address)
-            if not scope or scope[0] != key or state.get_kill_switch(address):
+            if not scope or scope[0] != key:
                 continue
             try:
                 with state.guard_work(address):
@@ -301,7 +301,7 @@ def poll_once(at: float | None = None) -> bool:
 
 
 def run(stop: threading.Event) -> None:
-    """Cooperatively pause with maintenance, the kill switch and shutdown."""
+    """Cooperatively pause with maintenance, the access and maintenance controls and shutdown."""
     while not stop.is_set():
         try:
             attempted = poll_once()

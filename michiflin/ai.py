@@ -1011,7 +1011,7 @@ def health_check(delay: float = 150.0) -> None:
             status = (state.data.get("health", {}).get(model.key) or {})
             if status.get("status") == "ok" and datetime.fromtimestamp(float(status.get("at") or 0), timezone.utc).date().isoformat() == today:
                 continue
-            generation = state.kill_generation("")
+            generation = state.work_generation("")
             if state.maintenance_active() or state.maintenance_generation() != epoch:
                 return
             try:

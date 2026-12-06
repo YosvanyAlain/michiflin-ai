@@ -58,8 +58,6 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "enlace": ("enlace", "link"),
     "enlaces": ("enlaces", "links"),
     "procesar_enlace": ("procesar_enlace", "process_link"),
-    "nauta_strict": ("nauta_estricto", "nauta_strict"),
-    "kill_switch": ("interruptor", "kill_switch"),
     "estado": ("estado", "status"),
     "estimar": ("estimar", "estimate"),
     "calidad": ("calidad", "quality"),

@@ -270,7 +270,7 @@ def translate_detailed(text: str, target: str, source: str = "auto") -> dict[str
 
 
 def state_check_translation() -> None:
-    # Respect maintenance and the user's kill switch between chunks.
+    # Respect maintenance and the user's access and maintenance controls between chunks.
     from . import state
     state.check_work_allowed()
 

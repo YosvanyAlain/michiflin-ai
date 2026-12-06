@@ -2833,8 +2833,6 @@ VIEWS.settings = {
         h("button", { class: "btn ghost", onclick: () => openLiveAddress("https://github.com/YosvanyAlain/michiflin-ai") }, icon("web"), t("about_repository")),
         h("details", { class: "context-help" }, h("summary", {}, icon("user"), h("span", {}, t("about_collaborate")), icon("down", "caret")),
           h("p", { class: "muted small" }, t("about_support"))))));
-    modeControl(modes, "nauta_strict", t("tile_nauta"), "nauta");
-    modeControl(modes, "kill_switch", t("tile_killswitch"), "killswitch");
   },
 };
 
@@ -3281,62 +3279,7 @@ VIEWS.links = {
 };
 
 // ---------------------------------------------------------------------------
-// Nauta and the kill switch: wait for authoritative state before enabling controls.
 // ---------------------------------------------------------------------------
-function modeControl(main, op, title, prefix) {
-  const box = h("div", { class: "stack" });
-  add(main, box);
-  const draw = (data) => {
-    if (!data || typeof data.active !== "boolean") {
-      fill(box, h("div", { class: "card" }, h("p", { class: "muted small" }, t("mode_snapshot_pending")),
-        h("button", { class: "btn ghost small", onclick: load }, icon("refresh"), t("mode_refresh"))));
-      return;
-    }
-    const active = data.active;
-    const toggle = h("button", { class: `btn ${active ? "primary" : "ghost"}`, "aria-pressed": String(active), onclick: async () => {
-      toggle.disabled = true;
-      try {
-        const updated = await bridge.call(op, { value: !active });
-        cache.modes = cache.modes || {}; cache.modes[op] = updated; saveCache();
-        if (box.isConnected) draw(updated);
-      } catch (error) {
-        // A lost reply may have applied the change: hide stale state until user checks.
-        if (cache.modes) delete cache.modes[op]; saveCache();
-        if (box.isConnected && !error.cancelled) fill(box, failure(error.message, load));
-      }
-    } }, icon(active ? "pause" : "play"), t(active ? "mode_disable" : "mode_enable"));
-    const mode = op === "nauta_strict" ? "nauta" : "killswitch";
-    fill(box, h("div", { class: `card mode-card mode-${mode}` },
-      h("div", { class: "mode-heading" }, h("span", { class: `mode-icon ${mode}-color` }, icon(mode)), h("h2", {}, title)),
-      h("p", { role: "status" }, t(prefix + (active ? "_on" : "_off"))),
-      op === "nauta_strict" && data.part_mb != null ? h("p", { class: "muted" }, t("nauta_part", { mb: data.part_mb })) : null,
-      h("small", { class: "muted" }, t("mode_snapshot_hint")), toggle));
-  };
-  const load = async () => {
-    fill(box, loading());
-    try {
-      // This read-only check happens only after the user explicitly asks.
-      const data = await bridge.call(op, {});
-      cache.modes = cache.modes || {}; cache.modes[op] = data; saveCache();
-      if (box.isConnected) draw(data);
-    } catch (error) { if (box.isConnected && !error.cancelled) fill(box, failure(error.message, load)); }
-  };
-  bus.on("hello", () => { if (box.isConnected) draw(cache.modes && cache.modes[op]); });
-  draw(cache.modes && cache.modes[op]);
-}
-
-VIEWS.nauta_strict = {
-  tab: "settings",
-  title: () => t("tile_nauta"),
-  render(main) { modeControl(main, "nauta_strict", t("tile_nauta"), "nauta"); },
-};
-
-VIEWS.kill_switch = {
-  tab: "settings",
-  title: () => t("tile_killswitch"),
-  render(main) { modeControl(main, "kill_switch", t("tile_killswitch"), "killswitch"); },
-};
-
 VIEWS.estado = {
   tab: "apps",
   title: () => t("estado_title"),

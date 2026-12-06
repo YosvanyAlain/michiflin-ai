@@ -303,10 +303,9 @@ def test_dispatch_per_person_limits_and_reserved_control_capacity():
     bob, bob_lane = miniapp._dispatch_acquire(BOB, "ask")
     owner, owner_lane = miniapp._dispatch_acquire(OWNER, "admin")
     owner_work, owner_work_lane = miniapp._dispatch_acquire(OWNER, "ask")
-    pause, pause_lane = miniapp._dispatch_acquire(ALICE, "kill_switch")
-    assert (bob_lane, owner_lane, owner_work_lane, pause_lane) == ("normal", "owner", "owner_work", "pause")
-    assert all((bob, owner, owner_work, pause))
-    for ticket in tickets + [bob, owner, owner_work, pause]:
+    assert (bob_lane, owner_lane, owner_work_lane) == ("normal", "owner", "owner_work")
+    assert all((bob, owner, owner_work))
+    for ticket in tickets + [bob, owner, owner_work]:
         miniapp._dispatch_release(ticket)
     assert not miniapp._dispatch_pending
 

@@ -284,6 +284,8 @@ def _remove_junk(soup, *, gentle: bool = False) -> None:
     # Retain an ordinary <img> fallback inside <picture>, or remember a source
     # candidate if it only has a data-URI placeholder. <source> itself is not
     # sent to the client and never causes a network request there.
+    for image in soup.find_all("amp-img"):
+        image.name = "img"
     for picture in soup.find_all("picture"):
         image = picture.find("img")
         if image:
@@ -376,7 +378,7 @@ def _main(soup):
     generic = {"#content", ".content"}
     for selector in [
         "article", "main", "[role=main]", "[itemprop='articleBody']",
-        "#content", "#main", ".post-content", ".entry-content", ".article-body",
+        "#content", ".node__content", "#main", ".post-content", ".entry-content", ".article-body",
         ".article-content", ".story-body", ".single-content", ".news-content",
         ".td-post-content", ".content",
     ]:
@@ -385,9 +387,13 @@ def _main(soup):
             best = max(found, key=lambda node: len(node.get_text(" ", strip=True)))
             best_len = len(best.get_text(" ", strip=True))
             if best_len > 400:
+                paragraphs = len(best.find_all("p"))
+                links = len(best.find_all("a", href=True))
+                if body_len > best_len * 3 and best_len < 1800 and paragraphs < 3 and links < 8:
+                    continue
                 # On multi-card news portals (e.g. CiberCuba), a tiny generic .content
                 # sidebar lacks the main photo cards; keep the full cleaned body.
-                if selector in generic and body_len > best_len * 3 and body_imgs >= 4 and len(best.find_all("img")) == 0:
+                if selector in generic and body_len > best_len * 3 and (body_imgs >= 4 or best_len < 2400) and len(best.find_all("img")) == 0:
                     continue
                 return best
     return body

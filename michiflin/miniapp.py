@@ -59,11 +59,10 @@ _pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="app")
 # Administrative controls cannot be starved by ordinary owner or guest work.
 _control_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="app-admin")
 _owner_work_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="app-owner")
-_guest_control_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="app-pause")
 _dispatch_lock = threading.Lock()
 _dispatch_pending: dict[str, tuple[str, str]] = {}  # ticket -> (lane, person)
-_LANE_LIMITS = {"normal": 64, "owner": 16, "owner_work": 32, "pause": 32}
-_PERSON_LIMITS = {"normal": 8, "owner": 16, "owner_work": 32, "pause": 2}
+_LANE_LIMITS = {"normal": 64, "owner": 16, "owner_work": 32}
+_PERSON_LIMITS = {"normal": 8, "owner": 16, "owner_work": 32}
 _instance_locks: dict[int, threading.Lock] = {}
 # Welcome and explicitly requested recovery must decide and hand off together.
 _upgrade_lock = threading.Lock()
@@ -767,8 +766,6 @@ def _needs_session(op: str, args: dict[str, Any]) -> bool:
         return bool(args.get("set")) or bool(args.get("reset")) or "pin" in args
     if op in {"notas", "enlaces"}:
         return str(args.get("do") or "list") != "list"
-    if op in {"kill_switch", "nauta_strict"}:
-        return "value" in args
     if op == "owner_only":
         return "enabled" in args
     if op == "maintenance_notice":
@@ -780,12 +777,12 @@ def _needs_session(op: str, args: dict[str, Any]) -> bool:
 
 def _dispatch_acquire(address: str, operation: str) -> tuple[str, str]:
     is_admin = admin.is_admin(address)
-    if is_admin and operation in {"kill_switch", "owner_only", "maintenance_notice", "admin"}:
+    if is_admin and operation in {"owner_only", "maintenance_notice", "admin"}:
         lane = "owner"
     elif is_admin and config.INVITE_AUTO_ACCESS:
         lane = "owner_work"
     else:
-        lane = "pause" if operation == "kill_switch" else "normal"
+        lane = "normal"
     with _dispatch_lock:
         total = sum(1 for kind, _person in _dispatch_pending.values() if kind == lane)
         personal = sum(1 for kind, person in _dispatch_pending.values() if kind == lane and person == address)
@@ -871,11 +868,11 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
             return
         try:
             with state.lock:
-                admitted = dict(request, _kill_generation=state.kill_generation(address),
-                                _kill_at_admission=state.get_kill_switch(address),
+                admitted = dict(request, _work_generation=state.work_generation(address),
+                                _paused_at_admission=False,
                                 _dispatch_ticket=ticket, _dispatch_lane=lane, _dispatch_worker_started=False)
             pool = {"owner": _control_pool, "owner_work": _owner_work_pool,
-                    "pause": _guest_control_pool, "normal": _pool}[lane]
+                    "normal": _pool}[lane]
             pool.submit(_dispatch_handle, instance_id, entry, admitted)
         except Exception:
             _dispatch_release(ticket)
@@ -952,12 +949,11 @@ def _ack(instance_id: int, rid: str, force: bool = False, entry: dict[str, Any] 
 WORK_OPS = {"books", "ask", "image", "code", "read", "search", "youtube_search", "music_search", "music_item", "action", "command", "tool", "translate", "rates", "weather",
             "youtube_account", "facebook_account", "tiktok_account", "filekit"}
 AI_OPS = {"ask", "image", "code"}
-KILL_SAFE_OPS = {"guidance", "public_groups", "hello", "health", "kill_switch", "owner_only", "maintenance_notice", "nauta_strict", "settings", "models", "estado"}
+CONTROL_SAFE_OPS = {"guidance", "public_groups", "hello", "health", "owner_only", "maintenance_notice", "settings", "models", "estado"}
 OP_LIMITS = {"ask": 240, "image": 480, "read": 150, "action": 150, "search": 100, "music_search": 60, "music_item": 60, "translate": 90, "code": 900, "personal_ai": 150, "filekit": 2100}
 _workers = ThreadPoolExecutor(max_workers=16, thread_name_prefix="app-op")
 _control_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="app-admin-op")
 _owner_work_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="app-owner-op")
-_guest_control_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="app-pause-op")
 _ai_gates: dict[str, threading.Lock] = {}
 
 
@@ -969,9 +965,9 @@ def _ai_gate(address: str) -> threading.Lock | None:
         return _ai_gates.setdefault(address, threading.Lock())
 
 
-def kill_message(locale: str) -> str:
-    return tr(locale, "🛑 Operación pausada por el kill switch. Al desactivarlo, revisa Descargas y repite solo si hace falta.",
-              "🛑 Operation paused by the kill switch. After turning it off, check Downloads and retry only if needed.")
+def interrupted_message(locale: str) -> str:
+    return tr(locale, "La operación se interrumpió. Comprueba tu acceso antes de reintentar.",
+              "Operation interrupted. Check your access before retrying.")
 
 
 def maintenance_message(locale: str) -> str:
@@ -1069,25 +1065,25 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
     # owner's access/maintenance controls remain usable, but work is refused.
     owner_control = (config.is_owner_admin(address) and op == "admin"
                      and args.get("do", "") in {"", "allow", "remove", "block", "alerts", "pause_queue", "limit", "unlimit"})
-    maintenance_safe = (op in {"hello", "health", "maintenance_notice", "owner_only", "kill_switch"}
+    maintenance_safe = (op in {"hello", "health", "maintenance_notice", "owner_only"}
                         or (op == "queue" and not args.get("do")) or owner_control)
     if state.maintenance_active() and not maintenance_safe:
         reply(None, maintenance_message(locale))
         return
     social_ops = {"youtube_account", "facebook_account", "tiktok_account", "browser_session"}
-    kill_safe = (op in KILL_SAFE_OPS or owner_control or (op == "queue" and not args.get("do") and state.maintenance_active())
+    control_safe = (op in CONTROL_SAFE_OPS or owner_control or (op == "queue" and not args.get("do") and state.maintenance_active())
                  or (op in social_ops and args.get("do", "status") in {"status", "disconnect", "cancel"})
                  or (op == "personal_ai" and args.get("do", "status") in {"status", "remove"}))
-    generation = int(request.get("_kill_generation", state.kill_generation(address)))
-    was_killed = bool(request.get("_kill_at_admission", state.get_kill_switch(address)))
-    if not kill_safe and (was_killed or state.work_interrupted(address, generation)):
-        reply(None, maintenance_message(locale) if state.maintenance_interrupted(generation) else kill_message(locale))
+    generation = int(request.get("_work_generation", state.work_generation(address)))
+    was_paused = bool(request.get("_paused_at_admission", False))
+    if not control_safe and (was_paused or state.work_interrupted(address, generation)):
+        reply(None, maintenance_message(locale) if state.maintenance_interrupted(generation) else interrupted_message(locale))
         return
     # The exact preceding protocol-compatible build can keep working without
     # creating a new app. Unknown older packages retain only explicit recovery
     # and essential owner controls; all identity and grant checks still apply.
     recovery_control = (config.is_owner_admin(address) and (
-        op in {"owner_only", "maintenance_notice", "kill_switch", "nauta_strict"}
+        op in {"owner_only", "maintenance_notice"}
         or (op == "admin" and args.get("do", "") in
             {"", "allow_one", "allow", "remove", "block", "alerts", "pause_queue", "limit", "unlimit"})))
     if (config.MINIAPP_CURRENT_ONLY or config.REVOKE_LEGACY_MINIAPPS) and not compatible_build(entry):
@@ -1164,7 +1160,7 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
                     # Do not consume a page here: this worker can outlive its
                     # deadline. Foreground rechecks authorization and version.
                     return _InlineContinuation(inline_key, version)
-            if kill_safe:
+            if control_safe:
                 answer = function(chat_id, actual_args, locale)
             else:
                 with state.guard_work(address, generation):
@@ -1179,9 +1175,9 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
 
     started = time.monotonic()
     lane = str(request.get("_dispatch_lane") or (
-        "owner" if op in {"kill_switch", "owner_only", "maintenance_notice"} or owner_control else "normal"))
+        "owner" if op in {"owner_only", "maintenance_notice"} or owner_control else "normal"))
     pool = {"owner": _control_workers, "owner_work": _owner_work_workers,
-            "pause": _guest_control_workers, "normal": _workers}[lane]
+            "normal": _workers}[lane]
     future = pool.submit(run)
     ticket = str(request.get("_dispatch_ticket") or "")
     if ticket:
@@ -1218,8 +1214,8 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
         reply(None, tr(locale, "La respuesta tardó demasiado; la operación podría seguir en curso. Revisa Descargas antes de repetir.",
                                            "The response took too long; the operation may still be running. Check Downloads before retrying."))
     except state.WorkPaused as exc:
-        outcome = "refused: maintenance" if exc.maintenance else "refused: kill switch"
-        reply(None, maintenance_message(locale) if exc.maintenance else kill_message(locale))
+        outcome = "refused: maintenance" if exc.maintenance else "refused: access changed"
+        reply(None, maintenance_message(locale) if exc.maintenance else interrupted_message(locale))
     except AppError as exc:
         outcome = f"refused: {compact(str(exc), 120)}"
         reply(None, str(exc))
@@ -1733,7 +1729,7 @@ APP_SETTINGS: list[tuple[tuple[str, str], list[tuple[str, str, str, str, tuple]]
         ("video_height", "Calidad de video", "Video quality", "choice", tuple((str(v), f"{v}p", f"{v}p") for v in (144, 240, 360, 480, 720, 1080, 1440, 2160))),
         ("audio_kbps", "Calidad de audio", "Audio quality", "choice", tuple((str(v), f"{v} kbps", f"{v} kbps") for v in (32, 48, 64, 96, 128, 160, 192, 224, 256, 320))),
         ("audio_format", "Formato de audio", "Audio format", "choice", (("m4a", "M4A", "M4A"), ("mp3", "MP3", "MP3"), ("opus", "Opus", "Opus"))),
-        ("part_mb", "Tamaño de cada parte (MB)", "Part size (MB)", "number", (1, 20)),
+        ("part_mb", "Tamaño de cada parte (MB)", "Part size (MB)", "number", (1, 100)),
         ("part_format", "Partes de archivos", "File parts", "choice", (("raw", "Partes simples", "Plain parts"), ("7z", "7z", "7z"), ("zip", "ZIP", "ZIP"))),
     ]),
     (("Envío", "Delivery"), [
@@ -1831,7 +1827,7 @@ def op_hello(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             "settings": settings_view(locale), "jobs": jobs_view(chat_id, locale), "quota": usage.quota_view(chat.sender()),
             "maintenance_notice": maintenance.get(), "rates_summary": tools.saved_rates_snapshot(), "weather_home": weather,
             "rates_derived_allowed": config.ELTOQUE_DERIVED_CALCULATIONS,
-            "modes": {"kill_switch": op_kill_switch(chat_id, {}, locale), "nauta_strict": op_nauta_strict(chat_id, {}, locale)}}
+            "modes": {}}
 
 
 @op("repair")
@@ -2390,10 +2386,11 @@ def op_read_visual(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     except Exception as exc:
         raise AppError(web.url_error(exc, locale).replace("⚠️ ", ""))
     max_width = 760 if device == "desktop" else 440
-    max_total_bytes = 420_000
+    image_level = state.setting("reader_images")
+    segment_limit, max_total_bytes = {"off": (1, 110_000), "low": (2, 220_000), "medium": (4, 420_000)}.get(image_level, (2, 220_000))
     encoded: list[str] = []
     total_bytes = 0
-    for segment in raw_segments[:4]:
+    for segment in raw_segments[:segment_limit]:
         data_uri, size = _encode_visual_segment(segment, max_width, 60)
         if encoded and total_bytes + size > max_total_bytes:
             break
@@ -2728,61 +2725,27 @@ def op_enlaces(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     raise AppError(tr(locale, "Operación desconocida.", "Unknown operation."))
 
 
-@op("nauta_strict")
-def op_nauta_strict(chat_id: int, args: dict[str, Any], locale: str) -> Any:
-    """A1: activar/desactivar modo Nauta estricto."""
-    value = args.get("value")
-    if isinstance(value, bool):
-        state.set_nauta_strict(chat.sender(), value)
-    elif isinstance(value, str):
-        state.set_nauta_strict(chat.sender(), value.lower() in {"1", "true", "yes", "on", "sí", "si"})
-    active = state.get_nauta_strict(chat.sender())
-    delivery = mail_profiles.effective_settings(chat.sender(), {"part_mb": int(state.setting("part_mb"))})
-    part_mb = min(delivery["part_mb"], 10) if active else delivery["part_mb"]
-    return {"active": active, "part_mb": part_mb}
-
-
-@op("kill_switch")
-def op_kill_switch(chat_id: int, args: dict[str, Any], locale: str) -> Any:
-    """F2: activar/desactivar kill switch (pausa cola + IA + descargas)."""
-    value = args.get("value")
-    if isinstance(value, bool):
-        state.set_kill_switch(chat.sender(), value)
-    elif isinstance(value, str):
-        state.set_kill_switch(chat.sender(), value.lower() in {"1", "true", "yes", "on", "sí", "si"})
-    active = state.get_kill_switch(chat.sender())
-    if isinstance(value, (bool, str)):
-        queue.wake()
-    return {"active": active}
-
-
 @op("estado")
 def op_estado(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     """F1: one-line health summary for the app."""
     address = chat.sender()
     active = queue.active_count()
     qbytes = queue.queue_bytes()
-    killed = state.get_kill_switch(address)
-    nauta = state.get_nauta_strict(address)
     notes = len(state.list_notes(address))
     links_q = len(state.list_links(address))
 
     parts_es = []
     parts_en = []
-    parts_es.append("🟢 Sesión OK" if not killed else "🛑 Kill switch ACTIVO")
-    parts_en.append("🟢 Session OK" if not killed else "🛑 Kill switch ON")
+    parts_es.append("🟢 Sesión OK")
+    parts_en.append("🟢 Session OK")
     parts_es.append(f"cola {active} activa{(' · ' + human_size(qbytes)) if qbytes else ''}")
     parts_en.append(f"queue {active} active{(' · ' + human_size(qbytes)) if qbytes else ''}")
     parts_es.append(f"notas {notes} · enlaces {links_q}")
     parts_en.append(f"notes {notes} · links {links_q}")
-    parts_es.append(f"Nauta {'estricto' if nauta else 'normal'}")
-    parts_en.append(f"Nauta {'strict' if nauta else 'normal'}")
 
     return {
         "es": " · ".join(parts_es),
         "en": " · ".join(parts_en),
-        "killed": killed,
-        "nauta_strict": nauta,
         "active_jobs": active,
         "notes": notes,
         "links": links_q,

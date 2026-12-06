@@ -451,7 +451,7 @@ const FileKitUI = (() => {
     };
 
     const sendDialog = (entry) => {
-      const part = field({ type: "number", min: "1", max: "20", step: "1", value: String(view.partMiB || 10) });
+      const part = field({ type: "number", min: "1", max: "100", step: "1", value: String(view.partMiB || 10) });
       const submit = h("button", { class: "btn primary", onclick: () => {
         const amount = Number(part.value);
         if (!Number.isInteger(amount) || amount < 1 || amount > 20) { toast(t("kit_err_invalid_volume"), "bad"); return; }

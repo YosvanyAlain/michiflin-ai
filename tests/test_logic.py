@@ -113,7 +113,7 @@ class CommandTests(Base):
     def test_settings_validation(self) -> None:
         commands.dispatch(1, "/ajustar_parte_15", "es")
         self.assertEqual(state.setting("part_mb"), 15)
-        commands.dispatch(1, "/ajustar_parte_50", "es")
+        commands.dispatch(1, "/ajustar_parte_150", "es")
         self.assertEqual(state.setting("part_mb"), 15)
         commands.dispatch(1, "/ajustar_ventana_2200-0600", "es")
         self.assertEqual(state.setting("window"), "22:00-06:00")
@@ -1620,13 +1620,13 @@ class NavigationAndReactionTests(Base):
         self.assertEqual(mail_profiles.effective_settings("user@example.org", base,
                          json.dumps({"user@example.org": {"verified": False, "safe_part_mb": 1}})), base)
 
-    def test_default_parts_use_20mb_elsewhere_and_cap_nauta_at_10mb(self) -> None:
+    def test_mailbox_defaults_are_separate_from_selected_size(self) -> None:
         from michiflin import mail_profiles
-
-        settings = {"part_mb": 20, "batch": 0, "delay": 15, "daily_cap_mb": 0}
-        self.assertEqual(mail_profiles.effective_settings(("synthetic-" + "0" * 24 + "@" + "nauta.cu"), settings)["part_mb"], 10)
-        self.assertEqual(mail_profiles.part_limit_bytes(("synthetic-" + "0" * 24 + "@" + "nauta.cu")), 10 * config.MIB)
-        self.assertEqual(mail_profiles.effective_settings("person@notnauta.cu.evil", settings)["part_mb"], 20)
+        self.assertEqual(mail_profiles.default_part_mb("synthetic@nauta.cu"), 10)
+        settings = {"part_mb": 50}
+        self.assertEqual(mail_profiles.effective_settings("synthetic@nauta.cu", settings)["part_mb"], 50)
+        self.assertIsNone(mail_profiles.part_limit_bytes("synthetic@nauta.cu"))
+        self.assertNotEqual(mail_profiles.default_part_mb("person@notnauta.cu.evil"), 10)
 
     def test_provider_size_rejection_downshifts_only_before_any_part_is_delivered(self) -> None:
         job = {"id": "79", "locale": "en", "part_mb": 20, "sent": 0, "size_retry_count": 0}
@@ -1655,7 +1655,7 @@ class NavigationAndReactionTests(Base):
             mail_profiles.parse_profiles(json.dumps({"example.org": {"verified": True, "safe_part_mb": 2,
                                                                         "source": "test", "checked_at": "2026-10-27"}}))
         with self.assertRaises(ValueError):
-            mail_profiles.parse_profiles(json.dumps({"user@example.org": {"verified": True, "safe_part_mb": 50,
+            mail_profiles.parse_profiles(json.dumps({"user@example.org": {"verified": True, "safe_part_mb": 101,
                                                                             "source": "test", "checked_at": "2026-10-27"}}))
         with self.assertRaises(ValueError):
             mail_profiles.parse_profiles(json.dumps({"user@example.org": {"verified": True, "safe_part_mb": 2,

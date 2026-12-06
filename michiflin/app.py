@@ -106,7 +106,7 @@ def _process(msg: Any, text: str, locale: str, address: str) -> None:
         # Safe commands from a revoked/re-granted guest must not replay either.
         if not admin.is_admin(address) and not admin.is_allowed(address):
             return
-        if not admin.is_admin(address) and ticket is not None and state.kill_generation(address) != ticket[0]:
+        if not admin.is_admin(address) and ticket is not None and state.work_generation(address) != ticket[0]:
             if state.maintenance_interrupted(ticket[0]):
                 chat.text(chat_id, miniapp.maintenance_message(locale))
             return
@@ -116,13 +116,13 @@ def _process(msg: Any, text: str, locale: str, address: str) -> None:
             has_file = bool(getattr(msg, "file", None))
             parsed = commands.parse((text or "").strip()) if not has_file else None
             key = parsed[0] if parsed else ""
-            safe = key in {"app", "chat_commands", "mode", "kill_switch", "nauta_strict", "estado", "health"}
+            safe = key in {"app", "chat_commands", "mode", "estado", "health"}
             if admin.is_admin(address) and (key in {"owner_only", "maintenance"} or
                     (key == "admin" and parsed and parsed[1] and names.word_key(parsed[1][0]) in {"allow", "remove", "block"})):
                 safe = True  # owner controls stay available in app-only mode and during pauses
-            generation, was_killed = ticket or (state.kill_generation(address), state.get_kill_switch(address))
-            if not safe and (was_killed or state.work_interrupted(address, generation)):
-                chat.text(chat_id, miniapp.maintenance_message(locale) if state.maintenance_interrupted(generation) else miniapp.kill_message(locale))
+            generation, was_paused = ticket or (state.work_generation(address), False)
+            if not safe and (was_paused or state.work_interrupted(address, generation)):
+                chat.text(chat_id, miniapp.maintenance_message(locale) if state.maintenance_interrupted(generation) else miniapp.interrupted_message(locale))
                 return
             # Mode selection precedes paid work or attachment analysis. A signed
             # file-kit import is an existing app request, not a chat-mode opt-in;
@@ -158,7 +158,7 @@ def _process(msg: Any, text: str, locale: str, address: str) -> None:
                 agent.handle(chat_id, text, locale)
         except state.WorkPaused as exc:
             failed, drop = True, False
-            chat.text(chat_id, miniapp.maintenance_message(locale) if exc.maintenance else miniapp.kill_message(locale))
+            chat.text(chat_id, miniapp.maintenance_message(locale) if exc.maintenance else miniapp.interrupted_message(locale))
         except Exception as exc:
             failed = True
             log.exception("handler error")
@@ -277,14 +277,11 @@ def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
                 commands.cmd_maintenance(msg.chat_id, parsed[1], parsed[2], locale)
         return None
     owner_control = bool(config.is_owner_admin(address) and parsed and (
-        parsed[0] in {"app", "kill_switch", "estado", "health", "owner_only"}
+        parsed[0] in {"app", "estado", "health", "owner_only"}
         or (parsed[0] == "admin" and parsed[1] and names.word_key(parsed[1][0]) in {"allow", "remove", "block"})))
     if state.maintenance_active() and not owner_control:
         _maintenance_reply(address, msg.chat_id, locale, force=True)
         return None
-    if parsed and parsed[0] == "kill_switch" and parsed[2].strip().lower() in commands.YES:
-        state.set_kill_switch(address, True)
-        queue.wake()
     if parsed and parsed[0] == "owner_only" and admin.is_admin(address):
         values = parsed[1] + parsed[2].split()
         if values and values[0].lower() in commands.YES:
@@ -293,7 +290,7 @@ def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
             else:
                 access.set_owner_only(True)
             queue.wake()
-    ticket = (state.kill_generation(address), state.get_kill_switch(address))
+    ticket = (state.work_generation(address), False)
     if not admin.is_admin(address) and (not admin.is_allowed(address) or access.session_stamp(address) != grant_stamp):
         return None
     with _intake_lock:
@@ -332,7 +329,7 @@ def _accept(bot: Any, accid: int, msg: Any) -> None:
     chat_id = int(msg.chat_id)
     with state.lock:
         _inbox().setdefault(str(msg_id), 0)
-        ticket = (state.kill_generation(job[3]), state.get_kill_switch(job[3]))
+        ticket = (state.work_generation(job[3]), False)
     with _intake_lock:
         _work_tickets.setdefault(msg_id, ticket)
         _chat_queues.setdefault(chat_id, deque()).append(job)

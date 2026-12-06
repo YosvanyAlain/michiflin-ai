@@ -910,10 +910,14 @@ window.BookShelf = (() => {
             try { await remove(book.id); local.delete(book.id); shown.delete(book.id); card.remove();
               store.del("book.offset." + book.id); store.del("book.page." + book.id); store.del("book.marks." + book.id);
               store.del("book.filePosition." + book.id); store.del("book.fileMarks." + book.id);
-              status.textContent = t("book_copy_removed_from_this_miniapp");
+              status.textContent = local.size ? t("book_copy_removed_from_this_miniapp") : t("book_no_books_saved_yet_search_or_import_epub_pdf_or_");
             } catch (_) { status.textContent = t("book_could_not_remove_the_copy"); }
           }
         } }, icon("trash"), t("delete")));
+        const extraButtons = [...actions.querySelectorAll("button")].filter(button => !button.classList.contains("primary"));
+        add(actions, h("details", { class: "book-options" },
+          h("summary", { "aria-label": t("book_details"), title: t("book_details") }, icon("more")),
+          h("div", { class: "book-options-menu" }, extraButtons)));
       }
       add(shelf, card);
     };
@@ -1027,9 +1031,9 @@ window.BookShelf = (() => {
       try { await exportBackup([...local.values()]); } catch (_) { toast(t("book_could_not_prepare_the_backup"), "bad"); }
     } }, t("book_library_backup"));
     const savedControls = h("div", { class: "book-saved-controls", hidden: true }, savedFilter,
-      h("div", { class: "book-saved-actions" }, importButton, backupButton, importInput),
-      h("p", { class: "muted small" }, t("book_the_backup_includes_available_original_files_boo")));
+      h("div", { class: "book-saved-actions" }, importButton, backupButton, importInput));
     const drawSaved = () => {
+      shelf.classList.add("bookcase");
       shown = new Set(); shelf.replaceChildren();
       const filter = savedFilter.value.trim().toLocaleLowerCase();
       [...local.values()].sort((a, b) => safeNumber(b.downloaded) - safeNumber(a.downloaded)).filter(book =>
@@ -1072,6 +1076,7 @@ window.BookShelf = (() => {
     });
     const drawTab = value => {
       stopSpeech(); active = value; revision++; busy(false); shelf.replaceChildren(); shown = new Set(); more.hidden = true; altFmtBtn.hidden = true; paintNotices([]);
+      shelf.classList.toggle("bookcase", value === "saved");
       controls.hidden = value !== "catalogue"; savedControls.hidden = value !== "saved";
       if (value === "saved") {
         if (shelfLoaded) { acknowledgeNewBooks(); paintSavedTab(); drawSaved(); }

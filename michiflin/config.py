@@ -243,7 +243,7 @@ DEFAULTS = {
     "video_height": env_int("DEFAULT_VIDEO_HEIGHT", 360),
     "audio_kbps": env_int("DEFAULT_AUDIO_KBPS", 64),
     "audio_format": env("DEFAULT_AUDIO_FORMAT", "m4a").lower(),
-    "part_mb": env_int("CHUNK_MB", 20),
+    "part_mb": env_int("CHUNK_MB", 100),
     "part_format": env("PART_FORMAT", "raw").lower(),
     "batch": env_int("DEFAULT_BATCH_COUNT", 0),
     "delay": env_int("DEFAULT_SEND_DELAY_SECONDS", 15),
@@ -267,8 +267,6 @@ DEFAULTS = {
     "code_daily": env_int("USER_CODE_DAILY", 4),
     "ai_reserve": env_int("AI_RESERVE_PERCENT", 25),
     "user_daily_mb": env_int("USER_DAILY_MB", 0),
-    "nauta_strict": env("NAUTA_STRICT", "0").lower() in {"1", "true", "yes", "on"},
-    "kill_switch": env("KILL_SWITCH", "0").lower() in {"1", "true", "yes", "on"},
 }
 
 # Community defaults are concurrency/capacity based, not tiny fixed daily

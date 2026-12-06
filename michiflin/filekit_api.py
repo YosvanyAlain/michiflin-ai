@@ -79,7 +79,7 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
     if action == "list":
         view = space.view()
         settings = mail_profiles.effective_settings(sender, {"part_mb": int(state.setting("part_mb"))})
-        part_mib = min(settings["part_mb"], 10) if state.get_nauta_strict(sender) else settings["part_mb"]
+        part_mib = settings["part_mb"]
         return {**view, "key": filekit_crypto.public_key(), "previewBytes": _PREVIEW_BYTES,
                 "textBytes": _TEXT_BYTES, "partMiB": part_mib,
                 "storage": "temporary", "archive": "sandbox_required", "rarNative": filekit_rar_native.available()}
@@ -108,7 +108,7 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
         if type(size) is not int:
             raise filekit.FileKitError("invalid_file")
         settings = mail_profiles.effective_settings(sender, {"part_mb": int(state.setting("part_mb"))})
-        part_mib = min(settings["part_mb"], 10) if state.get_nauta_strict(sender) else settings["part_mb"]
+        part_mib = settings["part_mb"]
         if size > part_mib * config.MIB:
             raise filekit.FileKitError("import_part_limit")
         digest = filekit_crypto.decrypt(args.get("secret"))
@@ -140,7 +140,7 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
         part = args.get("partMiB")
         if part in (None, ""):
             part = None
-        elif type(part) is not int or part < 1 or part > 20:
+        elif type(part) is not int or part < 1 or part > 100:
             raise filekit.FileKitError("invalid_volume")
         with space.lock:
             entry, blob = space.content(path)

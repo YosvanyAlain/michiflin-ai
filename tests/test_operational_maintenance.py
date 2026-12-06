@@ -46,7 +46,6 @@ class OperationalMaintenanceTests(unittest.TestCase):
     def setUp(self):
         access.reset()
         self.saved = copy.deepcopy(state.data)
-        self.saved_generations = dict(state._kill_generations)
         self.saved_answers = dict(miniapp._answers)
         self.saved_claims = dict(queue._claim_generations)
         self.saved_deliveries = dict(queue._delivery_generations)
@@ -60,6 +59,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
             mock.patch.object(config, "ALLOWED_SENDERS", {OWNER}),
             mock.patch.object(config, "MAILBOX_PROFILES_JSON", ""),
             mock.patch.object(config, "JOB_ROOT", root / "jobs"),
+            mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0),
             mock.patch.object(state, "CONFIG_DIR", root / "state"),
             mock.patch.object(state, "STATE_FILE", root / "state" / "state.json"),
             mock.patch.object(state, "LEGACY_STATE_FILE", root / "no-legacy.json"),
@@ -74,7 +74,6 @@ class OperationalMaintenanceTests(unittest.TestCase):
                 state.data[key] = {}
             state.data["sent"] = []
             state.data["access"] = {"allowed": [], "blocked": [], "attempts": {}, "alerts": True}
-        state._kill_generations.clear()
         miniapp._answers.clear()
         queue._claim_generations.clear()
         queue._delivery_generations.clear()
@@ -87,8 +86,6 @@ class OperationalMaintenanceTests(unittest.TestCase):
         with state.lock:
             state.data.clear()
             state.data.update(self.saved)
-        state._kill_generations.clear()
-        state._kill_generations.update(self.saved_generations)
         miniapp._answers.clear()
         miniapp._answers.update(self.saved_answers)
         queue._claim_generations.clear()
@@ -121,7 +118,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
         self.share_with(ALICE)
         before_stamp = access.session_stamp(ALICE)
         before_access = access.revision(ALICE)
-        generation = state.kill_generation(ALICE)
+        generation = state.work_generation(ALICE)
         self.assertEqual(generation & ((1 << 128) - 1), before_access)
         with self.assertRaises(state.WorkPaused) as caught:
             with state.guard_work(ALICE, generation):
@@ -132,7 +129,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
         self.assertEqual(access.session_stamp(ALICE), before_stamp)
         self.assertTrue(admin.is_allowed(ALICE))
         self.assertTrue(state.work_interrupted(ALICE, generation))
-        self.assertNotEqual(state.kill_generation(ALICE), generation)
+        self.assertNotEqual(state.work_generation(ALICE), generation)
 
     def test_queue_pause_resumes_only_current_grants_and_keeps_manual_pauses(self):
         self.share_with(ALICE, BOB)
@@ -154,14 +151,14 @@ class OperationalMaintenanceTests(unittest.TestCase):
         self.assertFalse(access.job_allowed(bob))  # new grant must not revive the old job
         self.assertTrue(queue._blocked(bob))
 
-    def test_global_maintenance_and_manual_kill_are_independent(self):
+    def test_global_maintenance_preserves_manual_job_hold(self):
         job = self.new_job()
-        state.set_kill_switch(OWNER, True)
+        job["hold"] = True
         self.toggle(True)
         self.toggle(False)
-        self.assertTrue(state.get_kill_switch(OWNER))
-        self.assertTrue(queue._blocked(job))
-        state.set_kill_switch(OWNER, False)
+        self.assertTrue(job["hold"])
+        self.assertIsNone(queue._next_queued())
+        job["hold"] = False
         self.assertFalse(queue._blocked(job))
 
     def test_restart_restores_active_pause_and_wakes_after_disabling(self):
@@ -1106,7 +1103,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
             self.assertTrue(delivered.wait(2))
         payload = {"v": 1, "sid": "b" * 32, "t": "start", "url": "https://example.org/", "lang": "en"}
         with mock.patch.object(live_web, "_identity", return_value=(entry, OWNER)), \
-             mock.patch.object(miniapp, "app_build", return_value="test-build"), \
+             mock.patch.object(miniapp, "compatible_build", return_value=True), \
              mock.patch.object(chat, "rpc", return_value=rpc), mock.patch.object(chat, "account", return_value=1), \
              mock.patch.object(live_web.Session, "start") as start:
             live_web.receive(7, list(json.dumps(payload).encode()))
@@ -1124,7 +1121,10 @@ class OperationalMaintenanceTests(unittest.TestCase):
             if not release.wait(4):
                 raise AssertionError("operation not released")
             return {"text": "result from an external request"}
-        with mock.patch.dict(miniapp.OPS, {"synthetic_slow": slow}), \
+        with mock.patch.object(miniapp, "_release_allows", return_value=True), \
+             mock.patch.object(miniapp, "compatible_build", return_value=True), \
+             mock.patch.object(miniapp, "_verified_binding", return_value=True), \
+             mock.patch.dict(miniapp.OPS, {"synthetic_slow": slow}), \
              mock.patch.object(miniapp, "respond", side_effect=lambda *args: replies.append(args)):
             worker = threading.Thread(target=miniapp.handle, args=(1, entry, {"id": "inflight", "op": "synthetic_slow", "lang": "en"}))
             worker.start()

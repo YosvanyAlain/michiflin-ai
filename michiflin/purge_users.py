@@ -20,7 +20,7 @@ from typing import Any
 from .profile import _account_rpc
 
 MARKER = "nonowner_purge_20261028"
-PEOPLE_FIELDS = ("people", "prefs", "notes", "link_queue", "nauta_strict", "kill_switch")
+PEOPLE_FIELDS = ("people", "prefs", "notes", "link_queue")
 EMAIL = re.compile(r"^[^\s@]{1,128}@[^\s@]{1,255}$")
 
 

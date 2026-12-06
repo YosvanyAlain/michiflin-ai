@@ -4,10 +4,10 @@ window.LocalUtilities = {
   mount(selected = "") {
     const es = () => (typeof lang === "function" ? lang() !== "en" : true);
     const msg = (s, e) => (es() ? s : e);
-    // 12 offline utilities tailored for daily Delta Chat & Cuba use (+3 bot tools = 15 total).
+    // 12 offline utilities tailored for daily use (+3 bot tools = 15 total).
     const items = [
       ["qr", "util_qr_title", "util_qr_hint", "qr", "violet"],
-      ["data", "util_data_title", "util_data_hint", "nauta", "sky"],
+      ["data", "util_data_title", "util_data_hint", "downloads", "sky"],
       ["split", "util_split_title", "util_split_hint", "swap", "emerald"],
       ["text", "util_text_title", "util_text_hint", "textdoc", "teal"],
       ["percent", "util_percent_title", "util_percent_hint", "percent", "amber"],
@@ -58,10 +58,10 @@ window.LocalUtilities = {
       if (!d && !h0 && (r || !parts.length)) parts.push(`${r} s`);
       return parts.join(" ");
     };
-    const havanaFmt = (date) => {
+    const localDateFmt = (date) => {
       try {
-        return new Intl.DateTimeFormat(es() ? "es-CU" : "en-US", {
-          timeZone: "America/Havana", dateStyle: "medium", timeStyle: "medium",
+        return new Intl.DateTimeFormat(es() ? "es" : "en", {
+          dateStyle: "medium", timeStyle: "medium",
         }).format(date);
       } catch (_e) { return date.toLocaleString(); }
     };
@@ -444,7 +444,7 @@ window.LocalUtilities = {
             const d = new Date(ms);
             if (!Number.isFinite(d.getTime())) throw new Error(msg("Fecha fuera de rango.", "Timestamp out of range."));
             output = t("util_timestamp_now", { ms: String(ms), s: String(Math.trunc(ms / 1000)), iso: d.toISOString() }) +
-              `\nCuba (La Habana): ${havanaFmt(d)}`;
+              `\n${msg("Hora local", "Local time")}: ${localDateFmt(d)}`;
           }
         }
         if (key === "color") {

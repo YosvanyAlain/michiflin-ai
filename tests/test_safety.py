@@ -26,7 +26,7 @@ os.environ.setdefault("PREVIEW_DIR", f"{_TMP.name}/tmp")
 os.environ.setdefault("FREE_GATEWAYS", "0")
 os.environ.setdefault("AI_HORDE", "0")
 
-from michiflin import access, admin, agent, ai, answer, app, chat, coder, commands, config, files, images, media, miniapp, progress, queue, state, usage  # noqa: E402
+from michiflin import maintenance, access, admin, agent, ai, answer, app, chat, coder, commands, config, files, images, media, miniapp, progress, queue, state, usage  # noqa: E402
 
 OWNER = "owner@example.org"
 OLD = "old-user@example.org"
@@ -47,7 +47,6 @@ class SafetyTests(unittest.TestCase):
     def setUp(self) -> None:
         access.reset()
         self.saved = copy.deepcopy(state.data)
-        self.saved_generations = dict(state._kill_generations)
         self.temp = tempfile.TemporaryDirectory(prefix="michiflin-safety-case-")
         self.patches = [
             mock.patch.object(config, "OWNER_ONLY", True),
@@ -57,19 +56,19 @@ class SafetyTests(unittest.TestCase):
             mock.patch.object(config, "ALLOWED_SENDERS", {OWNER, OLD}),
             mock.patch.object(config, "MAILBOX_PROFILES_JSON", ""),
             mock.patch.object(config, "JOB_ROOT", Path(self.temp.name) / "jobs"),
+            mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0),
             mock.patch.object(state, "save"),
             mock.patch.object(chat, "ready", return_value=False),
             mock.patch.object(progress, "enabled", return_value=False),
         ]
         for patch in self.patches:
             patch.start()
-        for key in ("jobs", "nauta_strict", "kill_switch", "settings", "people", "prefs"):
+        for key in ("jobs", "maintenance_notice", "settings", "people", "prefs"):
             state.data[key] = {}
         state.data["flags"] = {}
         state.data["sent"] = []
         state.data["apps"] = {}
         state.data["access"] = {"allowed": [OLD], "blocked": [], "attempts": {}, "alerts": True}
-        state._kill_generations.clear()
         queue._stop_flags.clear()
         queue._claim_generations.clear()
         queue._delivery_generations.clear()
@@ -79,15 +78,13 @@ class SafetyTests(unittest.TestCase):
         access.reset()
         state.data.clear()
         state.data.update(self.saved)
-        state._kill_generations.clear()
-        state._kill_generations.update(self.saved_generations)
         for patch in reversed(self.patches):
             patch.stop()
         self.temp.cleanup()
 
     def toggle_once(self) -> None:
-        state.set_kill_switch(OWNER, True)
-        state.set_kill_switch(OWNER, False)
+        maintenance.set_notice(True, "Pausa", "Pause", 0)
+        maintenance.set_notice(False, "Pausa", "Pause", 0)
 
     def open_guest_session(self, minutes: int = 60) -> None:
         nonce = access.snapshot()["nonce"]
@@ -164,7 +161,7 @@ class SafetyTests(unittest.TestCase):
         older_job = dict(guest_job, access_session="")
         self.assertTrue(access.job_allowed(guest_job))
         self.assertFalse(access.job_allowed(older_job))
-        generation = state.kill_generation(OLD)
+        generation = state.work_generation(OLD)
         self.assertTrue(admin.revoke(OLD))
         self.assertFalse(admin.is_allowed(OLD))
         self.assertTrue(state.work_interrupted(OLD, generation))
@@ -208,13 +205,14 @@ class SafetyTests(unittest.TestCase):
         with mock.patch.object(admin, "_set_blocked_contact", return_value=True):
             self.assertTrue(admin.grant(OLD))
             self.assertTrue(admin.grant("second@example.org"))
-        other_generation = state.kill_generation("second@example.org")
+        other_generation = state.work_generation("second@example.org")
         entered, finish = threading.Event(), threading.Event()
         def slow(_chat, _args, _locale):
             entered.set()
             finish.wait(3)
             return {"private": "result"}
-        entry = {"chat": 91, "addr": OLD, "access_session": access.session_stamp(OLD), "build": miniapp.app_build()}
+        entry = {"chat": 91, "addr": OLD, "access_session": access.session_stamp(OLD), "build": miniapp.app_build(), "epoch": config.BOT_EPOCH}
+        miniapp._apps()["123"] = entry
         with mock.patch.dict(miniapp.OPS, {"slow_test": slow}), mock.patch.object(miniapp, "respond") as respond:
             worker = threading.Thread(target=miniapp.handle, args=(123, entry, {"id": "slow", "op": "slow_test"}))
             worker.start()
@@ -233,7 +231,7 @@ class SafetyTests(unittest.TestCase):
         with mock.patch.object(admin, "_set_blocked_contact", return_value=True):
             self.assertTrue(admin.grant(OLD))
         msg = SimpleNamespace(id=551, chat_id=91, from_id=3, file=None)
-        app._work_tickets[551] = (state.kill_generation(OLD), False)
+        app._work_tickets[551] = (state.work_generation(OLD), False)
         try:
             self.assertTrue(admin.revoke(OLD))
             with mock.patch.object(admin, "_set_blocked_contact", return_value=True):
@@ -267,7 +265,7 @@ class SafetyTests(unittest.TestCase):
             self.open_guest_session(15)
             with mock.patch.object(admin, "_set_blocked_contact", return_value=True):
                 self.assertTrue(admin.grant(OLD))
-            generation = state.kill_generation(OLD)
+            generation = state.work_generation(OLD)
             self.assertTrue(config.service_access_allowed(OLD))
             with mock.patch.object(config, "MAINTENANCE_MODE", True):
                 self.assertTrue(admin.is_allowed(OWNER))
@@ -293,11 +291,11 @@ class SafetyTests(unittest.TestCase):
             self.assertFalse(opened["owner_only"])
             with mock.patch.object(admin, "_set_blocked_contact", return_value=True):
                 self.assertTrue(admin.grant(OLD))
-            state.set_kill_switch(OWNER, True)
+            maintenance.set_notice(True, "Pausa", "Pause", 0)
             closed = miniapp.op_owner_only(7, {"enabled": True, "minutes": 60}, "en")
             self.assertTrue(closed["owner_only"])
             self.assertFalse(admin.is_allowed(OLD))
-            self.assertIn("owner_only", miniapp.KILL_SAFE_OPS)
+            self.assertIn("owner_only", miniapp.CONTROL_SAFE_OPS)
             with self.assertRaises(miniapp.AppError):
                 miniapp.op_owner_only(7, {"enabled": False, "minutes": 60, "nonce": nonce}, "en")
 
@@ -317,14 +315,6 @@ class SafetyTests(unittest.TestCase):
         self.assertTrue(any("OWNER_ONLY=0" in message for message in sent))
         commands._owner_challenges.clear()
 
-    def test_defaults_and_persisted_false_take_precedence(self) -> None:
-        with mock.patch.dict(state.DEFAULTS, {"kill_switch": True, "nauta_strict": True}):
-            self.assertTrue(state.get_kill_switch(OWNER))
-            self.assertTrue(state.get_nauta_strict(OWNER))
-            state.set_kill_switch(OWNER, False)
-            state.set_nauta_strict(OWNER, False)
-            self.assertFalse(state.get_kill_switch(OWNER))
-            self.assertFalse(state.get_nauta_strict(OWNER))
 
     def test_private_mode_requires_explicit_owner_not_allowlist(self) -> None:
         for mode in ("OWNER_ONLY", "MAINTENANCE_MODE"):
@@ -431,23 +421,7 @@ class SafetyTests(unittest.TestCase):
         self.assertFalse(admin.snapshot()["log_entries"])
         self.assertEqual(state.data["access"], before)
 
-    def test_nauta_never_increases_a_verified_smaller_ceiling(self) -> None:
-        state.set_nauta_strict(OWNER, True)
-        state.set_setting("part_mb", 20)
-        for size in range(1, 8):
-            profile = json.dumps({OWNER: {"verified": True, "safe_part_mb": size,
-                                          "source": "test fixture", "checked_at": "2026-10-27"}})
-            with self.subTest(size=size), mock.patch.object(config, "MAILBOX_PROFILES_JSON", profile):
-                job = queue._new_job(3, "file", "https://example.org/a", "a", 100, part_mb=20)
-                view = miniapp.op_nauta_strict(3, {}, "en")
-                self.assertEqual(job["part_mb"], size)
-                self.assertEqual(view["part_mb"], size)
-                self.assertTrue(view["active"])
 
-    def test_nauta_respects_a_user_setting_below_eight(self) -> None:
-        state.set_nauta_strict(OWNER, True)
-        state.set_setting("part_mb", 2)
-        self.assertEqual(queue._new_job(1, "file", "https://example.org/a", "a", 0)["part_mb"], 2)
 
     def test_worker_started_after_on_off_transition_is_blocked(self) -> None:
         handler = mock.Mock(return_value={"unexpected": True})
@@ -459,12 +433,12 @@ class SafetyTests(unittest.TestCase):
                 test.toggle_once()
                 return super().submit(function, *args)
 
-        entry = {"chat": 7, "addr": OWNER, "build": miniapp.app_build()}
+        entry = {"chat": 7, "addr": OWNER, "build": miniapp.app_build(), "epoch": config.BOT_EPOCH}
         with mock.patch.dict(miniapp.OPS, {"race_test": handler}), mock.patch.object(miniapp, "_workers", ToggleBeforeRun()), \
                 mock.patch.object(miniapp, "respond", side_effect=lambda *args: responses.append(args)):
             miniapp.handle(42, entry, {"id": "race", "op": "race_test", "lang": "en"})
         handler.assert_not_called()
-        self.assertIn("kill switch", responses[0][3].lower())
+        self.assertRegex(responses[0][3].lower(), r"maintenance|mantenimiento")
 
     def test_queued_dispatch_remembers_admission_even_after_off(self) -> None:
         calls, responses = [], []
@@ -480,65 +454,19 @@ class SafetyTests(unittest.TestCase):
                 mock.patch.object(miniapp, "respond", side_effect=lambda *args: responses.append(args)):
             miniapp._route(42, {"chat": 7, "addr": OWNER}, {"id": "race2", "op": "race_test", "lang": "es", "session": miniapp.BOOT_SESSION})
         self.assertEqual(calls, [])
-        self.assertIn("kill switch", responses[0][3].lower())
+        self.assertRegex(responses[0][3].lower(), r"maintenance|mantenimiento")
 
-    def test_emergency_control_does_not_share_saturated_work_pool(self) -> None:
-        ordinary = mock.Mock()
-        ordinary.submit.side_effect = AssertionError("ordinary pool is saturated")
-        handler = mock.Mock()
-        with mock.patch.object(miniapp, "_admit", return_value="new"), mock.patch.object(miniapp, "_pool", ordinary), \
-                mock.patch.object(miniapp, "_control_pool", Immediate()), mock.patch.object(miniapp, "handle", handler):
-            miniapp._route(42, {"chat": 7, "addr": OWNER}, {"id": "emergency", "op": "kill_switch", "lang": "en"})
-        handler.assert_called_once()
-        ordinary.submit.assert_not_called()
 
-    def test_status_remains_available_during_kill_in_both_languages(self) -> None:
-        state.set_kill_switch(OWNER, True)
-        for language, expected in (("es", "ACTIVO"), ("en", "ON")):
+    def test_work_status_during_maintenance_is_refused_in_both_languages(self):
+        maintenance.set_notice(True, "Pausa", "Pause", 0)
+        for language, expected in (("es", "Mantenimiento"), ("en", "Maintenance")):
             responses = []
-            with mock.patch.object(miniapp, "_workers", Immediate()), \
-                    mock.patch.object(miniapp, "respond", side_effect=lambda *args: responses.append(args)):
-                miniapp.handle(42, {"chat": 7, "addr": OWNER, "build": miniapp.app_build()}, {"id": language, "op": "estado", "lang": language})
-            self.assertIn(expected, responses[0][2][language])
-            self.assertTrue(responses[0][2]["killed"])
-
-    def test_owner_can_use_safe_text_commands_in_app_mode(self) -> None:
-        state.set_setting("chat_mode", "app")
-        msg = SimpleNamespace(id=55, chat_id=7, from_id=3, file=None)
-        with mock.patch.object(chat, "send", return_value=1) as send, mock.patch.object(progress, "begin"), \
-                mock.patch.object(progress, "end"):
-            app._process(msg, "/kill_switch sí", "es", OWNER)
-            self.assertTrue(state.get_kill_switch(OWNER))
-            app._process(msg, "/status", "en", OWNER)
-            self.assertIn("ON", str(send.call_args))
-            app._process(msg, "/kill_switch no", "es", OWNER)
-            self.assertFalse(state.get_kill_switch(OWNER))
-
-    def test_authorized_text_activation_preempts_queued_processing(self) -> None:
-        rpc = mock.Mock()
-        rpc.get_basic_chat_info.return_value = SimpleNamespace(chat_type="Single", is_contact_request=False)
-        rpc.get_contact.return_value = SimpleNamespace(address=OWNER)
-        msg = SimpleNamespace(id=55, from_id=3, chat_id=7, text="/kill_switch sí", file=None)
-        app._chat_busy.add(7)  # An earlier request has not completed.
-        try:
-            app._accept(SimpleNamespace(rpc=rpc), 1, msg)
-            self.assertTrue(state.get_kill_switch(OWNER))
-            self.assertIn(55, app._work_tickets)
-            self.assertEqual(len(app._chat_queues[7]), 1)
-        finally:
-            app._work_tickets.pop(55, None)
-            app._chat_queues.pop(7, None)
-            app._chat_busy.discard(7)
-            app._taken.discard(55)
-
-    def test_old_sender_cannot_activate_kill_even_when_on_allowlist(self) -> None:
-        rpc = mock.Mock()
-        rpc.get_basic_chat_info.return_value = SimpleNamespace(chat_type="Single", is_contact_request=False)
-        rpc.get_contact.return_value = SimpleNamespace(address=OLD)
-        msg = SimpleNamespace(id=56, from_id=3, chat_id=7, text="/kill_switch sí", file=None)
-        with mock.patch.object(app, "_refuse"):
-            self.assertIsNone(app._screen(SimpleNamespace(rpc=rpc), 1, msg))
-        self.assertFalse(state.get_kill_switch(OLD))
+            entry = {"chat": 7, "addr": OWNER, "build": miniapp.app_build(), "epoch": config.BOT_EPOCH}
+            miniapp._apps()["42"] = entry
+            with mock.patch.object(miniapp, "respond", side_effect=lambda *args: responses.append(args)):
+                miniapp.handle(42, entry, {"id": language, "op": "estado", "lang": language})
+            self.assertIn(expected.lower(), responses[0][3].lower())
+            self.assertIsNone(responses[0][2])
 
     def test_cleanup_does_not_delete_finished_old_user_files(self) -> None:
         old = {"id": "8", "addr": OLD, "chat": 70, "status": "done", "kind": "file", "title": "old",
@@ -692,7 +620,7 @@ class SafetyTests(unittest.TestCase):
                 thread = threading.Thread(target=queue._send_one, args=(job,))
                 thread.start()
                 self.assertTrue(reached.wait(3))
-                state.set_kill_switch(OWNER, True)
+                maintenance.set_notice(True, "Pausa", "Pause", 0)
             thread.join(3)
         self.assertFalse(thread.is_alive())
         rpc.send_msg.assert_not_called()
@@ -714,7 +642,7 @@ class SafetyTests(unittest.TestCase):
             return 77
         rpc = SimpleNamespace(send_msg=slow_send)
         def activate():
-            state.set_kill_switch(OWNER, True)
+            maintenance.set_notice(True, "Pausa", "Pause", 0)
             activated.set()
         with mock.patch.object(chat, "_bot", SimpleNamespace(rpc=rpc)), mock.patch.object(chat, "_accid", 1), \
                 mock.patch.object(chat, "wait_delivery", return_value="delivered"):
@@ -807,7 +735,7 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(job["todo"], [])
 
     def test_media_downloader_interrupts_after_progress_hook(self) -> None:
-        generation = state.kill_generation(OWNER)
+        generation = state.work_generation(OWNER)
         test = self
         class FakeDownloader:
             def __init__(self, options):
@@ -865,7 +793,7 @@ class SafetyTests(unittest.TestCase):
                "delivery_delay": int(config.DEFAULTS["delay"]), "delivery_batch": 0, "delivery_daily_cap_mb": 0}
         state.data["jobs"] = {"21": job}
         def delivered(*_args):
-            state.set_kill_switch(OWNER, True)
+            maintenance.set_notice(True, "Pausa", "Pause", 0)
             return "delivered"
         with mock.patch.object(chat, "send", return_value=77) as send, mock.patch.object(chat, "wait_delivery", side_effect=delivered):
             queue._send_one(job)
@@ -916,14 +844,14 @@ class SafetyTests(unittest.TestCase):
             thread = threading.Thread(target=prepare)
             thread.start()
             self.assertTrue(reached.wait(4))
-            state.set_kill_switch(OWNER, True)
+            maintenance.set_notice(True, "Pausa", "Pause", 0)
             release.set()
             thread.join(4)
             self.assertFalse(thread.is_alive())
             self.assertFalse(errors)
             self.assertEqual(job["status"], "queued")
             self.assertEqual((queue.folder(job) / "src" / "download.bin").read_bytes(), initial)
-            state.set_kill_switch(OWNER, False)
+            maintenance.set_notice(False, "Pausa", "Pause", 0)
             queue._prepare(job)
         self.assertEqual(requests_seen, ["", "bytes=300-"])
         self.assertEqual(Path(job["part_files"][0]).read_bytes(), initial + remainder)

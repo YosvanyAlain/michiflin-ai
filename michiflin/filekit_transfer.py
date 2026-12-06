@@ -40,7 +40,7 @@ def prepare_import(address: str, folder: str, name: str, size: int, sha256: str)
         for old in [key for key, item in _pending.items() if item["expires"] <= now and not item["busy"]]:
             _pending.pop(old, None)
         _pending[token] = {"address": address, "folder": folder, "name": name, "size": size, "sha256": sha256,
-                           "stamp": access.session_stamp(address), "generation": state.kill_generation(address),
+                           "stamp": access.session_stamp(address), "generation": state.work_generation(address),
                            "expires": now + 1800, "busy": False}
     return {"caption": MARKER + token}
 

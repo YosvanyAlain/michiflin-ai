@@ -38,9 +38,6 @@ ROOMS: tuple[dict[str, Any], ...] = (
     {"id": "general", "es": "General", "en": "General", "admin_only": False, "default_locked": False, "default_ttl": 72,
      "desc_es": "Charla abierta con alias privado.",
      "desc_en": "Open chat with private aliases."},
-    {"id": "ayuda", "es": "Guías", "en": "Guides", "admin_only": False, "default_locked": True, "default_ttl": 168,
-     "desc_es": "Solo lectura: notas, guías y avisos útiles.",
-     "desc_en": "Read-only: guides, tips and useful notices."},
 )
 ROOM_IDS = frozenset(r["id"] for r in ROOMS)
 ALLOWED_REACTIONS = ("👍", "❤️", "😂", "🔥", "👀")
@@ -107,7 +104,8 @@ def _store() -> dict[str, Any]:
     # One-time v6.2 migration: default both non-General rooms to read-only (admin can still toggle anytime).
     if not root.get("rooms_ro_v2"):
         rooms["anuncios"]["locked"] = True
-        rooms["ayuda"]["locked"] = True
+        if "ayuda" in rooms:
+            rooms["ayuda"]["locked"] = True
         root["rooms_ro_v2"] = True
     root.setdefault("reports", [])
     root.setdefault("audit", [])
@@ -429,6 +427,15 @@ def handle_community(address: str, args: dict[str, Any], locale: str = "es") -> 
             raise CommunityError(tr(locale,
                 "Tu acceso a la comunidad fue suspendido por moderación.",
                 "Your community access was suspended by moderation."))
+
+        if action == "summary":
+            if banned or not isinstance(profile, dict) or not profile.get("alias"):
+                return {"subscribed": False, "rooms": []}
+            return {"subscribed": True, "rooms": [
+                {"id": meta["id"], "seq": max((int(m.get("seq") or 0)
+                    for m in root["rooms"][meta["id"]]["messages"]
+                    if not m.get("deleted") and not m.get("shadow") and m.get("uid") != uid), default=0)}
+                for meta in ROOMS]}
 
         if action == "set_profile":
             alias = _validate_alias(args.get("alias", ""), role, uid, root, locale)

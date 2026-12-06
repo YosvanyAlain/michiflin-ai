@@ -128,7 +128,7 @@ class TestMultiRelayIdentity:
 class TestGroupAutoLeave:
     def test_workflow_disables_public_groups_and_enables_auto_leave(self):
         wf = (ROOT / ".github" / "workflows" / "michiflin.yml").read_text()
-        assert 'MINIAPP_RELEASE: "ui-premium-20261205-v18"' in wf
+        assert 'MINIAPP_RELEASE: "international-v19"' in wf
         assert 'GROUP_PUBLIC_TOOLS: "0"' in wf
         assert 'AUTO_LEAVE_GROUPS: "1"' in wf
 
@@ -287,7 +287,7 @@ class TestModularPackage:
     def test_version_and_modular_xdc_entries(self, monkeypatch, tmp_path):
         import michiflin
         from michiflin import config, miniapp
-        assert michiflin.__version__ == "6.2.2"
+        assert michiflin.__version__ == "6.2.3"
         monkeypatch.setattr(config, "TEMP_ROOT", tmp_path)
         xdc = miniapp.build()
         assert xdc.exists()
@@ -330,7 +330,7 @@ class TestWave9CommunityPolishAndKeylessAI:
         community_chat.handle_community("admin@x.org", {"do": "set_profile", "alias": "Admin"})
         community_chat.handle_community("member@x.org", {"do": "set_profile", "alias": "Miembro"})
 
-        for ro_room in ("anuncios", "ayuda"):
+        for ro_room in ("anuncios",):
             with pytest.raises(community_chat.CommunityError):
                 community_chat.handle_community("member@x.org", {"do": "send", "room": ro_room, "text": "no"})
             posted = community_chat.handle_community("admin@x.org", {"do": "send", "room": ro_room, "text": f"Aviso en {ro_room}"})

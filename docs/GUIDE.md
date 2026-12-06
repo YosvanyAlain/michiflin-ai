@@ -185,7 +185,6 @@ Media segments play on their own, but joining gives one file: MP4, M4A and MP3 s
 </p>
 
 - **Appearance:** language (automatic, Spanish or English), theme (system, light or dark) and default search engine.
-- **Safety and email:** Nauta strict limits parts to 10 MB or a smaller verified mailbox limit; the kill switch blocks new work and cooperatively pauses downloads. Opening settings only reads the saved/default state; it does not change either control. Changes are explicit and wait for the bot's confirmed state.
 - **Bot settings:** downloads, delivery, web and general options, including **Chat use** (app only, or app and commands). The owner controls the deployed bot. Legacy per-person settings can remain stored without granting access. See the [settings table](../README.md#settings).
 - **Privacy and controls:** delete AI chats, images, or history and notices. This cannot be undone. Existing saved browser sessions and API tokens are not removed by changes to the interface; see [web access and limitations](WEB_ACCESS.md#previously-stored-sessions-and-api-tokens).
 - **Other settings:** library preferences, connection diagnostics, support and information have their own centralized entries.
@@ -212,7 +211,6 @@ It also includes:
 
 ### Emergency pause
 
-Use **Settings → Kill switch** or `/kill_switch yes|no`. It remains available even when chat is set to app-only. New requests are blocked; active downloads and packaging stop at checkpoints and are queued again. Switching off lets the queue continue; repeat interrupted AI/agent requests. An already-sent provider request or a part entering Delta Chat handoff cannot be recalled, and a blocked network read may take until its timeout. Uncertain deliveries pause for review; a stale backup or transport interruption means exactly-once delivery cannot be guaranteed, so check the chat before retrying. Pending outbox messages are not automatically deleted.
 
 ## Classic chat mode
 

@@ -47,8 +47,6 @@ data: dict[str, Any] = {
     "notes": {},
     "link_queue": {},
     "link_seq_q": 0,
-    "nauta_strict": {},
-    "kill_switch": {},
     "maintenance_notice": {},
     "personal_ai_budgets": {},
     "eltoque": {},  # received public rates and monitor status only; never API credentials
@@ -62,8 +60,6 @@ PERSONAL = frozenset({
     "notify", "progress", "reactions", "chat_mode", "image_size", "ai_pin",
 })
 _acting = threading.local()
-# A transition to ON invalidates work already admitted, even if OFF follows immediately.
-_kill_generations: dict[str, int] = {}
 
 # Allowed values for each owner setting: a set of choices or an inclusive int range.
 SETTING_RULES: dict[str, Any] = {
@@ -71,7 +67,7 @@ SETTING_RULES: dict[str, Any] = {
     "video_height": {144, 240, 360, 480, 720, 1080, 1440, 2160},
     "audio_kbps": {32, 48, 64, 96, 128, 160, 192, 224, 256, 320},
     "audio_format": {"m4a", "mp3", "opus"},
-    "part_mb": (1, 20),
+    "part_mb": (1, 100),
     "part_format": {"7z", "zip", "raw"},
     "batch": (0, 200),
     "delay": (0, 3600),
@@ -173,6 +169,9 @@ def setting(key: str) -> Any:
             own = data["prefs"].get(address) or {}
             if key in own and _valid(key, own[key]):
                 return own[key]
+    if key == "part_mb" and address:
+        from .mail_profiles import default_part_mb
+        return default_part_mb(address)
     return _shared(key)
 
 
@@ -183,7 +182,8 @@ def can_change(key: str) -> bool:
 def _personal_defaults() -> dict[str, Any]:
     values = {key: _shared(key) for key in PERSONAL}
     # Interface and language are personal choices, never inherited owner consent.
-    values.update(language="auto", chat_mode="app")
+    from .mail_profiles import default_part_mb
+    values.update(language="auto", chat_mode="app", part_mb=default_part_mb(acting_as()))
     return values
 
 
@@ -404,37 +404,12 @@ def clear_links(address: str) -> int:
     return count
 
 
-# ---------------------------------------------------------------------------
-# Nauta strict mode (A1): per-person data-saving profile.
-# ---------------------------------------------------------------------------
-def get_nauta_strict(address: str) -> bool:
-    address = (address or "").strip().lower()
-    with lock:
-        return bool(data["nauta_strict"].get(address, DEFAULTS.get("nauta_strict", False)))
-
-
-def set_nauta_strict(address: str, value: bool) -> None:
-    address = (address or "").strip().lower()
-    with lock:
-        data["nauta_strict"][address] = bool(value)
-    save()
-
-
-# ---------------------------------------------------------------------------
-# Kill switch (F2): per-person pause of queue + AI + downloads.
-# ---------------------------------------------------------------------------
 class WorkPaused(Exception):
     """A request was invalidated by a pause or an access change."""
 
     def __init__(self, maintenance: bool = False):
         super().__init__("maintenance" if maintenance else "paused")
         self.maintenance = maintenance
-
-
-def get_kill_switch(address: str) -> bool:
-    address = (address or "").strip().lower()
-    with lock:
-        return bool(data["kill_switch"].get(address, DEFAULTS.get("kill_switch", False)))
 
 
 def maintenance_active() -> bool:
@@ -452,13 +427,12 @@ def maintenance_generation() -> int:
         return int(notice.get("generation") or 0) if isinstance(notice, dict) else 0
 
 
-def kill_generation(address: str) -> int:
+def work_generation(address: str) -> int:
     address = (address or "").strip().lower()
     with lock:
         # Keep access.revision's full 128 bits. The persistent maintenance epoch
         # also invalidates work if maintenance is switched on and off quickly.
-        return ((_kill_generations.get(address, 0) << 256)
-                + (maintenance_generation() << 128) + access.revision(address))
+        return ((maintenance_generation() << 128) + access.revision(address))
 
 
 def maintenance_interrupted(generation: int) -> bool:
@@ -468,12 +442,12 @@ def maintenance_interrupted(generation: int) -> bool:
 def work_interrupted(address: str, generation: int) -> bool:
     address = (address or "").strip().lower()
     with lock:
-        return (maintenance_active() or get_kill_switch(address) or kill_generation(address) != generation
+        return (maintenance_active() or work_generation(address) != generation
                 or bool(address and not config.service_access_allowed(address)))
 
 
 def check_work_allowed() -> None:
-    guard = getattr(_acting, "kill_guard", None)
+    guard = getattr(_acting, "work_guard", None)
     if guard and work_interrupted(*guard):
         raise WorkPaused(maintenance=maintenance_interrupted(guard[1]))
 
@@ -482,24 +456,14 @@ def check_work_allowed() -> None:
 def guard_work(address: str, generation: int | None = None):
     """Cooperative guard for one request; nested operations share the admission generation."""
     address = (address or "").strip().lower()
-    previous = getattr(_acting, "kill_guard", None)
-    _acting.kill_guard = (address, kill_generation(address) if generation is None else generation)
+    previous = getattr(_acting, "work_guard", None)
+    _acting.work_guard = (address, work_generation(address) if generation is None else generation)
     try:
         check_work_allowed()
         yield
         check_work_allowed()
     finally:
-        _acting.kill_guard = previous
-
-
-def set_kill_switch(address: str, value: bool) -> None:
-    address = (address or "").strip().lower()
-    with lock:
-        active = get_kill_switch(address)
-        data["kill_switch"][address] = bool(value)
-        if value and not active:
-            _kill_generations[address] = _kill_generations.get(address, 0) + 1
-    save()
+        _acting.work_guard = previous
 
 
 # ---------------------------------------------------------------------------

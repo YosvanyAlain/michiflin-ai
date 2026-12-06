@@ -294,10 +294,6 @@ def handle(chat_id: int, text: str, locale: str, history: list[Any] | None = Non
 
 def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = None, *, scope: str = "") -> local_ai.Result | None:
     address = (chat.sender() or "").strip().lower()
-    if address and state.get_kill_switch(address):
-        chat.text(chat_id, tr(locale, "🛑 Kill switch activo. Usa /kill_switch no para reanudar.",
-                              "🛑 Kill switch is on. Use /kill_switch no to resume."))
-        return
     stripped = text.strip().strip("\"“”‘’«»").lstrip("¿¡").strip()
     # An explicit local-only request must win before URL, weather, rates,
     # search, translation or other network tools. If the local model is

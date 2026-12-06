@@ -99,8 +99,6 @@ const ICONS = {
   cat: '<path d="M5 9.5 6.5 3l4 3.6a6 6 0 0 1 3 0L17.5 3 19 9.5c1 4.5-1.6 10.5-7 10.5S4 14 5 9.5z"/><circle cx="9.5" cy="12" r="1.6"/><circle cx="14.5" cy="12" r="1.6"/>',
   notes: '<rect x="4" y="3" width="16" height="19" rx="3"/><path d="M8 2v3M16 2v3M8 10h8M8 14h8M8 18h5"/>',
   links: '<path d="M10.5 13.5a4.5 4.5 0 0 0 6.4 0l2.6-2.6a4.5 4.5 0 0 0-6.4-6.4l-1.5 1.5"/><path d="M13.5 10.5a4.5 4.5 0 0 0-6.4 0l-2.6 2.6a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5"/>',
-  nauta: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6M4 17l5-4M20 17l-5-4"/>',
-  killswitch: '<path d="M12 3v9"/><path d="M7.1 5.8a8 8 0 1 0 9.8 0"/><circle cx="12" cy="12" r="1"/>',
   status: '<circle cx="12" cy="12" r="9"/><path d="M5 12h3l2-4 3 8 2-4h4"/>',
 };
 

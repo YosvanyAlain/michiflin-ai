@@ -71,13 +71,13 @@ def _identity(instance: int) -> tuple[dict[str, Any], str] | None:
 
 
 def _authorized(instance: int) -> tuple[dict[str, Any], str] | None:
-    """Admit browser work only for a verified compatible build with the kill switch off."""
+    """Admit browser work only for a verified compatible build with the access and maintenance controls off."""
     from . import miniapp
     identity = _identity(instance)
     if not identity:
         return None
     entry, owner = identity
-    if not miniapp.compatible_build(entry) or state.maintenance_active() or state.get_kill_switch(owner):
+    if not miniapp.compatible_build(entry) or state.maintenance_active():
         return None
     return identity
 
@@ -153,7 +153,7 @@ def _deny(instance: int, sid: str, locale: str) -> None:
     entry, owner = identity
     reason = ("stale_app" if not miniapp.compatible_build(entry)
               else "maintenance" if state.maintenance_active()
-              else "paused" if state.get_kill_switch(owner) else "")
+              else "")
     if not reason:
         return
     raw = json.dumps({"v": 1, "sid": sid, "t": "error", "error": reason}, separators=(",", ":")).encode("utf-8")
@@ -297,7 +297,7 @@ class Session:
         self.instance, self.sid, self.owner, self.site, self.url, self.locale = instance, sid, owner, site, url, locale
         self.detail = detail if isinstance(detail, str) and detail in {"sharp", "economy"} else "sharp"
         self.browser = browser if isinstance(browser, str) and browser in {"controlled", "human", "graphical_saved"} else "controlled"
-        self.generation = state.kill_generation(owner)
+        self.generation = state.work_generation(owner)
         self.stopped = threading.Event()
         self.queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=2)
         self.mutex = threading.Lock()
