@@ -44,7 +44,7 @@ function onboarding(force = false) {
   const body = h("div", { class: "quick-tour" });
   const markDone = () => {
     store.set("tour_done", true);
-    store.set("changelog.seen", APP_VERSION);
+    store.set("changelog.seen", `${APP_VERSION}:${typeof APP_MINIAPP_VERSION !== "undefined" ? APP_MINIAPP_VERSION : ""}`);
   };
   const finish = () => { markDone(); closeSheet(); };
   const goStep = next => {
@@ -100,7 +100,8 @@ function maybeShowFirstRunOrChangelog() {
     return;
   }
   const seen = store.get("changelog.seen", "");
-  if (seen !== APP_VERSION) {
+  const currentKey = `${APP_VERSION}:${typeof APP_MINIAPP_VERSION !== "undefined" ? APP_MINIAPP_VERSION : ""}`;
+  if (seen !== currentKey && seen !== APP_VERSION) {
     openWhatsNewSheet(true);
   }
 }

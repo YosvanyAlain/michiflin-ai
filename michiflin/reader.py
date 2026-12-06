@@ -23,14 +23,15 @@ JUNK_TAGS = ["script", "style", "noscript", "iframe", "svg", "canvas", "form", "
              "textarea", "template", "object", "embed", "dialog", "video", "audio", "link", "meta"]
 JUNK_PATTERN = re.compile(
     r"(^|[-_ ])(cookie|cookies|consent|gdpr|cmp|popup|modal|overlay|newsletter|subscribe|suscri|advert|ads|ad|adv|"
-    r"sponsor|sponsored|promo|banner|share|sharing|social|related|recommend|outbrain|taboola|paywall|signin|login|"
-    r"breadcrumb|skip|sr-only|visually-hidden)([-_ ]|$)",
+    r"adblock|adblocker|sponsor|sponsored|promo|banner|share|sharing|social|related|recommend|outbrain|taboola|"
+    r"paywall|signin|login|breadcrumb|skip|sr-only|visually-hidden|searchform|search-form|search-box|search-bar|"
+    r"jeg_header|jeg_navbar|jeg_mobile|jeg_search|jeg_ad|mobile-menu|off-canvas|offcanvas|topbar|top-bar)([-_ ]|$)",
     re.I,
 )
 ALLOWED = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "a", "b", "strong", "i", "em", "blockquote",
            "pre", "code", "table", "thead", "tbody", "tr", "td", "th", "br", "hr", "img", "figure", "figcaption",
-           "dl", "dt", "dd", "sup", "sub", "small", "mark", "s", "u", "q", "cite", "abbr", "time", "caption"}
-BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "blockquote", "pre", "table", "figure", "dl", "hr"}
+           "dl", "dt", "dd", "sup", "sub", "small", "mark", "s", "u", "q", "cite", "abbr", "time", "caption", "article"}
+BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "blockquote", "pre", "table", "figure", "dl", "hr", "article"}
 STYLE = (
     "body{font:16px/1.7 system-ui,sans-serif;margin:0 auto;max-width:720px;padding:16px;color:#222;overflow-wrap:anywhere}"
     "h1,h2,h3{line-height:1.3}p,ul,ol{margin:0 0 1em}figure{margin:1.25em 0}"
@@ -45,9 +46,11 @@ CACHE_SECONDS = 3 * 3600
 CACHE_ENTRIES = 64
 CACHE_BYTES = 24 * 1024 * 1024
 IMAGE_ATTEMPTS = 4
-IMAGE_INPUT_BYTES = 1024 * 1024
+IMAGE_ATTEMPTS_MEDIUM = 10
+IMAGE_INPUT_BYTES = 2 * 1024 * 1024
 IMAGE_PIXELS = 8_000_000
-IMAGE_OUTPUT_BYTES = 12_000
+IMAGE_OUTPUT_BYTES = 22_000
+IMAGE_OUTPUT_BYTES_MEDIUM = 38_000
 MAX_LINK_CHARS = 4096
 SITE_PAUSE_SECONDS = 120
 _image_slots = threading.BoundedSemaphore(2)
@@ -55,11 +58,23 @@ _site_pause_lock = threading.Lock()
 _site_pauses: dict[str, float] = {}
 
 
+def _image_budget_for(mode: str) -> int:
+    if mode == "medium":
+        return IMAGE_ATTEMPTS_MEDIUM
+    if mode == "low":
+        return IMAGE_ATTEMPTS
+    return 0
+
+
 @dataclass
 class Page:
     url: str
     title: str = ""
     description: str = ""
+    site: str = ""
+    author: str = ""
+    published: str = ""
+    hero: str = ""
     blocks: list[str] = field(default_factory=list)
     text: str = ""
     nav: list[tuple[str, str]] = field(default_factory=list)
@@ -225,18 +240,26 @@ def _tiny_image(source: str) -> str:
             response.close()
         from PIL import Image
 
+        try:
+            medium = str(state.setting("reader_images") or "").lower() == "medium"
+        except Exception:
+            medium = False
+        max_side = 680 if medium else 480
+        max_bytes = IMAGE_OUTPUT_BYTES_MEDIUM if medium else IMAGE_OUTPUT_BYTES
+        steps = ((680, 74), (680, 58), (540, 48), (420, 38)) if medium else ((480, 68), (480, 52), (400, 42), (320, 34))
+
         with Image.open(io.BytesIO(data)) as image:
             if (image.width < 60 or image.height < 60 or image.width * image.height > IMAGE_PIXELS):
                 return ""
-            image.thumbnail((320, 320))
+            image.thumbnail((max_side, max_side))
             rgb = image.convert("RGB")
-        for side, quality in ((320, 45), (320, 30), (240, 30)):
-            if side < 320:
+        for side, quality in steps:
+            if side < max_side:
                 rgb.thumbnail((side, side))
             buffer = io.BytesIO()
-            rgb.save(buffer, "JPEG", quality=quality, optimize=True)
+            rgb.save(buffer, "JPEG", quality=quality, optimize=True, progressive=True)
             raw = buffer.getvalue()
-            if len(raw) <= IMAGE_OUTPUT_BYTES:
+            if len(raw) <= max_bytes:
                 return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
         return ""
     except _ImageBlocked:
@@ -247,7 +270,17 @@ def _tiny_image(source: str) -> str:
         _image_slots.release()
 
 
+def _is_non_text_string(node) -> bool:
+    from bs4 import Comment, Declaration, Doctype, ProcessingInstruction
+
+    return isinstance(node, (Comment, Doctype, ProcessingInstruction, Declaration))
+
+
 def _remove_junk(soup, *, gentle: bool = False) -> None:
+    # Strip HTML comments, doctypes and processing instructions first so they
+    # never leak into rendered prose (Comment is a NavigableString subclass!).
+    for comment in list(soup.find_all(string=_is_non_text_string)):
+        comment.extract()
     # Retain an ordinary <img> fallback inside <picture>, or remember a source
     # candidate if it only has a data-URI placeholder. <source> itself is not
     # sent to the client and never causes a network request there.
@@ -280,8 +313,8 @@ def _remove_junk(soup, *, gentle: bool = False) -> None:
             continue
         marker = " ".join([str(attrs.get("id", ""))] + [str(item) for item in attrs.get("class", []) or []])
         role = str(attrs.get("role", "")).lower()
-        junk = role in {"dialog", "alertdialog", "banner", "navigation", "complementary"} or (marker.strip() and JUNK_PATTERN.search(marker))
-        if hidden or (junk and len(node.get_text(" ", strip=True)) < 1500):
+        junk = role in {"dialog", "alertdialog", "banner", "navigation", "complementary", "search"} or (marker.strip() and JUNK_PATTERN.search(marker))
+        if hidden or (junk and len(node.get_text(" ", strip=True)) < 2500):
             node.decompose()
     for node in soup.find_all(["header", "footer", "nav", "aside"]):
         if getattr(node, "decomposed", False):
@@ -337,6 +370,10 @@ def _clean(soup, base: str, images: bool, image_budget: list[int]) -> None:
 
 
 def _main(soup):
+    body = soup.body or soup
+    body_len = len(body.get_text(" ", strip=True))
+    body_imgs = len(body.find_all("img"))
+    generic = {"#content", ".content"}
     for selector in [
         "article", "main", "[role=main]", "[itemprop='articleBody']",
         "#content", "#main", ".post-content", ".entry-content", ".article-body",
@@ -346,23 +383,62 @@ def _main(soup):
         found = soup.select(selector)
         if found:
             best = max(found, key=lambda node: len(node.get_text(" ", strip=True)))
-            if len(best.get_text(" ", strip=True)) > 400:
+            best_len = len(best.get_text(" ", strip=True))
+            if best_len > 400:
+                # On multi-card news portals (e.g. CiberCuba), a tiny generic .content
+                # sidebar lacks the main photo cards; keep the full cleaned body.
+                if selector in generic and body_len > best_len * 3 and body_imgs >= 4 and len(best.find_all("img")) == 0:
+                    continue
                 return best
-    return soup.body or soup
+    return body
+
+
+_CARD_BLOCK_TAGS = {"h1", "h2", "h3", "h4", "p", "figure", "div", "section"}
 
 
 def _render_node(node) -> str:
     """Serialize only allowed tags; unknown containers are unwrapped."""
     from bs4 import NavigableString, Tag
 
+    if _is_non_text_string(node):
+        return ""
     if isinstance(node, NavigableString):
         return html.escape(str(node), quote=False)
     if not isinstance(node, Tag):
         return ""
-    inner = "".join(_render_node(child) for child in node.children)
     name = node.name
+    if name == "article":
+        # Preserve semantic outer <article> only when marked as a portal card.
+        inner = "".join(_render_node(child) for child in node.children)
+        if not inner.strip():
+            return ""
+        if node.attrs.get("data-card") == "1":
+            return f'<article data-card="1">{inner}</article>'
+        return inner + "\n"
+    if name == "a" and node.attrs.get("href"):
+        has_heading = node.find(["h1", "h2", "h3", "h4"]) is not None
+        has_img = node.find("img") is not None
+        if has_heading and (has_img or node.find(["p", "h3", "h4"]) is not None):
+            href = html.escape(str(node.attrs["href"]), quote=True)
+            inner_parts: list[str] = []
+            for child in node.children:
+                if _is_non_text_string(child):
+                    continue
+                if isinstance(child, Tag) and child.name == "p":
+                    txt = "".join(_render_node(gc) for gc in child.children).strip()
+                    if txt:
+                        inner_parts.append(f"<small>{txt}</small>")
+                else:
+                    piece = _render_node(child).strip()
+                    if piece:
+                        inner_parts.append(piece)
+            body_html = "\n".join(inner_parts).strip()
+            if body_html:
+                return f'\n<article data-card="1"><a href="{href}">{body_html}</a></article>\n'
+            return ""
+    inner = "".join(_render_node(child) for child in node.children)
     if name not in ALLOWED:
-        return inner + ("\n" if name in {"div", "section", "article", "main"} else "")
+        return inner + ("\n" if name in {"div", "section", "main"} else "")
     if name in {"br", "hr"}:
         return f"<{name}>"
     if name == "img":
@@ -385,9 +461,14 @@ def _split_blocks(markup: str) -> list[str]:
         part = "".join(pending).strip()
         pending.clear()
         if part and (re.sub(r"<[^>]+>", "", part).strip() or re.search(r"<img\b", part, re.I)):
-            blocks.append("<p>" + re.sub(r"\n+", "<br>", part) + "</p>")
+            part = re.sub(r"^(?:<br\s*/?>|\s)+|(?:<br\s*/?>|\s)+$", "", part, flags=re.I)
+            part = re.sub(r"(?:\s*<br\s*/?>\s*){3,}", "<br><br>", part, flags=re.I)
+            if part:
+                blocks.append("<p>" + re.sub(r"\n+", "<br>", part) + "</p>")
 
     for node in root.contents:
+        if _is_non_text_string(node):
+            continue
         if isinstance(node, Tag) and node.name in BLOCKS:
             flush()
             blocks.append(str(node))
@@ -498,14 +579,31 @@ def parse(url: str, markup: str, image_budget: list[int] | None = None) -> Page:
         if feed_page is not None:
             return feed_page
 
-    budget = image_budget if image_budget is not None else [IMAGE_ATTEMPTS]
+    img_mode = str(state.setting("reader_images") or "off").lower()
+    images = img_mode in {"low", "medium"}
+    budget = image_budget if image_budget is not None else [_image_budget_for(img_mode) or IMAGE_ATTEMPTS]
     soup = BeautifulSoup(markup, "lxml")
     title = compact(soup.title.get_text(" ", strip=True) if soup.title else "", 200)
     meta = soup.find("meta", attrs={"name": "description"}) or soup.find("meta", attrs={"property": "og:description"})
     description = compact(meta.get("content", "") if meta else "", 300)
+    site_meta = soup.find("meta", attrs={"property": "og:site_name"})
+    site_name = compact(site_meta.get("content", "") if site_meta else "", 60)
+    author_meta = soup.find("meta", attrs={"name": "author"}) or soup.find("meta", attrs={"property": "article:author"})
+    author_raw = compact(author_meta.get("content", "") if author_meta else "", 80)
+    author = "" if author_raw.startswith(("http://", "https://")) else author_raw
+    pub_meta = (soup.find("meta", attrs={"property": "article:published_time"})
+                or soup.find("meta", attrs={"name": "date"})
+                or soup.find("meta", attrs={"itemprop": "datePublished"}))
+    pub_raw = str(pub_meta.get("content", "") if pub_meta else "").strip()
+    if not pub_raw:
+        tnode = soup.find("time", attrs={"datetime": True})
+        pub_raw = str(tnode.get("datetime", "") if tnode else "").strip()
+    pm = re.match(r"(\d{4}-\d{2}-\d{2})", pub_raw)
+    published = pm.group(1) if pm else ""
+    og_img_meta = soup.find("meta", attrs={"property": "og:image"}) or soup.find("meta", attrs={"name": "twitter:image"})
+    og_img_url = _url(url, og_img_meta.get("content", "") if og_img_meta else "")
     nav_source = BeautifulSoup(markup, "lxml")
     nav = _nav_links(nav_source.find("nav") or nav_source.find("header") or nav_source, url)
-    images = state.setting("reader_images") == "low"
     _remove_junk(soup)
     main = _main(soup)
     # If aggressive class-based junk removal emptied a valid page, retry gently.
@@ -533,7 +631,29 @@ def parse(url: str, markup: str, image_budget: list[int] | None = None) -> Page:
     if not text and not blocks and description:
         blocks = [f"<p>{html.escape(description)}</p>"]
         text = description
-    return Page(url=url, title=title or unlinked(host_of(url)), description=description, blocks=blocks, text=text, nav=nav)
+    # Optional hero cover from og:image when the top of the article has no image yet.
+    hero = ""
+    if images and og_img_url and budget[0] > 0:
+        has_top_img = any("<img " in blk for blk in blocks[:4])
+        if not has_top_img:
+            budget[0] -= 1
+            try:
+                hero = _tiny_image(og_img_url)
+            except _ImageBlocked:
+                budget[0] = 0
+                hero = ""
+    return Page(
+        url=url,
+        title=title or unlinked(host_of(url)),
+        description=description,
+        site=site_name,
+        author=author,
+        published=published,
+        hero=hero,
+        blocks=blocks,
+        text=text,
+        nav=nav,
+    )
 
 
 def _cookie_stamp() -> bytes | None:
@@ -683,7 +803,8 @@ def load(url: str, force_browser: bool = False) -> Page:
             _pause_site(url)
             _pause_site(final_url)
             raise ValueError("challenge")
-    image_budget = [IMAGE_ATTEMPTS]
+    img_mode = str(state.setting("reader_images") or "off").lower()
+    image_budget = [_image_budget_for(img_mode) or IMAGE_ATTEMPTS]
     if plain_text:
         page = _parse_plain_text(final_url, markup)
     else:
@@ -909,13 +1030,33 @@ def build(page: Page, number: int, locale: str) -> tuple[str, str, int]:
     return document, "\n".join(lines), total
 
 
-APP_PAGE_KB = 70
+APP_PAGE_KB = 200
 
 
 def app_page(page: Page, number: int) -> dict:
     """One bounded reader page; an unusually large envelope may use status chunks."""
-    chunks = paginate(page, min(int(state.setting("reader_kb")), APP_PAGE_KB))
+    img_mode = str(state.setting("reader_images") or "off").lower()
+    user_kb = int(state.setting("reader_kb"))
+    # Give embedded images enough headroom on default reader_kb=120 without cutting articles short,
+    # while strictly honoring smaller explicit user caps (e.g. 30 KB).
+    effective_kb = min(max(user_kb, 180) if (img_mode != "off" and user_kb >= 120) else user_kb, APP_PAGE_KB)
+    chunks = paginate(page, effective_kb)
     total = len(chunks)
     number = max(1, min(number, total))
-    return {"url": page.url, "title": page.title, "host": host_of(page.url), "page": number, "pages": total,
-            "html": "\n".join(chunks[number - 1]), "nav": [[label, target] for label, target in page.nav[:20]] if number == 1 else []}
+    words = len(page.text.split())
+    return {
+        "url": page.url,
+        "title": page.title,
+        "host": host_of(page.url),
+        "site": page.site,
+        "description": page.description if number == 1 else "",
+        "author": page.author,
+        "published": page.published,
+        "read_minutes": max(1, round(words / 210)) if words >= 40 else 1,
+        "hero": page.hero if number == 1 else "",
+        "images_mode": img_mode,
+        "page": number,
+        "pages": total,
+        "html": "\n".join(chunks[number - 1]),
+        "nav": [[label, target] for label, target in page.nav[:20]] if number == 1 else [],
+    }

@@ -901,7 +901,7 @@ function sanitize(html, hooks) {
   root.querySelectorAll("*").forEach((node) => {
     for (const attribute of [...node.attributes]) {
       const name = attribute.name.toLowerCase();
-      const keep = ["href", "src", "alt", "title", "colspan", "rowspan"].includes(name);
+      const keep = ["href", "src", "alt", "title", "colspan", "rowspan", "data-card"].includes(name);
       if (!keep || /^\s*javascript:/i.test(attribute.value)) node.removeAttribute(attribute.name);
     }
     if (node.tagName === "IMG" && !/^data:image\//.test(node.getAttribute("src") || "")) node.remove();

@@ -630,7 +630,7 @@ function renderedResult(node, rid = "", selectedId = "") {
 
 // Request with in-memory reuse, so going back does not cost another e-mail.
 async function fetchView(target, op, args, draw, options = {}) {
-  const reportable = ["search", "music_search", "tool", "read", "music_item"].includes(op) ||
+  const reportable = ["search", "music_search", "tool", "read", "read_visual", "music_item"].includes(op) ||
     (op === "action" && args.kind === "transcript");
   const selectedId = reportable && openingNoticeKey ? activeNoticeId : "";
   const legacy = op + JSON.stringify(args), canonical = resultKey(op, args);
@@ -1152,7 +1152,7 @@ function receiveViewResult(data, error, ctx, rid, received = true) {
   } else resultNotice(t(ctx.label), "ok", options, received);
   bus.emit("result:" + ctx.key, { data, error, rid, key });
 }
-for (const op of ["search", "youtube_search", "music_search", "tool", "read", "music_item", "action"]) bridge.handlers[op] = receiveViewResult;
+for (const op of ["search", "youtube_search", "music_search", "tool", "read", "read_visual", "music_item", "action"]) bridge.handlers[op] = receiveViewResult;
 bridge.handlers.translate = (data, error, ctx, rid, received = true) => {
   if (!ctx || ctx.kind !== "translate-result") return;
   const latest = latestTranslationId === rid;
@@ -3324,6 +3324,40 @@ function openHref(href) {
   if (/^https?:\/\//i.test(href)) go("reader", { url: href });
 }
 
+function readerFontSize() {
+  const saved = Number(store.get("reader.fontSize", 16));
+  return Number.isFinite(saved) ? Math.max(14, Math.min(22, Math.round(saved))) : 16;
+}
+
+function applyReaderFont(node, size) {
+  if (node) node.style.setProperty("--reader-font", `${size}px`);
+}
+
+function styleStandaloneImageAlts(bodyNode) {
+  if (!bodyNode) return;
+  const walker = document.createTreeWalker(bodyNode, NodeFilter.SHOW_TEXT);
+  const targets = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const txt = (n.nodeValue || "").trim();
+    if (txt.length >= 3 && txt.length <= 122 && txt.startsWith("[") && txt.endsWith("]")
+        && n.parentElement && !["PRE", "CODE", "SUP", "SUB"].includes(n.parentElement.tagName)) {
+      targets.push(n);
+    }
+  }
+  for (const n of targets) {
+    const label = n.nodeValue.trim().slice(1, -1).trim();
+    if (!label) continue;
+    const chip = h("span", { class: "reader-img-alt" }, icon("image"), label);
+    n.parentNode.replaceChild(chip, n);
+  }
+}
+
+function readerImageLabel(mode) {
+  if (mode === "medium") return t("reader_img_medium");
+  if (mode === "low") return t("reader_img_low");
+  return t("reader_img_off");
+}
+
 function drawPage(box, data, params) {
   if (data.file) {
     fill(box, card(h("div", { class: "row" }, icon("file", "big"), h("b", {}, t("file_link"))), replyBody(data),
@@ -3332,32 +3366,141 @@ function drawPage(box, data, params) {
   }
   remember("visited", { url: data.url, title: plain(data.title) || hostOf(data.url), ts: now() }, 15);
   const page = data.page || 1;
+  const siteLabel = plain(data.site || "") || hostOf(data.url);
+  const metaParts = [];
+  if (data.published) metaParts.push(data.published);
+  if (data.read_minutes) metaParts.push(t("reader_min_read", { n: data.read_minutes }));
+  if (data.author) metaParts.push(plain(data.author));
+  if (data.pages > 1) metaParts.push(t("page_of", { n: page, m: data.pages }));
+  const desc = plain(data.description || "").trim();
+  const titleText = plain(data.title || "").trim();
+  const showDeck = page === 1 && desc && desc.length >= 24 && !titleText.toLowerCase().includes(desc.toLowerCase().slice(0, 30));
+  const hasHero = page === 1 && typeof data.hero === "string" && /^data:image\//.test(data.hero);
+
+  let fontSize = readerFontSize();
+  const currentImgMode = ["off", "low", "medium"].includes(data.images_mode) ? data.images_mode : "low";
+  const nextImgMode = currentImgMode === "off" ? "low" : (currentImgMode === "low" ? "medium" : "off");
+  const bodyEl = sanitize(data.html, { href: openHref });
+  if (currentImgMode === "off") styleStandaloneImageAlts(bodyEl);
+  applyReaderFont(bodyEl, fontSize);
+
+  const fontLabel = h("span", { class: "reader-font-val" }, `${fontSize}px`);
+  const setFont = (delta) => {
+    fontSize = Math.max(14, Math.min(22, fontSize + delta));
+    store.set("reader.fontSize", fontSize, true);
+    fontLabel.textContent = `${fontSize}px`;
+    applyReaderFont(bodyEl, fontSize);
+  };
+  const imgBtn = h("button", {
+    class: `btn small ${currentImgMode === "off" ? "ghost" : "subtle"} reader-img-toggle`,
+    onclick: async () => {
+      imgBtn.disabled = true;
+      try {
+        const res = await bridge.call("settings", { set: { reader_images: nextImgMode } });
+        if (res && res.settings) cache.settings = res.settings;
+        toast(t("reader_img_switched", { mode: readerImageLabel(nextImgMode) }), "ok");
+        swap("reader", { url: params.url, page: 1, mode: "read", fresh: true });
+      } catch (err) {
+        imgBtn.disabled = false;
+        toast(err.message || t("notification_query_failed"), "bad");
+      }
+    },
+  }, icon("image"), readerImageLabel(currentImgMode));
+
+  const controls = h("div", { class: "reader-controls" },
+    h("div", { class: "reader-font-group", role: "group", "aria-label": t("reader_text_size") },
+      h("button", { class: "btn ghost small", onclick: () => setFont(-1), "aria-label": t("reader_text_smaller") }, "A-"),
+      fontLabel,
+      h("button", { class: "btn ghost small", onclick: () => setFont(1), "aria-label": t("reader_text_larger") }, "A+")),
+    imgBtn);
+
   const pager = data.pages > 1 ? h("div", { class: "pager" },
-    h("button", { class: "btn ghost", disabled: page <= 1, onclick: () => swap("reader", { url: params.url, page: page - 1 }) }, icon("back"), t("previous")),
+    h("button", { class: "btn ghost", disabled: page <= 1, onclick: () => swap("reader", { url: params.url, page: page - 1, mode: "read" }) }, icon("back"), t("previous")),
     h("span", { class: "muted" }, t("page_of", { n: page, m: data.pages })),
-    h("button", { class: "btn ghost", disabled: page >= data.pages, onclick: () => swap("reader", { url: params.url, page: page + 1 }) }, t("next"), icon("next"))) : null;
-  fill(box, 
-    h("header", { class: "page-head" }, h("small", { class: "muted" }, hostOf(data.url)), h("h2", {}, plain(data.title))),
+    h("button", { class: "btn ghost", disabled: page >= data.pages, onclick: () => swap("reader", { url: params.url, page: page + 1, mode: "read" }) }, t("next"), icon("next"))) : null;
+
+  fill(box,
+    h("header", { class: "card page-head reader-head" },
+      h("div", { class: "reader-meta" },
+        h("span", { class: "reader-site-pill" }, icon("web"), siteLabel),
+        metaParts.length ? h("small", { class: "muted" }, metaParts.join(" · ")) : null),
+      h("h2", {}, titleText || hostOf(data.url)),
+      showDeck ? h("p", { class: "reader-deck" }, desc) : null,
+      hasHero ? h("img", { class: "reader-hero", src: data.hero, alt: titleText }) : null,
+      controls),
     actionBar(data.url, data.media),
-    data.nav && data.nav.length ? h("details", { class: "card nav" }, h("summary", {}, icon("apps"), t("sections"), icon("down", "caret")),
+    data.nav && data.nav.length ? h("details", { class: "card nav reader-nav" },
+      h("summary", {}, icon("apps"), t("sections"), h("span", { class: "chip subtle" }, String(data.nav.length)), icon("down", "caret")),
       h("div", { class: "chips" }, data.nav.map(([label, target]) => h("button", { class: "chip", onclick: () => go("reader", { url: target }) }, plain(label))))) : null,
-    sanitize(data.html, { href: openHref }),
+    h("section", { class: "card reader-surface" }, bodyEl),
     pager);
+}
+
+function drawVisualPage(box, data, params) {
+  remember("visited", { url: data.url, title: plain(data.title) || hostOf(data.url), ts: now() }, 15);
+  const device = data.device === "desktop" ? "desktop" : "mobile";
+  const imgs = (Array.isArray(data.images) ? data.images : []).filter((src) => typeof src === "string" && /^data:image\//.test(src));
+  const toggleDev = h("div", { class: "reader-controls" },
+    segmented(device, [
+      ["mobile", t("reader_dev_mobile"), "web"],
+      ["desktop", t("reader_dev_desktop"), "live"],
+    ], (next) => {
+      if (next !== device) swap("reader", { url: params.url, mode: "visual", device: next });
+    }),
+    data.kb ? h("span", { class: "chip subtle" }, `${data.kb} KB`) : null);
+  fill(box,
+    h("header", { class: "card page-head reader-head" },
+      h("div", { class: "reader-meta" },
+        h("span", { class: "reader-site-pill" }, icon("camera"), hostOf(data.url)),
+        h("small", { class: "muted" }, t("reader_visual_note"))),
+      h("h2", {}, plain(data.title) || hostOf(data.url)),
+      toggleDev),
+    actionBar(data.url, false),
+    h("div", { class: "reader-visual-frame" },
+      ...imgs.map((src, idx) => h("img", { src, alt: `${plain(data.title) || hostOf(data.url)} (${idx + 1}/${imgs.length})` }))),
+    data.truncated ? h("p", { class: "note compact-note" },
+      icon("info"),
+      h("span", { class: "grow" }, t("reader_visual_more", { shown: data.segments, total: data.total_segments })),
+      h("button", { class: "btn ghost small", onclick: () => runAction("capture", data.url) }, icon("camera"), t("act_capture"))) : null);
 }
 
 VIEWS.reader = {
   tab: "web",
   title: (params) => hostOf(params.url),
   render(main, params) {
-    const box = h("div", { class: "reader" });
-    add(main, box);
-    fetchView(box, "read", { url: params.url, page: params.page || 1 }, (data) => drawPage(box, data, params), {
-      label: t("loading_page"),
-      errorExtras: () => (liveAddressAllowed(params.url)
-        ? [h("div", { class: "row wrap" },
-            h("button", { class: "btn ghost small", onclick: () => openLiveAddress(params.url) }, icon("live"), t("live_result_open")))]
-        : []),
+    const viewMode = params.mode === "visual" ? "visual" : "read";
+    const canLive = liveAddressAllowed(params.url);
+    const modeItems = [
+      ["read", t("reader_mode_read"), "book"],
+      ["visual", t("reader_mode_visual"), "camera"],
+    ];
+    if (canLive) modeItems.push(["live", t("web_tab_live"), "live"]);
+    const switcher = segmented(viewMode, modeItems, (next) => {
+      if (next === "live") { openLiveAddress(params.url); return; }
+      if (next !== viewMode) swap("reader", { url: params.url, mode: next, ...(next === "visual" ? { device: params.device || "mobile" } : { page: 1 }) });
     });
+    switcher.classList.add("reader-mode-switch");
+    const box = h("div", { class: "reader" });
+    add(main, switcher, box);
+    const errExtras = () => [h("div", { class: "row wrap" },
+      viewMode === "read"
+        ? h("button", { class: "btn ghost small", onclick: () => swap("reader", { url: params.url, mode: "visual" }) }, icon("camera"), t("reader_mode_visual"))
+        : h("button", { class: "btn ghost small", onclick: () => swap("reader", { url: params.url, mode: "read" }) }, icon("book"), t("reader_mode_read")),
+      canLive ? h("button", { class: "btn ghost small", onclick: () => openLiveAddress(params.url) }, icon("live"), t("live_result_open")) : null)];
+    if (viewMode === "visual") {
+      const device = params.device === "desktop" ? "desktop" : "mobile";
+      fetchView(box, "read_visual", { url: params.url, device }, (data) => drawVisualPage(box, data, params), {
+        label: t("reader_loading_visual"),
+        fresh: !!params.fresh,
+        errorExtras: errExtras,
+      });
+    } else {
+      fetchView(box, "read", { url: params.url, page: params.page || 1 }, (data) => drawPage(box, data, params), {
+        label: t("loading_page"),
+        fresh: !!params.fresh,
+        errorExtras: errExtras,
+      });
+    }
   },
 };
 
@@ -4432,7 +4575,9 @@ VIEWS.settings = {
       botSettings(),
       section(t("more"), h("div", { class: "card list" },
         cache.admin ? h("button", { class: "list-row", onclick: () => go("admin") }, icon("shield"), h("span", { class: "grow" }, t("tile_admin")), icon("next")) : null,
-        h("button", { class: "list-row", onclick: () => go("changelog") }, icon("info"), h("span", { class: "grow" }, lang() === "en" ? "What's new" : "Novedades"), h("span", { class: "chip subtle" }, "v" + (cache.version || APP_VERSION)), icon("next")),
+        h("button", { class: "list-row", onclick: () => go("changelog") }, icon("info"),
+          h("span", { class: "grow" }, lang() === "en" ? "Version history" : "Historial de versiones"),
+          h("span", { class: "chip subtle" }, `v${cache.version || APP_VERSION} · ${shortMiniappVersion(cache.release)}`), icon("next")),
         h("button", { class: "list-row", onclick: () => go("community", { tab: "feedback" }) }, icon("chatDots"), h("span", { class: "grow" }, t("feedback_send")), icon("next")),
         h("button", { class: "list-row", onclick: () => onboarding(true) }, icon("apps"), h("span", { class: "grow" }, t("tour_again")), icon("next")),
         h("button", { class: "list-row", onclick: () => go("help") }, icon("help"), h("span", { class: "grow" }, t("help_title")), icon("next")),
@@ -4443,8 +4588,12 @@ VIEWS.settings = {
         wipe(t("wipe_images"), () => { imageFailureMemory.length = 0; store.del("img.errors"); return media.clear(); }),
         wipe(t("wipe_history"), () => { store.set("visited", []); store.set("recent", []); store.set("notices", []); store.del(RESULT_CACHE_KEY); store.del("tr.result"); store.del("tool.last"); store.del("img.errors"); imageFailureMemory.length = 0; memo.clear(); resultMemoTimes.clear(); resultMemoErrors.clear(); bus.emit("notices"); }))),
       foldSection(t("about_title"), card(
-        h("div", { class: "row" }, icon("apps"), h("b", {}, "Michiflin AI"), h("span", { class: "chip subtle" }, cache.version || "—")),
+        h("div", { class: "row wrap" }, icon("apps"), h("b", {}, "Michiflin AI"),
+          h("span", { class: "chip subtle" }, `Bot v${cache.version || APP_VERSION}`),
+          h("span", { class: "chip subtle" }, `App ${shortMiniappVersion(cache.release)}`)),
+        h("small", { class: "muted cl-tag" }, `${cache.release || APP_MINIAPP_RELEASE}${cache.build ? " · " + cache.build : ""}`),
         h("p", { class: "muted small" }, t("about_body")),
+        h("button", { class: "btn ghost", onclick: () => go("changelog") }, icon("info"), lang() === "en" ? "View version history" : "Ver historial de versiones"),
         h("button", { class: "btn ghost", onclick: () => openLiveAddress("https://github.com/YosvanyAlain/michiflin-ai") }, icon("web"), t("about_repository")),
         h("details", { class: "context-help" }, h("summary", {}, icon("user"), h("span", {}, t("about_collaborate")), icon("down", "caret")),
           h("p", { class: "muted small" }, t("about_support"))))));
@@ -4480,9 +4629,11 @@ VIEWS.settings = {
       h("button", { class: "card settings-whatsnew", onclick: () => go("changelog") },
         h("span", { class: "space-icon", "data-tone": "info" }, icon("info")),
         h("span", { class: "grow" },
-          h("b", {}, es ? "Novedades y mejoras" : "What's new & changes"),
+          h("b", {}, es ? "Historial de versiones" : "Version history"),
           h("small", { class: "muted" }, es ? APP_CHANGELOG[0].headline.es : APP_CHANGELOG[0].headline.en)),
-        h("span", { class: "chip ok" }, "v" + (cache.version || APP_VERSION)),
+        h("span", { class: "stack cl-badge-col" },
+          h("span", { class: "chip ok" }, `Bot v${cache.version || APP_VERSION}`),
+          h("span", { class: "chip subtle" }, `App ${shortMiniappVersion(cache.release)}`)),
         icon("next")),
       h("div", { class: "settings-grid" }, categories.map(([id, glyph, label]) =>
         h("button", { class: "card settings-tile", "data-setting-section": id, onclick: () => go("settings", { section: id }) }, icon(glyph), h("b", {}, label), icon("next")))));

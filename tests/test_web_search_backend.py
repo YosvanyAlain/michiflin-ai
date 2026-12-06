@@ -387,6 +387,62 @@ def test_normalize_url_and_reader_resilience():
     assert '404' in web.url_error(ValueError('http_404'), 'es')
 
 
+def test_instant_view_strips_html_comments_splits_portal_cards_and_reads_metadata(monkeypatch):
+    monkeypatch.setattr(reader.state, 'setting', lambda key: {'reader_images': 'low', 'reader_links': 'web', 'reader_kb': 120}[key])
+    monkeypatch.setattr(reader, '_tiny_image', lambda _url: 'data:image/jpeg;base64,/9j/4AAQ')
+    markup = (
+        '<html><head>'
+        '<title>Portada de prueba</title>'
+        '<meta name="description" content="Resumen editorial completo para la portada de noticias.">'
+        '<meta property="og:site_name" content="Diario Test">'
+        '<meta name="author" content="Ana Pérez">'
+        '<meta property="article:published_time" content="2026-12-05T14:30:00Z">'
+        '<meta property="og:image" content="https://example.org/cover.jpg">'
+        '</head><body>'
+        '<!-- CRITEO ADBLOCKER -->'
+        '<!-- The Main Wrapper === HEADER === -->'
+        '<main>'
+        '<a href="/nota-1"><h2>Primera gran noticia</h2><h3>Subtítulo de contexto</h3><p>Por Redacción</p></a>'
+        '<a href="/nota-2"><h2>Segunda noticia clave</h2><p>Otro detalle breve</p></a>'
+        '</main>'
+        '</body></html>'
+    )
+    page = reader.parse('https://example.org/', markup)
+    ap = reader.app_page(page, 1)
+    assert 'CRITEO' not in ap['html'] and 'Main Wrapper' not in ap['html']
+    assert ap['html'].count('data-card="1"') == 2
+    assert ap['site'] == 'Diario Test'
+    assert ap['author'] == 'Ana Pérez'
+    assert ap['published'] == '2026-12-05'
+    assert ap['images_mode'] == 'low'
+    assert ap['hero'].startswith('data:image/jpeg;base64,')
+    assert ap['read_minutes'] >= 1
+
+
+def test_op_read_visual_encodes_webp_or_jpeg_and_respects_site_pause(monkeypatch):
+    import io
+    from PIL import Image
+    from michiflin import browser
+
+    buf = io.BytesIO()
+    Image.new('RGB', (780, 1200), (40, 110, 200)).save(buf, format='JPEG')
+    raw_seg = buf.getvalue()
+
+    monkeypatch.setattr(net, 'validate_public_url', lambda u: u)
+    monkeypatch.setattr(reader, '_site_pauses', {})
+    monkeypatch.setattr(browser, 'available', lambda: True)
+    monkeypatch.setattr(browser, 'capture', lambda u, dev, lvl: (u, 'Demo', [raw_seg, raw_seg], 2400))
+
+    out = miniapp.op_read_visual(1, {'url': 'example.org/demo', 'device': 'mobile'}, 'es')
+    assert out['url'] == 'https://example.org/demo'
+    assert out['segments'] == 2 and not out['truncated']
+    assert out['images'][0].startswith(('data:image/webp;base64,', 'data:image/jpeg;base64,'))
+
+    reader._pause_site('https://example.org/demo')
+    with pytest.raises(miniapp.AppError, match='Espera'):
+        miniapp.op_read_visual(1, {'url': 'https://example.org/demo'}, 'es')
+
+
 def test_health_silences_model_churn_but_keeps_api_key_alerts(monkeypatch):
     from unittest import mock
     from michiflin import state

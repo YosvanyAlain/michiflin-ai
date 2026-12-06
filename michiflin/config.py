@@ -250,7 +250,7 @@ DEFAULTS = {
     "window": env("SEND_WINDOW", ""),
     "auto_send": env("AUTO_SEND", "1") != "0",
     "daily_cap_mb": env_int("MAIL_SAFETY_CAP_MB", 0),
-    "reader_images": env("READER_IMAGES", "off").lower(),
+    "reader_images": env("READER_IMAGES", "low").lower(),
     "reader_kb": env_int("READER_PAGE_KB", 120),
     "reader_links": env("READER_LINKS", "chat").lower(),
     "capture_device": env("CAPTURE_DEVICE", "mobile").lower(),

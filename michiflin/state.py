@@ -77,7 +77,7 @@ SETTING_RULES: dict[str, Any] = {
     "delay": (0, 3600),
     "auto_send": {True, False},
     "daily_cap_mb": (0, 100000),
-    "reader_images": {"off", "low"},
+    "reader_images": {"off", "low", "medium"},
     "reader_kb": (30, 900),
     "reader_links": {"chat", "web"},
     "capture_device": {"mobile", "desktop"},

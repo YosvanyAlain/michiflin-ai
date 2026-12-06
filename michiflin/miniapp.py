@@ -1745,7 +1745,11 @@ APP_SETTINGS: list[tuple[tuple[str, str], list[tuple[str, str, str, str, tuple]]
     ]),
     (("Web", "Web"), [
         ("reader_kb", "Tamaño de página (KB)", "Page size (KB)", "number", (30, 900)),
-        ("reader_images", "Imágenes en páginas", "Images in pages", "choice", (("off", "No", "No"), ("low", "Pequeñas", "Small"))),
+        ("reader_images", "Imágenes en páginas", "Images in pages", "choice", (
+            ("off", "No (ahorro)", "No (save data)"),
+            ("low", "Ligeras", "Light"),
+            ("medium", "Nítidas", "Sharp"),
+        )),
         ("capture_device", "Capturas como", "Screenshots as", "choice", (("mobile", "Móvil", "Mobile"), ("desktop", "PC", "Desktop"))),
         ("capture_quality", "Nitidez de capturas", "Screenshot sharpness", "choice", (("normal", "Normal", "Normal"), ("high", "Alta", "High"), ("max", "Máxima", "Max"))),
     ]),
@@ -1820,7 +1824,8 @@ def op_hello(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         announce_optional_update(instance_id)
     sender = chat.sender()
     primary_owner = bool(config.OWNER_ADDRESS and sender.strip().casefold() == config.OWNER_ADDRESS.strip().casefold())
-    return {"version": __version__, "session": BOOT_SESSION, "admin": admin.is_admin(sender),
+    return {"version": __version__, "release": config.MINIAPP_RELEASE, "build": app_build()[:10],
+            "session": BOOT_SESSION, "admin": admin.is_admin(sender),
             "primary_owner": primary_owner, "models": models_view(), "health": health_view(),
             "ui_guidance_dismissed": op_guidance(chat_id, {}, locale)["dismissed"],
             "settings": settings_view(locale), "jobs": jobs_view(chat_id, locale), "quota": usage.quota_view(chat.sender()),
@@ -2340,6 +2345,76 @@ def op_read(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     except Exception as exc:
         raise AppError(web.url_error(exc, locale).replace("⚠️ ", ""))
     return reader.app_page(loaded, number) | {"media": bool(media.available() and media.supported(loaded.url))}
+
+
+def _encode_visual_segment(raw: bytes, max_width: int, quality: int) -> tuple[str, int]:
+    """Compress a Chromium screenshot segment to lightweight WebP (fallback JPEG)."""
+    import io
+    from PIL import Image, features
+
+    with Image.open(io.BytesIO(raw)) as img:
+        if img.width > max_width:
+            ratio = max_width / float(img.width)
+            img = img.resize((max_width, max(1, int(img.height * ratio))), Image.Resampling.LANCZOS)
+        rgb = img.convert("RGB")
+    buf = io.BytesIO()
+    if features.check("webp"):
+        rgb.save(buf, "WEBP", quality=quality, method=4)
+        mime = "image/webp"
+    else:
+        rgb.save(buf, "JPEG", quality=quality, optimize=True, progressive=True)
+        mime = "image/jpeg"
+    out = buf.getvalue()
+    return f"data:{mime};base64," + base64.b64encode(out).decode("ascii"), len(out)
+
+
+@op("read_visual")
+def op_read_visual(chat_id: int, args: dict[str, Any], locale: str) -> Any:
+    """Capture a visual Chromium preview of a public page inline inside the miniapp."""
+    del chat_id
+    url = _clean(args.get("url"))
+    device = "desktop" if str(args.get("device") or "").lower() == "desktop" else "mobile"
+    try:
+        from . import browser, net
+
+        url = net.normalize_url(url)
+        net.validate_public_url(url)
+        if reader._site_paused(url):
+            raise ValueError("rate_limited")
+        if not browser.available():
+            raise AppError(tr(locale, "El navegador visual no está disponible en este servidor.",
+                              "The visual browser is not available on this server."))
+        final_url, title, raw_segments, height = browser.capture(url, device, "normal")
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(web.url_error(exc, locale).replace("⚠️ ", ""))
+    max_width = 760 if device == "desktop" else 440
+    max_total_bytes = 420_000
+    encoded: list[str] = []
+    total_bytes = 0
+    for segment in raw_segments[:4]:
+        data_uri, size = _encode_visual_segment(segment, max_width, 60)
+        if encoded and total_bytes + size > max_total_bytes:
+            break
+        encoded.append(data_uri)
+        total_bytes += size
+    if not encoded:
+        raise AppError(tr(locale, "No se pudo generar la vista visual de esa página.",
+                          "Could not generate a visual preview for that page."))
+    from .util import host_of, unlinked
+    return {
+        "url": final_url or url,
+        "host": host_of(final_url or url),
+        "title": title or unlinked(host_of(final_url or url)),
+        "device": device,
+        "images": encoded,
+        "segments": len(encoded),
+        "total_segments": len(raw_segments),
+        "truncated": len(encoded) < len(raw_segments),
+        "height": height,
+        "kb": max(1, round(total_bytes / 1024)),
+    }
 
 
 ACTIONS: dict[str, Callable[[int, str, str, int], None]] = {
