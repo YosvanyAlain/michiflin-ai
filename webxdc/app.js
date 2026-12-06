@@ -1388,6 +1388,7 @@ const TILES = [
   ["youtube", "tile_youtube", "youtube"],
   ["audio", "tile_music", "music"],
   ["translate", "tile_translate", "translate"],
+  ["rates", "tile_rates", "rates"],
     ["weather", "tile_weather", "weather"],
   ["news", "tile_news", "news"],
   ["tools", "tile_tools", "tools"],
@@ -1601,6 +1602,58 @@ function noticeList() {
   });
   draw();
   return box;
+}
+
+// An old local cache cannot grant permission in a new miniapp session.
+let rateDerivedApproved = false;
+let sharedRateRefresh = null;
+let sharedRateRequestId = null;
+
+function refreshSharedRates(quiet = true) {
+  if (sharedRateRefresh) {
+    // A manual refresh can adopt the in-flight automatic request without
+    // issuing another network operation or hiding the user's explicit work.
+    if (!quiet && sharedRateRequestId) {
+      const pending = bridge.pending(), meta = pending[sharedRateRequestId];
+      if (meta && meta.quiet) { meta.quiet = false; bridge.save(pending); bridge.changed(); }
+    }
+    return sharedRateRefresh;
+  }
+  const request = bridge.request("rates", {}, null, { quiet });
+  sharedRateRequestId = request.id;
+  sharedRateRefresh = request.promise.then((data) => {
+    rateDerivedApproved = data.derived_allowed === true;
+    store.set("rates", data);
+    bus.emit("rates");
+    return data;
+  }).catch((error) => {
+    const saved = store.get("rates", null);
+    if (saved && saved.rates) {
+      store.set("rates", { ...saved, stale: true });
+      bus.emit("rates");
+    }
+    throw error;
+  }).finally(() => { sharedRateRefresh = null; sharedRateRequestId = null; });
+  return sharedRateRefresh;
+}
+
+function watchVisibleRates(element) {
+  let nextAttempt = 0;
+  const check = async () => {
+    if (!element.isConnected) return;
+    const saved = store.get("rates", null);
+    const age = saved ? now() - Number(saved.at || 0) : Infinity;
+    const interval = Math.max(120, Number((saved || {}).refresh_seconds || 300));
+    if (document.visibilityState !== "hidden" && age >= interval && now() >= nextAttempt && !quietRefreshBusy()) {
+      nextAttempt = now() + interval;  // back off even when the bridge or API fails
+      try {
+        const result = await refreshSharedRates();
+        nextAttempt = now() + Math.max(interval, Number(result.retry_after || 0));
+      } catch (_error) { /* last saved rate remains explicitly marked */ }
+    }
+    if (element.isConnected) setTimeout(check, 30000);
+  };
+  setTimeout(check, 8000);
 }
 
 function quietRefreshBusy() {
@@ -3590,7 +3643,7 @@ VIEWS.apps = {
   render(main) {
     const extra = [["live", "tile_live", "web", { section: "live" }]];
     if (cache.admin) extra.push(["shield", "tile_admin", "admin"]);
-    add(main, tiles(extra, ["rates"]));
+    add(main, tiles(extra));
   },
 };
 
@@ -3615,6 +3668,206 @@ function askBox({ placeholder, value = "", onsubmit, iconName = "search", label 
   });
   return h("div", { class: "search-field" }, icon(iconName), input, h("button", { class: "btn primary small", onclick: submit }, label || t("go")));
 }
+
+function rateUnit(_data, code) {
+  if (["BTC", "USDT", "USDT_TRC20"].includes(code)) return "usd_crypto";
+  if (["USD", "EUR", "ECU", "MLC", "TRX", "CAD", "MXN", "CUP"].includes(code)) return "unit";
+  return "unknown"; // do not extrapolate to future, undocumented suffixes
+}
+
+function rateDisplayCode(code) {
+  return ({ ECU: "EUR", USDT_TRC20: "USDT (TRC20)" })[code] || code;
+}
+
+function rateAmountLabel(data, code) {
+  const shown = rateDisplayCode(code);
+  return rateUnit(data, code) === "usd_crypto" ? t("rates_crypto_amount", { code: shown }) : shown;
+}
+
+function fmtRate(value) {
+  return Number(value).toLocaleString(lang(), { maximumFractionDigits: 20 });
+}
+
+function rateLabel(data, code) {
+  const kind = rateUnit(data, code), shown = rateDisplayCode(code);
+  if (kind === "usd_crypto") return t("rates_crypto_unit", { code: shown });
+  if (kind === "unknown") return t("rates_unknown_unit", { code: shown });
+  return `1 ${shown}`;
+}
+
+function rateHistory() {
+  const container = h("div", { class: "stack" });
+  let history = store.get("rates.history", null);
+  let code = "USD";
+  let days = "7";
+  const body = h("div", { class: "stack" });
+  const draw = () => {
+    if (!history || !Array.isArray(history.history) || !history.history.length) {
+      fill(body, h("p", { class: "muted small" }, t("history_no_data"))); return;
+    }
+    const codes = [...new Set(history.history.flatMap((point) => Object.keys(point.rates || {})))];
+    if (!codes.includes(code)) code = codes[0] || "USD";
+    const points = history.history.filter((point) => Number.isFinite(Number(point.rates && point.rates[code])) && Number(point.rates[code]) > 0)
+      .map((point) => ({ date: point.date, value: Number(point.rates[code]), queried_at: point.queried_at }));
+    if (!points.length) { fill(body, h("p", { class: "muted small" }, t("history_no_data"))); return; }
+    const vals = points.map((point) => point.value);
+    const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+    const chart = h("div", { class: "rate-chart" + (points.length <= 7 ? " chart-short" : ""), role: "img", "aria-label": t("history_chart", { code: rateDisplayCode(code) }) },
+      points.map((point) => h("div", { class: "chart-day", title: `${point.date}: ${fmtRate(point.value)} CUP` },
+        h("span", { class: "chart-value" }, fmtRate(point.value)),
+        h("span", { class: "chart-bar", style: `height:${30 + 70 * (point.value - min) / span}%` }),
+        h("small", {}, point.date.slice(5)))));
+    let scenario = null;
+    const consecutive = points.length >= 5 && points.every((point, index) => !index ||
+      (Date.parse(point.date + "T00:00:00Z") - Date.parse(points[index - 1].date + "T00:00:00Z")) === 86400000);
+    if (rateDerivedApproved && history.derived_allowed === true && consecutive && history.complete && !history.stale && rateUnit(history, code) !== "unknown") {
+      const n = points.length, meanX = (n - 1) / 2, meanY = vals.reduce((a, b) => a + b, 0) / n;
+      const numerator = vals.reduce((sum, value, i) => sum + (i - meanX) * (value - meanY), 0);
+      const denominator = vals.reduce((sum, _value, i) => sum + (i - meanX) ** 2, 0);
+      const estimated = vals[n - 1] + (numerator / denominator) * 3;
+      if (Number.isFinite(estimated) && estimated > 0) scenario = estimated;
+    }
+    const details = h("details", { class: "rate-history-table" },
+      h("summary", {}, t("history_table"), icon("down", "caret")),
+      h("div", { class: "history-rows" },
+        h("div", { class: "history-row heading" }, h("span", {}, t("history_date")), h("span", {}, t("history_value"))),
+        points.map((point) => h("div", { class: "history-row" }, h("span", {}, point.date),
+          h("b", {}, `${fmtRate(point.value)} CUP`)))));
+    fill(body,
+      h("div", { class: "row between wrap" }, h("b", {}, t("history_chart", { code: rateDisplayCode(code) })),
+        select(code, codes.map((item) => [item, rateDisplayCode(item)]), (value) => { code = value; draw(); })),
+      h("small", { class: "muted" }, rateLabel(history, code)),
+      chart, h("small", { class: "muted" }, t("history_scale")),
+      points.length > 7 ? h("small", { class: "muted" }, t("history_scroll")) : null,
+      !history.complete ? h("p", { class: "note warn" }, icon("alert"), t("history_incomplete"),
+        history.error === "rate_limit" ? " " + t("history_limited") : "") : null,
+      history.stale ? h("p", { class: "note warn" }, icon("clock"), t("history_saved")) : null,
+      details, h("small", { class: "muted" }, t("history_source")),
+      rateDerivedApproved && history.derived_allowed === true ? h("div", { class: "scenario" }, h("b", {}, t("history_forecast")),
+        scenario == null ? h("p", { class: "muted small" }, t(rateUnit(history, code) === "unknown" ? "history_unit_unknown" : "history_insufficient")) :
+          h("p", {}, h("strong", {}, `≈ ${fmtNumber(scenario, 0)} CUP / ${rateLabel(history, code)}`)),
+        h("small", { class: "muted" }, t("history_estimate"))) :
+        h("p", { class: "note" }, icon("info"), t("rates_derived_disabled")));
+  };
+  const load = async () => {
+    loadButton.disabled = true;
+    fill(body, loading());
+    try {
+      history = await bridge.call("rates", { history: true, days: Number(days) });
+      rateDerivedApproved = history.derived_allowed === true;
+      store.set("rates.history", history);
+      bus.emit("rates");
+      if (body.isConnected) draw();
+    } catch (error) {
+      if (!error.cancelled && body.isConnected) {
+        if (history && history.history && history.history.length) {
+          history = { ...history, stale: true };
+          store.set("rates.history", history);
+          draw();
+          toast(error.message, "bad");
+        } else fill(body, failure(error.message));
+      }
+    } finally { loadButton.disabled = false; }
+  };
+  const loadButton = h("button", { class: "btn primary small", onclick: load }, icon("refresh"), t("history_load"));
+  add(container,
+    h("div", { class: "row wrap" }, select(days, [["7", t("history_7")], ["14", t("history_14")], ["30", t("history_30")]], (value) => { days = value; }), loadButton), body,
+    h("div", { class: "row wrap" },
+      h("button", { class: "btn ghost small", onclick: () => openLiveAddress("https://eltoque.com/tasas-de-cambio-cuba") }, icon("web"), t("history_official")),
+      h("button", { class: "btn ghost small", onclick: () => copyText("https://eltoque.com/tasas-de-cambio-cuba") }, icon("copy"), t("rates_copy_source"))),
+    h("small", { class: "rate-source-url" }, "https://eltoque.com/tasas-de-cambio-cuba"));
+  bus.on("rates", () => { if (body.isConnected) draw(); });
+  draw();
+  return container;
+}
+
+VIEWS.rates = {
+  tab: "apps",
+  title: () => t("tile_rates"),
+  render(main) {
+    const saved = store.get("rates", null);
+    const board = h("div", { class: "stack" });
+    const result = h("div", { class: "convert-out" });
+    const derivedNotice = h("p", { class: "note", hidden: true }, icon("info"), t("rates_derived_disabled"));
+    let amount = store.get("rates.amount", "100");
+    let code = store.get("rates.code", "USD");
+    let toCup = store.get("rates.toCup", true);
+    const convert = () => {
+      const data = store.get("rates", null);
+      if (!rateDerivedApproved || !data || data.derived_allowed !== true || data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300)
+          || !data.rates || rateUnit(data, code) === "unknown" || !(Number(data.rates[code]) > 0)) {
+        result.textContent = ""; return;
+      }
+      const value = Number(String(amount).replace(",", "."));
+      if (!Number.isFinite(value) || value < 0) { result.textContent = ""; return; }
+      const out = toCup ? value * data.rates[code] : value / data.rates[code];
+      if (!Number.isFinite(out)) { result.textContent = ""; return; }
+      const denomination = rateAmountLabel(data, code);
+      fill(result, h("b", {}, `${fmtNumber(value, 2)} ${toCup ? denomination : "CUP"}`), " ≈ ", h("b", { class: "accent" }, `${fmtNumber(out, 2)} ${toCup ? "CUP" : denomination}`));
+      store.set("rates.amount", amount); store.set("rates.code", code); store.set("rates.toCup", toCup);
+    };
+    const codes = h("div", { class: "row" });
+    const amountInput = field({ type: "number", inputmode: "decimal", min: "0", value: amount, oninput: (event) => { amount = event.target.value; convert(); } });
+    const swapButton = iconButton("swap", t("swap"), () => { toCup = !toCup; convert(); });
+    const draw = (data) => {
+      if (!data || !data.rates) return;
+      const order = ["USD", "EUR", "ECU", "MLC", "CAD", "MXN", "ZELLE", "CLA", "BTC", "USDT_TRC20", "TRX"];
+      const entries = Object.entries(data.rates).filter(([_name, value]) => Number.isFinite(Number(value)) && Number(value) > 0)
+        .sort(([a], [b]) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)) || a.localeCompare(b));
+      const convertible = entries.filter(([name]) => rateUnit(data, name) !== "unknown");
+      const stale = !!data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300);
+      fill(board,
+        h("div", { class: "rates-summary" },
+          h("div", { class: "row between wrap" }, h("span", { class: `rate-status ${stale ? "stale" : "fresh"}` }, h("i"), t(stale ? "rates_saved_status" : "rates_live_status")),
+            h("small", {}, fmtTime(data.at), " · ", since(data.at))),
+          h("strong", {}, "elTOQUE"),
+          h("small", {}, data.source || "elTOQUE", " · ", t("rates_reference_note"))),
+        stale ? h("p", { class: "note warn compact-note", role: "status" }, icon("alert"), t("rates_saved_status"), " · ", t("rates_consulted"), " ", fmtTime(data.at)) : null,
+        h("div", { class: "rate-grid" }, entries.map(([name, value]) => h("div", { class: "card rate" }, h("small", { class: "muted" }, rateLabel(data, name)),
+          h("b", {}, fmtRate(value)), h("small", { class: "muted" }, "CUP")))));
+      if (!convertible.some(([name]) => name === code)) code = convertible.length ? convertible[0][0] : "";
+      const allowed = rateDerivedApproved && data.derived_allowed === true && !stale;
+      amountInput.disabled = !allowed || !convertible.length;
+      swapButton.disabled = !allowed || !convertible.length;
+      derivedNotice.hidden = allowed;
+      if (!allowed) fill(derivedNotice, icon("info"), t(data.derived_allowed === true && stale ? "rates_calc_stale" : "rates_derived_disabled"));
+      fill(codes, allowed && convertible.length ? select(code, convertible.map(([name]) => [name, rateAmountLabel(data, name)]), (value) => { code = value; convert(); }) :
+        allowed ? h("small", { class: "muted" }, t("rates_no_convertible")) : null);
+      convert();
+    };
+    const refresh = async (button) => {
+      if (button) button.classList.add("busy");
+      if (!store.get("rates", null)) fill(board, loading());
+      try {
+        const data = await refreshSharedRates(!button);
+        if (board.isConnected) draw(data);
+      } catch (error) {
+        if (!error.cancelled) {
+          toast(error.message, "bad");
+          if (board.isConnected && !store.get("rates", null)) fill(board, failure(error.message, () => refresh()));
+        }
+      } finally { if (button) button.classList.remove("busy"); }
+    };
+    const refreshButton = iconButton("refresh", t("refresh"), () => refresh(refreshButton));
+    const methodology = "https://eltoque.com/metodologia-de-la-tasa-representativa-del-mercado-informal-de-eltoque";
+    const about = h("details", { class: "card rate-about" },
+      h("summary", {}, icon("info"), h("b", {}, t("rates_about_title")), icon("down", "caret")),
+      h("div", { class: "stack" }, h("p", {}, t("rates_about_offers")), h("p", {}, t("rates_about_crypto")),
+        h("p", {}, t("rates_about_api")), h("p", {}, t("rates_about_time")), h("b", {}, t("rates_about_sources")),
+        h("div", { class: "row wrap" },
+          h("button", { class: "btn ghost small", onclick: () => openLiveAddress(methodology) }, icon("web"), t("rates_open_source")),
+          h("button", { class: "btn ghost small", onclick: () => copyText(methodology) }, icon("copy"), t("rates_copy_source"))),
+        h("small", { class: "rate-source-url" }, methodology)));
+    bus.on("rates", () => { const data = store.get("rates", null); if (board.isConnected && data) draw(data); });
+    add(main, headRow(t("rates_title"), refreshButton), board,
+      section(t("converter"), card(derivedNotice, h("div", { class: "row convert-row" }, amountInput, codes, swapButton), result,
+        h("p", { class: "muted small" }, t("rates_calc_note")))),
+      section(t("history_title"), card(rateHistory())), about);
+    if (saved) draw(saved);
+    if (!saved || now() - saved.at > Number(saved.refresh_seconds || 300)) refresh();
+    watchVisibleRates(board);
+  },
+};
 
 function weatherIcon(code, isDay = 1) {
   code = Number(code);
