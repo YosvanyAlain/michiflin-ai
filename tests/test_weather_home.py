@@ -19,8 +19,6 @@ def isolated_weather(monkeypatch):
     monkeypatch.setattr(access, "session_stamp", lambda _a: "grant-a")
     monkeypatch.setattr(access, "snapshot", lambda: {"controlled": True})
     monkeypatch.setattr(state, "maintenance_active", lambda: False)
-    monkeypatch.setattr(state, "get_kill_switch", lambda _a: False)
-    monkeypatch.setattr(state, "kill_generation", lambda _a: 0)
     monkeypatch.setattr(state, "work_interrupted", lambda _a, _g: False)
     monkeypatch.setattr(state, "maintenance_interrupted", lambda _g: False)
     monkeypatch.setattr(chat, "sender", lambda: "owner@example.test")
@@ -94,16 +92,13 @@ def test_background_is_quiet_throttled_and_keeps_snapshot_on_failure(monkeypatch
     send.assert_not_called()
 
 
-def test_pause_kill_and_preference_change_cannot_commit_inflight(monkeypatch):
+def test_maintenance_and_preference_change_cannot_commit_inflight(monkeypatch):
     configured_overdue_owner()
     fetch = mock.Mock(return_value=sample())
     monkeypatch.setattr(tools, "weather_data", fetch)
     monkeypatch.setattr(state, "maintenance_active", lambda: True)
     assert not weather_home.poll_once(at=1000)
     monkeypatch.setattr(state, "maintenance_active", lambda: False)
-    monkeypatch.setattr(state, "get_kill_switch", lambda _a: True)
-    assert not weather_home.poll_once(at=1000)
-    monkeypatch.setattr(state, "get_kill_switch", lambda _a: False)
     def disable_while_fetching(*_args):
         weather_home.settings("owner@example.test", "auto", False)
         return sample()

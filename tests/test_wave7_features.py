@@ -89,7 +89,7 @@ def test_first_run_tour_appears_once_and_upgrade_changelog_once():
         page.locator(".quick-tour .btn.ghost").first.click()
         page.locator(".quick-tour").wait_for(state="detached", timeout=4000)
         assert page.evaluate("localStorage.getItem('mf.tour_done')") == "true"
-        assert page.evaluate("localStorage.getItem('mf.changelog.seen')") == f'"{__version__}"'
+        assert page.evaluate("localStorage.getItem('mf.changelog.seen')") == f'"{__version__}:v19"'
         # Reload must NOT show tour or changelog again
         page.reload(wait_until="domcontentloaded")
         page.wait_for_function("window.__michiflinStartupDone === true", timeout=10000)

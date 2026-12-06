@@ -46,6 +46,7 @@ function installLazyView(name, scripts, tab, titleKey) {
         }
         main.replaceChildren();
         real.render(main, params);
+        installPendingNoticeNavigation(main, real.tab || name);
       }).catch(() => {
         if (current.view === view) fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
       });
@@ -186,7 +187,7 @@ function pendingTarget(meta) {
   return null; // health/automatic updates are not user-facing tasks
 }
 function notificationCounts() {
-  const counts = Object.fromEntries([...TABS.map(({ id }) => id), "community"].map(id => [id, { pending: 0, unread: 0 }]));
+  const counts = Object.fromEntries([...TABS.map(({ id }) => id), "community", "feedback"].map(id => [id, { pending: 0, unread: 0 }]));
   for (const item of store.get("notices", [])) {
     if (item.unread && !item.hidden && !pendingNoticePaint.has(item.id) && counts[item.category || "home"]) counts[item.category || "home"].unread += 1;
   }
@@ -195,7 +196,7 @@ function notificationCounts() {
     if (target && counts[target.category]) counts[target.category].pending += 1;
   }
   counts.downloads.pending += cache.jobs.filter((job) => !["done", "failed", "cancelled"].includes(job.status)).length;
-  for (const id of ["ai", "web", "apps", "downloads", "settings", "community"]) {
+  for (const id of ["ai", "web", "apps", "downloads", "settings", "community", "feedback"]) {
     counts.home.pending += counts[id].pending;
     counts.home.unread += counts[id].unread;
   }
@@ -223,6 +224,23 @@ function jobBadge() {
 function refreshNoticePaint() {
   jobBadge();
   bus.emit("notice-paint");
+}
+
+function installPendingNoticeNavigation(main, tab) {
+  if (main.querySelector(":scope > .pending-notices")) return;
+  // The category badge can represent several different results. Offer an
+  // explicit way to open the next one without clearing the others.
+  if (tab !== "home") {
+    const next = h("button", { class: "btn ghost small pending-notices", hidden: true, onclick: () => goTab(tab) });
+    const drawNext = () => {
+      const count = store.get("notices", []).filter((item) => item.unread && !item.hidden && !pendingNoticePaint.has(item.id) && (item.category || "home") === tab && item.target).length;
+      next.hidden = count === 0;
+      if (count) fill(next, icon("bell"), t("notification_next", { n: count }));
+    };
+    bus.on("badges", drawNext);
+    drawNext();
+    main.prepend(next);
+  }
 }
 
 function goTab(tab) {
@@ -318,25 +336,14 @@ function renderView(scroll = 0) {
       if (current.view !== view) return;
       main.replaceChildren();
       runRender();
+      installPendingNoticeNavigation(main, tab);
     }).catch(() => {
       if (current.view === view) fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
     });
   } else {
     runRender();
   }
-  // The category badge can represent several different results. Offer an
-  // explicit way to open the next one without clearing the others.
-  if (tab !== "home") {
-    const next = h("button", { class: "btn ghost small pending-notices", hidden: true, onclick: () => goTab(tab) });
-    const drawNext = () => {
-      const count = store.get("notices", []).filter((item) => item.unread && !item.hidden && !pendingNoticePaint.has(item.id) && (item.category || "home") === tab && item.target).length;
-      next.hidden = count === 0;
-      if (count) fill(next, icon("bell"), t("notification_next", { n: count }));
-    };
-    bus.on("badges", drawNext);
-    drawNext();
-    main.prepend(next);
-  }
+  installPendingNoticeNavigation(main, tab);
   main.scrollTop = scroll;
   if (hadPendingPaint) refreshNoticePaint();
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -766,7 +773,7 @@ function elementInView(node) {
     height >= Math.min(rect.height, bottom - top) / 2 && getComputedStyle(node).visibility !== "hidden";
 }
 function focusNotice(item, attempts = 2) {
-  if (!item) return;
+  if (!item || item.category === "feedback") return;
   const main = $("#view"), revision = renderRevision;
   if (pendingNoticeFocus && pendingNoticeFocus.id === item.id && pendingNoticeFocus.revision === revision) return;
   const ticket = { id: item.id, revision };
@@ -866,9 +873,9 @@ function markInlineVisibleNoticesRead() {
   const list = store.get("notices", []);
   let changed = false;
   for (const item of list) {
-    if (!item.unread || item.observeInPlace || !item.resultId || !samePlace(item.target)) continue;
+    if (!item.unread || item.observeInPlace || !samePlace(item.target)) continue;
     const node = noticeNode(item);
-    if (node && node.dataset.resultId === String(item.resultId) && elementInView(node)) {
+    if (node && (node.dataset.noticeId === String(item.id) || (item.resultId && node.dataset.resultId === String(item.resultId))) && elementInView(node)) {
       item.observeInPlace = true; changed = true;
       if (deferredNoticeId === item.id) deferredNoticeId = "";
     }
@@ -939,7 +946,7 @@ function notice(text, kind = "info", options = {}) {
   const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, ts: now(), text: plain(text).slice(0, 5000), kind,
     category: options.category || "home", target, cacheKey: options.cacheKey || "", imageId: options.imageId || "",
     messageId: options.messageId || "", resultId: options.resultId || "", job };
-  const viewVisible = !!target && visiblePlace(target);
+  const viewVisible = !!target && visiblePlace(target) && options.category !== "feedback";
   // Even an inline node in the viewport may not have painted yet. Persist it
   // unread first and confirm after two frames; no badge is shown meanwhile.
   // Targetless Home notices also need their own visible row.
@@ -1324,9 +1331,10 @@ async function sync(force, quiet = false) {
     if (typeof data.session === "string" && data.session) store.set("botSession", data.session);
     Object.assign(cache, { version: data.version, admin: data.admin,
       primary_owner: typeof data.primary_owner === "boolean" ? data.primary_owner : undefined,
-      models: data.models, health: data.health, settings: data.settings,
+      models: data.models, health: data.health, settings: data.settings, delivery: data.delivery || {},
       maintenance_notice: data.maintenance_notice || null, modes: data.modes || null, lang: lang(), at: now() });
     saveCache();
+    if (data.feedback_summary) absorbFeedbackSummary(data.feedback_summary);
     if (data.weather_home) saveWeatherHome(data.weather_home);
     setJobs(data.jobs, false);
     bus.emit("rates");
@@ -2956,10 +2964,19 @@ function hostOf(url) {
   }
 }
 
-async function runAction(kind, url, quality = 0, outputFormat = "") {
+const deliveryPending = new Set();
+function linkDeliveryAvailable() { return cache.delivery?.link === true; }
+function linkDeliveryButton(url, kind = "download", quality = 0, format = "") {
+  return linkDeliveryAvailable() ? h("button", { class: "chip action delivery-link", onclick: () => runAction(kind, url, quality, format, "link") },
+    icon("link"), lang() === "en" ? "Link" : "Enlace") : null;
+}
+async function runAction(kind, url, quality = 0, outputFormat = "", delivery = "chat") {
+  const pendingKey = JSON.stringify([kind, url, quality, outputFormat, delivery]);
+  if (deliveryPending.has(pendingKey)) return;
+  deliveryPending.add(pendingKey);
   try {
     const before = new Set(cache.jobs.map((job) => job.id));
-    const reply = await bridge.call("action", { kind, url, quality, audio_format: kind === "audio" ? outputFormat : "", video_format: kind === "video" ? outputFormat : "" });
+    const reply = await bridge.call("action", { kind, url, quality, delivery, audio_format: kind === "audio" ? outputFormat : "", video_format: kind === "video" ? outputFormat : "" });
     if (reply.jobs) setJobs(reply.jobs);
     const added = (reply.jobs || []).find((job) => !before.has(job.id));
     if (added) toast(t("queued_ok", { name: plain(added.title) }), "ok");
@@ -2968,7 +2985,7 @@ async function runAction(kind, url, quality = 0, outputFormat = "") {
     else toast(t("done"), "ok");
   } catch (error) {
     if (!error.cancelled) toast(error.message, "bad");
-  }
+  } finally { deliveryPending.delete(pendingKey); }
 }
 
 function qualitySheet(kind, url) {
@@ -2995,6 +3012,8 @@ function qualitySheet(kind, url) {
     h("b", {}, t("quality_label")), chips,
     h("button", { class: "btn primary wide", onclick: () => { closeSheet(); runAction(kind, url, chosen, format); } },
       icon("downloads"), t("start_download")),
+    linkDeliveryAvailable() ? h("button", { class: "btn small delivery-link", onclick: () => { closeSheet(); runAction(kind, url, chosen, format, "link"); } },
+      icon("link"), lang() === "en" ? "Link" : "Enlace") : null,
   ]);
 }
 
@@ -3008,6 +3027,7 @@ function actionBar(url, isMedia) {
     chip("pdf", "PDF", () => runAction("pdf", url)),
     chip("camera", t("act_capture"), () => runAction("capture", url)),
     chip("downloads", t("act_download"), () => runAction("download", url)),
+    linkDeliveryButton(url),
     chip("copy", t("copy_link"), () => copyText(url)));
 }
 
@@ -3554,6 +3574,7 @@ VIEWS.music_item = {
           [file.format, file.bitrate || "", file.size ? fmtSize(file.size) : ""].filter(Boolean).join(" · "))),
         h("div", { class: "chips" },
           h("button", { class: "btn primary small", onclick: () => runAction("download", file.url) }, icon("downloads"), t("download_original")),
+          linkDeliveryButton(file.url),
           h("button", { class: "btn ghost small", onclick: () => copyText(file.url) }, icon("copy"), t("copy_link")))))
         : [empty(t("music_no_files"), "audio")]),
       data.more ? h("p", { class: "muted small" }, t("music_more_files")) : null,
@@ -3636,7 +3657,7 @@ VIEWS.weather = {
     const settings = h("div", { class: "card stack weather-settings" });
     const savedCities = store.get("cities", []);
     const cities = Array.isArray(savedCities)
-      ? savedCities.filter((city) => typeof city === "string" && city.trim() && !isLegacyWeatherDefault(city))
+      ? savedCities.filter((city) => typeof city === "string" && city.trim())
       : [];
     let sequence = 0;
     const drawSettings = () => {
@@ -3954,7 +3975,7 @@ function jobCard(job) {
     h("div", { class: "row" }, h("span", { class: "job-icon" }, icon(job.kind === "video" ? "video" : job.kind === "audio" ? "audio" : "file")),
       h("div", { class: "grow" }, h("b", { class: "clamp" }, plain(job.title)), h("small", { class: "muted" }, meta.filter(Boolean).join(" · "))),
       h("span", { class: `status s-${(maintenancePause || (job.hold && !FINAL.includes(job.status))) ? "paused" : job.status}` },
-        maintenancePause ? t("status_maintenance") : job.hold && !FINAL.includes(job.status) ? t("status_paused") : t("status_" + job.status))),
+        maintenancePause ? t("status_maintenance") : job.hold && !FINAL.includes(job.status) ? t("status_paused") : job.delivery_method === "link" && job.status === "packing" ? (lang() === "en" ? "Transferring" : "Transfiriendo") : t("status_" + job.status))),
     ...progress,
     job.error ? h("p", { class: "note bad" }, icon("alert"), plain(job.error)) : null,
     job.warning ? h("p", { class: "note warn" }, icon("info"), plain(job.warning)) : null,
@@ -3962,6 +3983,8 @@ function jobCard(job) {
       !maintenancePause && !FINAL.includes(job.status) ? (job.hold ? tool("play", t("resume"), "resume") : tool("pause", t("pause"), "pause")) : null,
       !maintenancePause && !FINAL.includes(job.status) ? tool("close", t("cancel"), "cancel") : null,
       job.status === "failed" || job.status === "cancelled" ? tool("refresh", t("retry"), "retry") : null,
+      job.result_link ? h("button", { class: "chip action", onclick: () => copyText(job.result_link) }, icon("copy"), lang() === "en" ? "Copy" : "Copiar") : null,
+      job.result_link ? h("a", { class: "chip action", href: job.result_link, target: "_blank", rel: "noopener noreferrer" }, icon("web"), lang() === "en" ? "Open" : "Abrir") : null,
       job.status === "done" && job.parts > 0 ? h("button", { class: "chip action", onclick: () => resendSheet(job) }, icon("send"), t("act_resend")) : null,
       ["ready", "done"].includes(job.status) && job.parts > 0 ? h("button", { class: "chip action", onclick: () => go("downloads", { section: "kit", jobId: String(job.id), jobName: niceName(job.title, `Descarga ${job.id}`) }) }, icon("folder"), t("kit_import_job")) : null,
       job.status === "done" && job.parts > 1 && job.format === "raw" ? h("button", { class: "chip action", onclick: () => go("downloads", { section: "kit", openJoin: true }) }, icon("join"), t("tile_join")) : null));
@@ -4008,6 +4031,7 @@ function downloadPanel(main) {
       card(h("div", { class: "search-field" }, icon("link"), input),
         h("div", { class: "chips" },
           h("button", { class: "chip action", onclick: start("download") }, icon("file"), t("dl_file")),
+          linkDeliveryAvailable() ? h("button", { class: "chip action delivery-link", onclick: () => { const value = url(); if (value) runAction("download", value, 0, "", "link"); } }, icon("link"), lang() === "en" ? "Link" : "Enlace") : null,
           h("button", { class: "chip action", onclick: start("video") }, icon("video"), t("act_video")),
           h("button", { class: "chip action", onclick: start("audio") }, icon("audio"), t("act_audio")),
           h("button", { class: "chip action", onclick: start("info") }, icon("info"), t("act_info")))),
@@ -4217,12 +4241,12 @@ VIEWS.settings = {
       ["appearance", "settings", es ? "Apariencia e idioma" : "Appearance and language", [nodes[0], botSettings("appearance")]],
       ["ai", "ai", es ? "IA, modelos y APIs" : "AI, models and APIs", [aiSettings, botSettings("ai")]],
       ["navigation", "web", es ? "Búsqueda y clima" : "Search and weather", [card(engine, link("weather", t("tile_weather"), "weather")), botSettings("navigation")]],
-      ["bot", "tools", es ? "Bot y descargas" : "Bot and downloads", [nodes[2]]],
-      ["privacy", "shield", es ? "Privacidad y controles" : "Privacy and controls", [nodes[1], nodes[5]]],
+      ["bot", "tools", es ? "Bot y descargas" : "Bot and downloads", [nodes[1]]],
+      ["privacy", "shield", es ? "Privacidad y controles" : "Privacy and controls", [nodes[4]]],
       ["library", "book", es ? "Biblioteca y caché" : "Library and cache", [cacheSettings]],
       ["groups", "users", es ? "Grupos públicos" : "Public groups", []],
-      ["connection", "refresh", es ? "Conexión y sincronización" : "Connection and sync", [nodes[4]]],
-      ["support", "help", es ? "Ayuda y administración" : "Help and administration", [nodes[3], nodes[6]]],
+      ["connection", "refresh", es ? "Conexión y sincronización" : "Connection and sync", [nodes[3]]],
+      ["support", "help", es ? "Ayuda y administración" : "Help and administration", [nodes[2], nodes[5]]],
     ];
     const selected = categories.find(item => item[0] === params.section);
     fill(main);
@@ -5172,6 +5196,10 @@ function finishStartup() {
         document.getElementById("app").inert = false;
       }
       window.__michiflinStartupDone = true;
+      requestAnimationFrame(() => {
+        if (current.view === "home") markVisibleNoticesRead();
+        else markInlineVisibleNoticesRead();
+      });
       setTimeout(maybeShowFirstRunOrChangelog, reduced ? 0 : 120);
     };
     setTimeout(() => {
@@ -5253,3 +5281,51 @@ async function checkCommunitySummary() {
 setInterval(checkCommunitySummary, 90000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "hidden") checkCommunitySummary(); });
 bus.on("hello", checkCommunitySummary);
+
+function feedbackNoticeRead(id, revision) {
+  const records = store.get("notices", []); let changed = false;
+  for (const record of records) {
+    if (record.category === "feedback" && record.target?.params?.ticket === id &&
+        Number(record.feedbackRevision || 0) <= revision && record.unread) {
+      record.unread = false; changed = true;
+    }
+  }
+  if (changed && store.set("notices", records)) { bus.emit("notices"); jobBadge(); }
+}
+function absorbFeedbackSummary(data) {
+  if (!data || !Array.isArray(data.tickets)) return;
+  store.set("feedback.active", !!data.active);
+  const ids = new Set(data.tickets.map(t => t.id));
+  const existing = store.get("notices", []);
+  let changed = false;
+  for (const n of existing) if (n.category === "feedback" && n.unread && !ids.has(n.target?.params?.ticket)) { n.unread = false; changed = true; }
+  if (changed) { store.set("notices", existing); bus.emit("notices"); }
+  for (const ticket of data.tickets) recordFeedbackNotice(ticket);
+}
+function recordFeedbackNotice(ticket) {
+  if (!ticket || !/^FB-[0-9]{3,12}$/.test(ticket.id || "") || !Number.isInteger(ticket.revision)) return;
+  const records = store.get("notices", []);
+  const found = records.find(n => n.category === "feedback" && n.target?.params?.ticket === ticket.id && !n.hidden);
+  if (found && Number(found.feedbackRevision || 0) >= ticket.revision) return;
+  // Keep one notification per conversation, even when several replies arrive.
+  if (found) {
+    found.feedbackRevision = ticket.revision; found.unread = true;
+    store.set("notices", records); bus.emit("notices"); jobBadge(); return;
+  }
+  notice((lang() === "en" ? "Updates in Feedback · " : "Novedades en Feedback · ") + ticket.id, "info",
+    { category: "feedback", target: { view: "feedback", params: { ticket: ticket.id } } });
+  const list = store.get("notices", []);
+  const fresh = list.find(n => n.category === "feedback" && n.target?.params?.ticket === ticket.id && !n.hidden);
+  if (fresh) { fresh.feedbackRevision = ticket.revision; fresh.unread = true; store.set("notices", list); bus.emit("notices"); jobBadge(); }
+}
+let feedbackSummaryBusy = false;
+async function checkFeedbackSummary() {
+  if ((!cache.admin && !store.get("feedback.active", false)) || document.visibilityState === "hidden" || feedbackSummaryBusy) return;
+  feedbackSummaryBusy = true;
+  try { absorbFeedbackSummary(await bridge.call("feedback", { do: "summary" }, { quiet: true })); }
+  catch (_) { /* Metadata is retried, never a user's mutation. */ }
+  finally { feedbackSummaryBusy = false; }
+}
+bridge.pushes.feedback = data => { store.set("feedback.active", true); recordFeedbackNotice(data); };
+setInterval(checkFeedbackSummary, 90000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "hidden") checkFeedbackSummary(); });

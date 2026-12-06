@@ -115,7 +115,7 @@ def test_tokenization_and_chat_are_only_local_and_preserve_code(monkeypatch):
     assert [path for path, _ in calls].count("/tokenize") == 1
     assert [path for path, _ in calls].count("/v1/chat/completions") == 1
     body = next(payload for path, payload in calls if path == "/v1/chat/completions")
-    assert body["max_tokens"] == 768 and body["chat_template_kwargs"]["enable_thinking"] is False
+    assert body["max_tokens"] == 896 and body["chat_template_kwargs"]["enable_thinking"] is False
 
 
 def test_oversized_local_context_fails_before_inference(monkeypatch):

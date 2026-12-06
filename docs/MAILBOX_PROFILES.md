@@ -27,10 +27,10 @@ Unverified profiles do not change delivery. Malformed JSON, unknown fields, out-
 ## Nauta and other destinations
 
 - ETECSA publishes a 100 MB mailbox quota for `@nauta.cu` and a maximum of **25 MB per complete message**, including text and attachments. The 10 MB part ceiling leaves room for email encoding.
-- Mailbox storage is not the mobile data allowance. A specific Plan toDus announcement described 1 GB for 25 CUP and 35 days for Nauta/toDus, while a general plan page still showed 600 MB. Keep these concepts separate and confirm current balances and validity with the provider.
+- Mailbox storage and mobile data allowance are separate. Confirm current balances, traffic classification and validity with the network provider.
 - An indexed Disroot FAQ result listed a 1 GB mailbox and 64 MB attachment limit, but the FAQ link returned 404 when consulted; no specific profile was installed on that basis.
 - `nine.testrun.org` is a chatmail relay. Its public page discusses rate and retention limits, not a confirmed 300 MB per-account storage quota. Do not equate it with `nine.org` or assume that figure.
 
-Sources: [ETECSA: Nauta limits](https://www.etecsa.cu/en/node/4213), [ETECSA: Plan toDus update](https://www.etecsa.cu/es/noticias/actualizacion-plan-todus-ahora-se-obtiene-1-gb-por-25-cup), [ETECSA: general plans](https://www.etecsa.cu/en/movil/planes-personales), [Disroot FAQ](https://disroot.org/faq), [nine.testrun.org](https://nine.testrun.org/info.html).
+Sources: [ETECSA: Nauta limits](https://www.etecsa.cu/en/node/4213), [ETECSA: general plans](https://www.etecsa.cu/en/movil/planes-personales), [Disroot FAQ](https://disroot.org/faq), [nine.testrun.org](https://nine.testrun.org/info.html).
 
 The defaults remain configurable, and additional verified profiles require explicit configuration. Lower automatic retries depend on an explicit oversized-delivery response and the no-prior-delivery condition described above.

@@ -16,7 +16,7 @@ def test_countdown_navigation_freshness_color_and_combined_status(engine, width)
         card = page.locator('.home-banner-slot .home-countdown')
         assert card.locator('[data-restart-countdown]').count() == 1
         assert page.locator('.home-status').count() == 0
-        assert 'en cola' in card.locator('.home-countdown-queue').inner_text()
+        assert 'en cola' in card.locator('.home-countdown-queue[data-active]').inner_text()
         assert 'Actualizado hace' in card.locator('.home-countdown-updated').inner_text()
         page.evaluate('''() => {
           const c=healthClock(); healthObservation={server:100,restart:3700,
@@ -24,7 +24,7 @@ def test_countdown_navigation_freshness_color_and_combined_status(engine, width)
         }''')
         page.wait_for_function("document.querySelector('[data-countdown-freshness]').textContent.includes('lenta')")
         label = card.locator('[data-restart-countdown]').inner_text()
-        assert 'aprox.' in label and label.count(':') == 2 and '–' not in label
+        assert 'aprox.' in label.lower() and label.count(':') == 2 and '–' not in label
         assert card.evaluate('n=>n.scrollWidth<=n.clientWidth+1')
         # A focused card is not rebuilt by the carousel, but status still moves.
         page.locator('.home-countdown-action').focus()
@@ -34,7 +34,7 @@ def test_countdown_navigation_freshness_color_and_combined_status(engine, width)
         before = page.evaluate('restartEstimate().seconds')
         page.evaluate("goTab('ai');goTab('home')")
         assert page.evaluate('restartEstimate().seconds') <= before
-        assert 'aprox.' in page.locator('.home-countdown [data-restart-countdown]').inner_text()
+        assert 'aprox.' in page.locator('.home-countdown [data-restart-countdown]').inner_text().lower()
         page.evaluate('''() => { const c=healthClock(); healthObservation={server:100,restart:3700,
           start:{mono:c.mono-122000,wall:c.wall-122000}, end:{mono:c.mono-121000,wall:c.wall-121000}};
           paintCountdown(document.querySelector('.home-countdown')); }''')
@@ -42,7 +42,7 @@ def test_countdown_navigation_freshness_color_and_combined_status(engine, width)
         page.evaluate('''() => { const c=healthClock();healthObservation={server:100,restart:200,
           start:{mono:c.mono-1000,wall:c.wall-1000},end:c};paintCountdown(document.querySelector('.home-countdown')); }''')
         assert page.locator('.home-countdown').get_attribute('data-urgency') == 'critical'
-        page.locator('.home-countdown-queue').click()
+        page.locator('.home-countdown-queue[data-active]').click()
         assert page.evaluate('current.view') == 'downloads'
         assert errors == []
 
@@ -69,7 +69,7 @@ def test_library_badge_retained_until_open_and_no_internal_reader(engine):
         page.get_by_role('button', name='Guardado', exact=True).wait_for()
         badge = page.locator('[data-key=saved] .book-new-count')
         assert badge.inner_text() == '1'
-        assert '1 libro nuevo' in page.locator('[data-key=saved]').get_attribute('aria-label')
+        assert '1 libro(s) nuevo(s)' in page.locator('[data-key=saved]').get_attribute('aria-label')
         assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
         page.evaluate("goTab('home');go('books')")
         assert page.locator('[data-key=saved] .book-new-count').inner_text() == '1'
@@ -77,11 +77,12 @@ def test_library_badge_retained_until_open_and_no_internal_reader(engine):
         assert page.locator('[data-key=saved] .book-new-count').count() == 0
         assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
         assert page.locator('.book-reader, .book-reading').count() == 0
-        assert page.get_by_role('button', name='Exportar original').count() == 1
+        assert page.get_by_role('button', name='Exportar original', include_hidden=True).count() == 1
         assert page.evaluate('(async()=> (await BookShelf.all())[0].original.size)()') > 0
         page.reload()
         page.wait_for_function('cache.at > 0 && !syncing')
         page.evaluate("go('books',{tab:'saved'})")
+        page.get_by_role('heading', name='Un libro', exact=True).wait_for()
         assert page.get_by_role('heading', name='Un libro', exact=True).count() == 1
         assert page.locator('[data-key=saved] .book-new-count').count() == 0
         assert errors == []
@@ -193,16 +194,16 @@ def test_live_is_compact_with_accessible_privacy_and_no_device_link(engine):
         # The default mode can restore saved cookies, so disclose that before
         # starting even though the option panel remains collapsed.
         assert page.locator('.live-mode-note').is_visible()
-        assert 'restaura tu sesión guardada' in page.locator('.live-mode-note').inner_text()
+        assert 'Sesión guardable en el servidor' in page.locator('.live-mode-note').inner_text()
         assert not page.locator('.live-privacy').evaluate('el=>el.open')
         assert not page.locator('.live-session-options').evaluate('el=>el.open')
         assert page.locator('.live-device-link').count() == 0
         assert page.get_by_role('link', name='Abrir dirección inicial en el navegador del dispositivo').count() == 0
         page.locator('.live-privacy > summary').click()
-        assert page.get_by_text('un lector de pantalla no puede leer', exact=False).is_visible()
+        assert page.get_by_text('Chromium en el servidor; cookies solo si las permites.', exact=False).is_visible()
         page.locator('.live-session-options > summary').click()
         assert page.get_by_role('button', name='Olvidar sesión', exact=False).count() == 1
-        page.get_by_role('button', name='Iniciar navegador').click()
+        page.get_by_role('button', name='Iniciar').click()
         page.wait_for_function('window.liveWeb.ready')
         assert page.locator('.live-extra-controls').is_visible()
         assert not page.locator('.live-extra-controls').evaluate('el=>el.open')

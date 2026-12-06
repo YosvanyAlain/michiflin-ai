@@ -216,10 +216,10 @@ def test_local_model_flags_server_and_character_cuts_without_losing_normal_long_
     monkeypatch.setattr(local_ai, "_http", http)
     result = local_ai.complete("question", "en", sender="limit-test@example.test")
     assert result.status == "ok" and result.text == data["text"].strip() and not result.truncated
-    assert payloads[-1][1]["max_tokens"] == 512 and payloads[-1][1]["t_max_predict_ms"] == 55_000 and payloads[-1][2] == 125
+    assert payloads[-1][1]["max_tokens"] == 768 and payloads[-1][1]["t_max_predict_ms"] == 70_000 and payloads[-1][2] == 125
     monkeypatch.setattr(local_ai._turns, "waiting", lambda: 2)
     assert local_ai.complete("question", "en", sender="limit-test@example.test").status == "ok"
-    assert payloads[-1][1]["max_tokens"] == 192 and payloads[-1][1]["t_max_predict_ms"] == 15_000
+    assert payloads[-1][1]["max_tokens"] == 256 and payloads[-1][1]["t_max_predict_ms"] == 18_000
     data.update(text="x" * (local_ai._MAX_GENERATED_CHARS + 3), finish="stop")
     result = local_ai.complete("question", "es", sender="limit-test@example.test")
     assert len(result.text) == local_ai._MAX_GENERATED_CHARS and result.truncated
@@ -272,13 +272,15 @@ def test_model_budget_reduces_with_real_waiters_and_preserves_fifo(monkeypatch):
         assert not thread.is_alive()
     assert list(budgets) == ["alice", "bob", "carol"]
     assert set(results) == {"alice", "bob", "carol"} and all(value == "ok" for value in results.values())
-    assert budgets == {"alice": 512, "bob": 192, "carol": 512}
+    assert budgets == {"alice": 768, "bob": 256, "carol": 768}
 
 
 @pytest.fixture
 def integration(monkeypatch):
     entry, replies, generated, sent = binding(), [], [], []
     pages = answer_inline.InlinePages()
+    monkeypatch.setattr(miniapp.config, "BOT_EPOCH", entry["epoch"])
+    monkeypatch.setattr(miniapp, "_instance", lambda _id: entry)
     monkeypatch.setattr(miniapp, "_inline_pages", pages)
     monkeypatch.setattr(miniapp.access, "bound_allowed", lambda _e: True)
     monkeypatch.setattr(miniapp.admin, "is_allowed", lambda _a: True)
@@ -286,8 +288,6 @@ def integration(monkeypatch):
     monkeypatch.setattr(miniapp, "_verified_binding", lambda _e: True)
     monkeypatch.setattr(miniapp.config, "service_access_allowed", lambda _a: True)
     monkeypatch.setattr(state, "maintenance_active", lambda: False)
-    monkeypatch.setattr(state, "get_kill_switch", lambda _a: False)
-    monkeypatch.setattr(state, "kill_generation", lambda _a: 0)
     monkeypatch.setattr(state, "work_interrupted", lambda *_: False)
     monkeypatch.setattr(state, "maintenance_interrupted", lambda *_: False)
     monkeypatch.setattr(miniapp, "app_build", lambda: "test-build")

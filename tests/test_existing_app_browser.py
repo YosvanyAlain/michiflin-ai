@@ -52,7 +52,8 @@ def test_existing_ui_paginates_without_losing_a_failed_source(monkeypatch, engin
         page.evaluate(BRIDGE)
         page.evaluate("store.set('books.source','all');go('books',{q:'fixture'})")
         page.get_by_role('heading', name='gutenberg 1', exact=True).wait_for()
-        assert 'Google Books' in page.get_by_role('status').inner_text()
+        page.locator('.book-notices-pill summary').click()
+        assert 'Google Books' in page.locator('.book-notices-pill').inner_text()
         more = page.get_by_role('button', name='Más libros', exact=True)
         more.click()
         page.get_by_role('heading', name='google 1', exact=True).wait_for()
@@ -60,7 +61,7 @@ def test_existing_ui_paginates_without_losing_a_failed_source(monkeypatch, engin
         assert page.evaluate('window.libraryRequests.map(request=>request.page)') == [1, 2]
         more.click()
         page.get_by_role('heading', name='google 2', exact=True).wait_for()
-        assert page.locator('.book-card').count() == 10 and not more.is_visible()
+        assert page.locator('.book-card').count() == 2 * (len(book_library.COMBINED_SOURCES) - 1) and not more.is_visible()
         assert calls.count(('google', 1)) == 2 and ('wikisource', 1) not in calls
         assert errors == []
 
@@ -89,7 +90,7 @@ def test_existing_ui_requires_explicit_format_after_failure_and_saved_books_surv
         page.get_by_role('button', name='Descargar', exact=True).click()
         page.get_by_role('status').get_by_text('no está disponible', exact=False).wait_for()
         assert calls == ['https://example.org/book.epub']  # never change a selected original silently
-        page.get_by_label('Formato original').select_option('0')
+        page.get_by_label('Formato original').select_option(label='TXT')
         page.get_by_role('button', name='Descargar', exact=True).click()
         page.get_by_role('button', name='Guardado', exact=True).wait_for()
         assert calls[-1].endswith('.txt') and page.evaluate('(async()=> (await BookShelf.all()).length)()') == 1
@@ -115,7 +116,8 @@ def test_existing_ui_does_not_report_html_or_unverified_web_link_as_a_book(monke
     with browser_fixture('es', {'width': 390, 'height': 844}, delivery_handler=_handler) as (page, errors):
         page.evaluate(BRIDGE)
         page.evaluate("store.set('books.source','web');go('books',{q:'fixture'})")
-        page.get_by_role('status').get_by_text('formato verificable', exact=False).wait_for()
+        page.locator('.book-notices-pill summary').click()
+        page.locator('.book-notices-pill').get_by_text('formato verificable', exact=False).wait_for()
         assert page.get_by_role('heading', name='Página parcial', exact=True).count() == 0
         assert page.evaluate('(async()=> (await BookShelf.all()).length)()') == 0 and errors == []
 

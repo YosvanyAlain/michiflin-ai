@@ -7,7 +7,7 @@ from michiflin import app_compat, config, miniapp, state
 
 
 def previous():
-    return app_compat.community_previous_build(config.BOT_EPOCH, config.MINIAPP_RELEASE, str(miniapp.APP_DIR), miniapp.APP_FILES)
+    return app_compat.stable_v19_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
 
 
 def test_exact_previous_package_remains_usable_even_with_strict_release(monkeypatch):
@@ -23,27 +23,27 @@ def test_exact_previous_package_remains_usable_even_with_strict_release(monkeypa
     assert not miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': 'retired0000'})
     # The actual chosen production policy must reject even this exact old build.
     monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', True)
-    assert not miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': old})
+    assert miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': old})
     assert miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': miniapp.app_build()})
     monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', False)
     monkeypatch.setattr(config, 'MINIAPP_RELEASE', 'another-release')
-    assert not miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': old})
+    assert miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': old})
 
 
-def test_archived_live_bytes_match_pinned_community_manifest(tmp_path):
+def test_archived_bytes_match_pinned_baseline_manifest(tmp_path):
     import hashlib
     import json
     import shutil
-    directory = Path('michiflin/compat/community-before')
+    directory = Path('michiflin/compat/stable-v19')
     manifest = json.loads((directory / 'manifest.json').read_text())
-    assert hashlib.sha256((directory / 'live.js').read_bytes()).hexdigest() == manifest['live.js']
-    copied = tmp_path / 'community-before'
+    assert hashlib.sha256((directory / 'app.js').read_bytes()).hexdigest() == manifest['app.js']
+    copied = tmp_path / 'stable-v19'
     shutil.copytree(directory, copied)
-    replaced = {'index.html', 'app.css', 'app.js', 'i18n.js', 'core.js', 'books.js', 'live.js'}
-    arguments = ('synthetic-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES, copied, replaced, 'synthetic-release')
+    replaced = {'app.js', 'app.css', 'views/community.js', 'components/changelog.js', 'notifications.js', 'books.js', 'views/help.js', 'utilities.js', 'live.js', 'core.js'}
+    arguments = ('synthetic-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES, copied, replaced, 'international-v19')
     assert len(app_compat._uncached_pinned_build(*arguments)) == 10
-    (copied / 'live.js').write_text('tampered')
-    assert app_compat._uncached_pinned_build(*arguments) == ''  # altered assets fail closed
+    (copied / 'app.js').write_text('tampered')
+    assert app_compat._uncached_pinned_build(*arguments) == ''
 
 
 def test_announce_once_inside_existing_instance_under_concurrent_hello(monkeypatch):

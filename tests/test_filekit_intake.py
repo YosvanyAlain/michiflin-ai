@@ -26,7 +26,7 @@ class FileKitIntakeTests(unittest.TestCase):
                    mock.patch.object(config, "JOB_ROOT", self.root / "jobs"), mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0),
                    mock.patch.object(access, "session_stamp", return_value="test-session"),
                    mock.patch.object(state, "work_interrupted", return_value=False),
-                   mock.patch.object(state, "check_work_allowed"), mock.patch.object(state, "get_kill_switch", return_value=False),
+                   mock.patch.object(state, "check_work_allowed"),
                    mock.patch.object(state, "guard_work", side_effect=lambda *_a: nullcontext()),
                    mock.patch.object(chat, "recipient_guard", side_effect=lambda *_a: nullcontext()),
                    mock.patch.object(chat, "recipient_allowed", return_value=True),

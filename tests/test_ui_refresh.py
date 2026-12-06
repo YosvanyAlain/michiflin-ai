@@ -62,23 +62,12 @@ def test_previously_shipped_ui_never_bypasses_epoch_or_release():
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'webkit'])
-def test_background_rates_are_quiet_manual_refresh_is_not(engine):
+def test_home_does_not_refresh_retired_rate_banner(engine):
     with browser_fixture('es', {'width': 390, 'height': 844}, engine=engine) as (page, errors):
-        page.wait_for_function('cache.at > 0')
-        page.evaluate("() => { window.__delay=60000; window.backgroundRate=refreshSharedRates().catch(()=>{}); }")
-        page.wait_for_function("Object.values(bridge.pending()).some(x=>x.op==='rates')")
-        assert page.evaluate("Object.values(bridge.pending()).filter(x=>x.op==='rates').every(x=>x.quiet)")
+        page.wait_for_function('cache.at > 0 && !syncing')
+        assert page.locator('.rate-banner').count() == 0
+        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == 0
         assert page.locator('#activity').is_hidden()
-        sent_before = page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length")
-        page.evaluate('() => {refreshSharedRates(false).catch(()=>{});}')
-        assert page.locator('#activity').is_visible()
-        assert page.evaluate("Object.values(bridge.pending()).filter(x=>x.op==='rates').every(x=>!x.quiet)")
-        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == sent_before
-        page.evaluate("() => { const id=Object.keys(bridge.pending()).find(id=>bridge.pending()[id].op==='rates'); bridge.forget(id); }")
-        page.wait_for_function('sharedRateRefresh === null')
-        page.evaluate('() => {refreshSharedRates(false).catch(()=>{});}')
-        page.wait_for_function("Object.values(bridge.pending()).some(x=>x.op==='rates' && !x.quiet)")
-        assert page.locator('#activity').is_visible()
         assert errors == []
 
 
@@ -140,8 +129,11 @@ def test_compact_notices_hidden_preview_swipe_and_global_delete(engine):
 
 
 @pytest.mark.parametrize('engine,locale', [('chromium','es'), ('webkit','en')])
-def test_no_automatic_welcome_even_for_new_person(engine, locale):
+def test_hello_does_not_launch_a_new_tour(engine, locale):
     with browser_fixture(locale, {'width':390,'height':844}, engine=engine) as (page, errors):
+        # Let the independently scheduled first-paint hook finish before
+        # testing that a later hello cannot launch another onboarding flow.
+        page.wait_for_timeout(350)
         page.evaluate("() => {store.del('tour_permanent');store.del('tour_done');}")
         page.evaluate('() => {hello(true,true)}')
         page.wait_for_function('!syncing')
@@ -163,6 +155,7 @@ def test_changed_screens_responsive_matrix(engine, width, height, locale, theme)
     with browser_fixture(locale, {'width':width,'height':height}, engine=engine, touch=width<800) as (page, errors):
         page.wait_for_function('cache.at > 0')
         page.evaluate("value=>{prefs.theme=value;applyLook()}", theme)
+        page.add_style_tag(content='*{animation:none!important;transition:none!important}')
         screens = [('home',{}), ('ai',{}), ('chat',{'space':'agent'}), ('chat',{'space':'auto'}),
                    ('web',{}), ('apps',{}), ('youtube',{}), ('books',{}), ('rates',{}), ('downloads',{}), ('settings',{})]
         screens += [('settings',{'section':section}) for section in ['appearance','ai','navigation','bot','privacy','library','groups','connection','support']]
@@ -251,12 +244,13 @@ def test_remaining_screens_responsive_matrix(engine, width, height, locale, them
     with browser_fixture(locale, {'width': width, 'height': height}, engine=engine, touch=width < 800) as (page, errors):
         page.wait_for_function('cache.at > 0')
         page.evaluate("value=>{prefs.theme=value;applyLook()}", theme)
+        page.add_style_tag(content='*{animation:none!important;transition:none!important}')
         screens = [('help', {}), ('personal_ai', {}), ('images', {}), ('coder', {}),
                    ('results', {'q': 'synthetic'}), ('reader', {'url': 'https://example.org/fixture'}),
                    ('transcript', {'url': 'https://www.youtube.com/watch?v=abcdefghijk'}),
                    ('music', {}), ('music_item', {'id': 'album-1'}), ('weather', {}),
                    ('news', {}), ('translate', {}), ('tools', {}), ('health', {}), ('admin', {}),
-                   ('notes', {}), ('links', {}), ('nauta_strict', {}), ('kill_switch', {}), ('estado', {}),
+                   ('notes', {}), ('links', {}), ('estado', {}),
                    ('live_web', {'url': 'https://example.org/fixture'}),
                    ('downloads', {'section': 'kit'}), ('downloads', {'section': 'links'})]
         for index, (view, params) in enumerate(screens):

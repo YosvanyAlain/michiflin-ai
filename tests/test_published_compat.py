@@ -11,10 +11,11 @@ def test_e8a104c_published_package_is_exact_and_epoch_bound(monkeypatch):
     old = app_compat.published_build('test-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES)
     assert old == '4ac9c2697e'
     assert miniapp.app_build() != old  # a corrected frontend is a new package
-    assert miniapp.compatible_build({'build': old})
-    assert miniapp.discloses_infobars({'build': old})
-    assert all(miniapp.compatible_build({'build': build('test-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES)})
-               for build in (app_compat.latest_build, app_compat.recent_build, app_compat.previous_build))
+    # Registered historical hashes remain exact, not admitted as active apps.
+    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', True)
+    assert not miniapp.compatible_build({'build': old})  # epoch is mandatory
+    assert not miniapp.compatible_build({'build': old, 'epoch': config.BOT_EPOCH})
+    assert not miniapp.discloses_infobars({'build': old, 'epoch': config.BOT_EPOCH})
     monkeypatch.setattr(config, 'BOT_EPOCH', 'other-epoch')
     assert not miniapp.compatible_build({'build': old})
     assert not miniapp.discloses_infobars({'build': old})

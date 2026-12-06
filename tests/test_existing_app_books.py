@@ -36,21 +36,17 @@ def _book(source, number, *, identifier=None, archive_id=''):
 
 
 def test_updated_package_keeps_strict_release_fencing(monkeypatch):
-    # Only the intended reader, UI, export and Live files change; the offline
-    # engines are explicit new assets. Never authorize a prior build in current-only mode.
-    manifest = json.loads(Path('tests/fixtures/library-current-package.json').read_text())
-    entries = app_package.entries(miniapp.APP_FILES)
-    names = {name for name, _ in entries}
-    assert set(manifest) <= names
-    assert names - set(manifest) == {'book-epub-worker.js', 'book-original.js',
+    # The current package uses split translations and explicit offline engines.
+    # Historical file-delta expectations must not reactivate retired packages.
+    names = {name for name, _ in app_package.entries(miniapp.APP_FILES)}
+    required = {'book-epub-worker.js', 'book-original.js',
         'vendor/books/fflate.min.js', 'vendor/books/jszip.min.js', 'vendor/books/epub.min.js',
         'vendor/books/purify.min.js', 'vendor/books/pdf.min.mjs', 'vendor/books/pdf.worker.min.mjs',
         'vendor/books/NOTICE.txt', 'vendor/books/LICENSE-fflate.txt', 'vendor/books/LICENSE-jszip.txt',
-        'vendor/books/LICENSE-epubjs.txt', 'vendor/books/LICENSE-dompurify.txt', 'vendor/books/LICENSE-pdfjs.txt'}
-    changed = {name for name, source in entries if name in manifest
-               and hashlib.sha256((miniapp.APP_DIR / source).read_bytes()).hexdigest() != manifest[name]}
-    # core.js changes the host-aware export chooser and cancellation handling.
-    assert changed == {'app.css', 'app.js', 'books.js', 'core.js', 'i18n.js', 'index.html', 'live.js'}
+        'vendor/books/LICENSE-epubjs.txt', 'vendor/books/LICENSE-dompurify.txt', 'vendor/books/LICENSE-pdfjs.txt',
+        'i18n/es.js', 'i18n/en.js', 'i18n/index.js'}
+    assert required <= names
+    assert 'i18n.js' not in names
     monkeypatch.setattr(config, 'BOT_EPOCH', 'test-epoch')
     monkeypatch.setattr(config, 'MINIAPP_RELEASE', 'fixture-release')
     monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', True)
@@ -201,7 +197,6 @@ def test_internal_book_scope_comes_from_verified_binding_not_client_payload(monk
     monkeypatch.setattr(config, 'service_access_allowed', lambda *_args: True)
     monkeypatch.setattr(state, 'maintenance_active', lambda: False)
     monkeypatch.setattr(state, 'maintenance_interrupted', lambda *_args: False)
-    monkeypatch.setattr(state, 'get_kill_switch', lambda *_args: False)
     monkeypatch.setattr(state, 'work_interrupted', lambda *_args: False)
     monkeypatch.setattr(state, 'guard_work', lambda *_args: contextlib.nullcontext())
     monkeypatch.setattr(miniapp, 'respond', mock.Mock())

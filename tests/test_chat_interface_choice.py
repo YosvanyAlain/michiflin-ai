@@ -84,8 +84,8 @@ def test_commands_explicitly_enable_real_calculator_without_miniapp(visitor):
     process('/commands', locale='en')
     assert interaction.record(21)['mode'] == 'full'
     assert state.setting('chat_mode') == 'full'
-    assert 'Available command features' in visitor.call_args.args[1]
-    assert 'library, Live and local editors require the miniapp' in visitor.call_args.args[1]
+    assert 'Chat commands' in visitor.call_args.args[1]
+    assert '/app opens the full miniapp' in visitor.call_args.args[1]
     process('/calc 2+2', locale='en')
     assert '4' in visitor.call_args.args[1]
     miniapp.send_app.assert_not_called()

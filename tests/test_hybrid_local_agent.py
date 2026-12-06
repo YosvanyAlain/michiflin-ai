@@ -106,7 +106,7 @@ def test_api_quota_error_does_not_turn_local_plan_into_fake_answer():
             agent.run('Explica la gravedad', 'es')
 
 
-@pytest.mark.parametrize('coding,budget', [(False, 1024), (True, 1536)])
+@pytest.mark.parametrize('coding,budget', [(False, 1152), (True, 1536)])
 def test_extended_local_profile_keeps_token_check_and_larger_bounded_output(monkeypatch, coding, budget):
     monkeypatch.setenv('LOCAL_GGUF_EXTENDED', '1')
     monkeypatch.setattr(local_ai, 'ready', lambda: True)
@@ -120,7 +120,7 @@ def test_extended_local_profile_keeps_token_check_and_larger_bounded_output(monk
         result = local_ai.complete_messages([{'role': 'user', 'content': 'Pregunta'}], sender='guest@example.test', coding=coding)
     assert result.status == 'ok'
     payload = calls[-1][1]
-    assert payload['max_tokens'] == budget and payload['t_max_predict_ms'] == 90000
+    assert payload['max_tokens'] == budget and payload['t_max_predict_ms'] == 100000
     assert any(p == '/tokenize' for p, _ in calls)
 
 

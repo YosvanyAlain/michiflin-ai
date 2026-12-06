@@ -26,7 +26,7 @@ class OwnerDeliveryTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.zip = self.root / "source.zip"
         with zipfile.ZipFile(self.zip, "w") as out:
-            out.writestr("Michiflin-AI/bot.py", "fixture")
+            out.writestr("bot.py", "fixture")
         self.pdf = self.root / "manual.pdf"
         self.pdf.write_bytes(b"%PDF-1.4\nsynthetic test document\n%%EOF\n")
         self.owner = "owner@example.org"
@@ -125,6 +125,15 @@ class OwnerDeliveryTests(unittest.TestCase):
         self.assertEqual(outside.read_text(), "untouched")
         self.assertFalse(self.rpc.send_msg.called)
 
+    def test_oversized_source_is_rejected_without_sending_or_checkpointing(self):
+        with self.zip.open('r+b') as output:
+            output.truncate(owner_delivery.MAX_ATTACHMENT + 1)
+        with self.assertRaisesRegex(owner_delivery.DeliveryError, 'attachment_invalid'):
+            self.run_delivery()
+        self.rpc.send_msg.assert_not_called()
+        self.backup.assert_not_called()
+        self.assertFalse((self.root / owner_delivery.LEDGER_NAME).exists())
+
     def test_git_archive_contains_tracked_source_and_its_hashes_not_state(self):
         if not (ROOT / ".git").exists():
             self.skipTest("git checkout required")
@@ -134,27 +143,34 @@ class OwnerDeliveryTests(unittest.TestCase):
         self.assertEqual(result_sha, hashlib.sha256(result.read_bytes()).hexdigest())
         with zipfile.ZipFile(result) as archive:
             names = archive.namelist()
-            self.assertIn("Michiflin-AI/bot.py", names)
-            self.assertIn("Michiflin-AI/michiflin/queue.py", names)
-            self.assertNotIn("Michiflin-AI/.git/config", names)
+            self.assertIn("bot.py", names)
+            self.assertIn("michiflin/queue.py", names)
+            self.assertNotIn(".git/config", names)
             self.assertFalse(any("docs/media/" in name or name.lower().endswith(".pdf") for name in names))
-            note = archive.read('Michiflin-AI/LEEME_ENTREGA.txt').decode()
+            note = archive.read('LEEME_ENTREGA.txt').decode()
             self.assertIn('docs/media', note)
             self.assertIn('PDF', note)
             self.assertFalse(any(".michiflin-state" in name or ".enc" in name for name in names))
-            self.assertIn("Michiflin-AI/tools/restore_compact_sources.py", names)
+            self.assertIn("tools/restore_compact_sources.py", names)
             stems = ('source-7zip-26.05', 'source-wrapper-26.5.0')
             for stem in stems:
-                self.assertIn(f'Michiflin-AI/webxdc/vendor/7zip/{stem}.tar.gz', names)
-                self.assertNotIn(f'Michiflin-AI/webxdc/vendor/7zip/{stem}.tar.xz', names)
-            self.assertIn('restore_compact_sources.py', archive.read('Michiflin-AI/LEEME_ENTREGA.txt').decode())
-            rows = archive.read("Michiflin-AI/SHA256SUMS.txt").decode().splitlines()
+                self.assertIn(f'webxdc/vendor/7zip/{stem}.tar.gz', names)
+                self.assertNotIn(f'webxdc/vendor/7zip/{stem}.tar.xz', names)
+            self.assertIn('restore_compact_sources.py', archive.read('LEEME_ENTREGA.txt').decode())
+            rows = archive.read("SHA256SUMS.txt").decode().splitlines()
             for row in rows:
                 digest, name = row.split("  ", 1)
-                self.assertEqual(hashlib.sha256(archive.read("Michiflin-AI/" + name)).hexdigest(), digest)
+                self.assertEqual(hashlib.sha256(archive.read("" + name)).hexdigest(), digest)
             archive.extractall(self.root / 'extracted')
-        self.assertLess(result.stat().st_size, owner_delivery.MAX_ATTACHMENT)
-        extracted = self.root / 'extracted' / 'Michiflin-AI'
+        self.assertLessEqual(result.stat().st_size, owner_delivery.MAX_ATTACHMENT)
+        # Source completeness and transport eligibility are independent.
+        # Never drop tracked code or raise the mail cap just to fit an export.
+        if result.stat().st_size > owner_delivery.MAX_ATTACHMENT:
+            with self.assertRaisesRegex(owner_delivery.DeliveryError, "attachment_invalid"):
+                self.run_delivery(package=result)
+            self.rpc.send_msg.assert_not_called()
+            self.backup.assert_not_called()
+        extracted = self.root / 'extracted'
         subprocess.run([sys.executable, 'tools/restore_compact_sources.py'], cwd=extracted,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, check=True)
         for stem in stems:

@@ -120,7 +120,7 @@ def test_real_weather_codes_drive_offline_art_and_reduced_motion():
         page.evaluate("""() => { const w=weatherHome(); w.last={at:now(),data:{place:{label:'Havana'},current:{code:63,is_day:1,temp:28,description:'Lluvia real'}}};
           store.set('weatherHome',w); bus.emit('weather_home'); }""")
         before = page.evaluate("window.__sentUpdates.length")
-        page.locator(".home-banner-dot").nth(2).click()
+        page.locator(".home-banner-dot").last.click()
         banner = page.locator(".weather-banner")
         assert banner.get_attribute("data-weather-scene") == "rain"
         assert banner.locator(".scene-precip-rain").count() == 1
@@ -130,13 +130,12 @@ def test_real_weather_codes_drive_offline_art_and_reduced_motion():
         assert page.evaluate("window.__sentUpdates.length") == before  # changing art adds no request
         page.emulate_media(reduced_motion="reduce")
         assert banner.locator(".scene-precip-rain").evaluate("e=>getComputedStyle(e).animationName") == "none"
-        page.locator(".home-banner-dot").nth(1).click()
-        assert page.locator(".rate-banner").evaluate("e=>getComputedStyle(e,'::after').animationName") == "none"
+        assert page.locator(".rate-banner").count() == 0
         page.locator(".home-banner-dot").nth(0).click()
         assert page.locator(".activity-hero").evaluate("e=>e.getAnimations().length") == 0
         page.evaluate("""() => { const w=weatherHome(); w.last.data.current={code:0,is_day:0,temp:23,description:'Despejado'};
           store.set('weatherHome',w); bus.emit('weather_home'); }""")
-        page.locator(".home-banner-dot").nth(2).click()
+        page.locator(".home-banner-dot").last.click()
         assert page.locator(".weather-scene.at-night .scene-orb").count() == 1
         assert page.locator(".weather-scene .scene-precip-rain").count() == 0
         assert errors == []
@@ -144,6 +143,7 @@ def test_real_weather_codes_drive_offline_art_and_reduced_motion():
 
 def test_offline_authentic_logos_and_neutral_unknown():
     with browser_fixture("en", {"width": 390, "height": 844}) as (page, errors):
+        page.evaluate("ensureScript('brands.js')")
         values = page.evaluate("""() => {
           const examples = ['reflection/beam-free','recursive/flint-v1.0:free','poolside/laguna','cohere/north-mini','kilo-auto/free',
                             'openai/gpt-oss','qwen/qwen3','unknown/model'];
@@ -163,9 +163,9 @@ def test_graphical_saved_live_discloses_control_and_shows_explicit_actions(langu
     with browser_fixture(language, {"width": 390, "height": 844}, engine=engine, touch=engine == "webkit") as (page, errors):
         install_live_frame_fixture(page)
         assert page.evaluate("window.liveWeb.browser") == "graphical_saved"
-        hint = "Playwright restaura" if language == "es" else "Playwright restores"
+        hint = "Sesión guardable en el servidor." if language == "es" else "Saveable session on the server."
         assert page.get_by_text(hint, exact=False).is_visible()
-        page.get_by_role("button", name="Iniciar navegador" if language == "es" else "Start browser").click()
+        page.get_by_role("button", name="Iniciar" if language == "es" else "Start").click()
         page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 480")
         assert page.evaluate("window.__testLiveActions.some(x=>x.t==='start' && x.browser==='graphical_saved')")
         # Nonessential actions are collapsed for small screens, but can be
@@ -173,9 +173,9 @@ def test_graphical_saved_live_discloses_control_and_shows_explicit_actions(langu
         assert not page.locator('.live-extra-controls').evaluate('el => el.open')
         page.locator('.live-extra-controls > summary').click()
         assert page.get_by_role("button", name="Guardar sesión" if language == "es" else "Save session").is_visible()
-        assert page.get_by_role("button", name="Descargar este video" if language == "es" else "Download this video").is_visible()
-        assert page.get_by_role("button", name="Cerrar ventana actual" if language == "es" else "Close current window").is_visible()
+        assert page.get_by_role("button", name="Descargar captura" if language == "es" else "Download capture").is_visible()
+        assert page.get_by_role("button", name="Cerrar ventana" if language == "es" else "Close window").is_visible()
         page.evaluate("window.liveWeb.onMessage({t:'error',seq:1,error:'multiple_pages'})")
-        warning = "Cierra las demás pestañas" if language == "es" else "Close the other tabs"
+        warning = "Cierra otras pestañas" if language == "es" else "Close other tabs"
         assert page.get_by_text(warning, exact=False).is_visible()
         assert errors == []

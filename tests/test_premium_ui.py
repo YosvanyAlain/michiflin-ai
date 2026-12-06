@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -34,11 +35,9 @@ def test_model_overview_counts_local_limits_without_double_counting(engine, widt
         assert board.locator(".overview-stat.left strong").inner_text() == "17"  # 7 shared + 10 other
         assert board.locator(".overview-stat.active strong").inner_text() == "3"
         assert board.locator(".overview-stat.paused strong").inner_text() == "2"
-        board.locator("summary").click()
-        assert "2 registrados · límite desconocido" in board.inner_text()
-        assert "4 registrados · 26 restantes de 30 locales" in board.inner_text()
-        assert "2 imágenes registradas · 9 intentos compartidos · 1 restantes de 10 locales" in board.inner_text()
-        assert "no saldo ni facturación" in board.inner_text()
+        assert board.locator('.overview-chart').is_visible()
+        assert board.locator('.overview-leg-item').count() == 3
+        assert board.locator('summary').count() == 0  # compact overview, no retired verbose panel
         page.locator(".provider-card summary").first.click()
         page.locator(".model-category summary").first.click()
         assert page.locator(".model-choice .brand-official img").count() >= 3
@@ -51,7 +50,7 @@ def test_desktop_premium_overview_respects_light_and_dark_without_overflow():
     with browser_fixture("en", {"width": 1280, "height": 820}) as (page, errors):
         page.locator('.tab[data-tab="ai"]:visible').click()
         page.evaluate("() => { prefs.theme='dark'; applyLook(); }")
-        assert page.locator(".model-overview").is_visible()
+        page.locator(".model-overview").wait_for(state="visible")
         screenshot_if_requested(page, "premium-desktop-dark")
         page.evaluate("() => { prefs.theme='light'; applyLook(); }")
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
@@ -175,25 +174,25 @@ def test_both_exact_legacy_packages_and_infobar_disclosure(monkeypatch, tmp_path
 
     epoch = "premium-test"
     monkeypatch.setattr(config, "BOT_EPOCH", epoch)
-    older = app_compat.previous_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    recent = app_compat.recent_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert older and recent and older != recent and recent != miniapp.app_build()
-    assert app_compat.recent_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == "35e3d9314d"
-    assert miniapp.compatible_build({"build": older})
-    assert miniapp.compatible_build({"build": recent})
-    assert not miniapp.discloses_infobars({"build": older})
-    assert miniapp.discloses_infobars({"build": recent})
-    session = live_web.Session(10, "a" * 32, "owner@example.invalid", "host:example.org", "https://example.org/", browser="human")
-    with mock.patch.object(live_web, "_authorized", return_value=({"build": recent}, "owner@example.invalid")):
-        assert session._hide_infobars()
-    old_dir = tmp_path / "recent"
-    shutil.copytree(app_compat._RECENT, old_dir)
-    monkeypatch.setattr(app_compat, "_RECENT", old_dir)
-    with (old_dir / "app.js").open("a") as f:
-        f.write("tampered")
+    # Retired asset sets cannot become usable merely by retaining an old hash.
+    assert not app_compat.previous_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
     assert not app_compat.recent_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert not miniapp.compatible_build({"build": recent})
-    assert not miniapp.discloses_infobars({"build": recent})
+    baseline = app_compat.stable_v19_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
+    assert baseline and miniapp.compatible_build({"build": baseline, "epoch": epoch})
+    assert not miniapp.compatible_build({"build": baseline})
+    monkeypatch.setattr(config, "MINIAPP_CURRENT_ONLY", True)
+    assert miniapp.discloses_infobars({"build": baseline, "epoch": epoch})
+    session = live_web.Session(10, "a" * 32, "owner@example.invalid", "host:example.org", "https://example.org/", browser="human")
+    with mock.patch.object(live_web, "_authorized", return_value=({"build": baseline, "epoch": epoch}, "owner@example.invalid")):
+        assert session._hide_infobars()
+    old_dir = tmp_path / "stable"
+    shutil.copytree(Path(app_compat.__file__).parent / "compat" / "stable-v19", old_dir)
+    arguments = (epoch, str(miniapp.APP_DIR), miniapp.APP_FILES, old_dir,
+                 {str(p.relative_to(old_dir)) for p in old_dir.rglob('*') if p.is_file()}, 'international-v19')
+    assert app_compat._uncached_pinned_build(*arguments) == baseline
+    (old_dir / 'app.js').write_text('tampered')
+    assert not app_compat._uncached_pinned_build(*arguments)
+
 
 @pytest.mark.parametrize("feature", ["translate", "weather", "tools"])
 def test_other_tool_results_are_visible_without_silent_requery(feature):
@@ -255,7 +254,7 @@ def test_recent_58a_package_requests_exactly_one_new_app_only_after_confirmation
             return future
 
     owner, epoch = "owner@example.org", "fixture-epoch"
-    prior = app_compat.recent_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
+    prior = app_compat.stable_v19_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
     assert prior
     entry = {"chat": 7, "addr": owner, "build": prior, "epoch": epoch,
              "locale": "es", "sent": time.time(), "serial": 0, "access_session": ""}
@@ -286,7 +285,6 @@ def test_recent_58a_package_requests_exactly_one_new_app_only_after_confirmation
         for obj, name, value in (
             (state, "data", synthetic_state), (state, "save", lambda: None),
             (state, "maintenance_active", lambda: False), (state, "maintenance_interrupted", lambda _generation: False),
-            (state, "get_kill_switch", lambda _address: False), (state, "kill_generation", lambda _address: 0),
             (state, "work_interrupted", lambda _address, _generation: False), (state, "guard_work", lambda *_args: nullcontext()),
             (config, "BOT_EPOCH", epoch), (config, "BOT_EPOCH_STRICT", True), (config, "TEMP_ROOT", tmp_path),
             (config, "service_access_allowed", lambda address: address == owner),
@@ -300,18 +298,18 @@ def test_recent_58a_package_requests_exactly_one_new_app_only_after_confirmation
         ):
             stack.enter_context(mock.patch.object(obj, name, value))
         with browser_fixture("es", {"width": 390, "height": 844}, engine="webkit", touch=True,
-                             legacy_package="recent", delivery_handler=delivery_handler) as (page, errors):
+                             legacy_package="stable", delivery_handler=delivery_handler) as (page, errors):
             assert sent == []
-            page.evaluate("go('settings')")
+            page.evaluate("go('settings',{section:'support'})")
             request = page.get_by_role("button", name="Pedir app nueva", exact=True)
             request.tap()
-            page.get_by_text("Cada instancia tiene almacenamiento independiente", exact=False).wait_for()
+            page.get_by_text(page.evaluate("t('reinstall_body')"), exact=False).wait_for()
             assert sent == []
             page.get_by_role("button", name="Cancelar", exact=True).tap()
             assert sent == []
             request.tap()
             page.get_by_role("button", name="Enviar app nueva", exact=True).tap()
-            page.get_by_text("Listo: abre la app nueva", exact=False).wait_for()
+            page.get_by_text(page.evaluate("t('reinstall_sent')"), exact=False).wait_for()
             assert len(sent) == 1
             assert set(synthetic_state["apps"]) == {"100", "201"}
             assert synthetic_state["apps"]["100"] == unchanged
@@ -567,13 +565,12 @@ def test_agent_shortcut_does_not_open_an_unread_different_model_chat():
 
 def test_legacy_hash_is_not_admitted_under_a_different_epoch(monkeypatch):
     monkeypatch.setattr(config, "BOT_EPOCH", "first-epoch")
-    old = app_compat.previous_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    recent = app_compat.recent_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert old and recent and miniapp.compatible_build({"build": old}) and miniapp.compatible_build({"build": recent})
+    old = app_compat.stable_v19_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
+    assert old and miniapp.compatible_build({"build": old, "epoch": "first-epoch"})
     monkeypatch.setattr(config, "BOT_EPOCH", "different-epoch")
+    assert not miniapp.compatible_build({"build": old, "epoch": "first-epoch"})
     assert not miniapp.compatible_build({"build": old})
-    assert not miniapp.compatible_build({"build": recent})
-    assert not miniapp.discloses_infobars({"build": recent})
+    assert not miniapp.discloses_infobars({"build": old})
 
 
 def test_disclosure_save_failure_retries_only_after_restart(monkeypatch):

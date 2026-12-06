@@ -9,14 +9,14 @@ def test_direct_home_without_logos_and_scroll_is_discoverable(engine, width):
         page.wait_for_function('cache.at > 0 && viewReady()')
         assert page.locator('#splash, .intro-overlay, .mascot, .home-brand-mark').count() == 0
         cue = page.locator('#scroll-discovery')
+        assert cue.is_hidden()  # compact Home fits without a scroll cue
+        page.evaluate("() => {VIEWS.fixture_scroll={title:()=> 'Scroll fixture',render(main){const x=h('div',{},'Synthetic long content');x.style.height='1800px';x.style.flexShrink='0';main.append(x)}};go('fixture_scroll')}")
         cue.wait_for(state='visible')
         before = page.locator('#view').evaluate('node=>node.scrollTop')
         cue.click()
         page.wait_for_function('document.querySelector("#view").scrollTop > ' + str(before))
         page.evaluate('()=>{const v=document.querySelector("#view");v.scrollTop=v.scrollHeight}')
         cue.wait_for(state='hidden')
-        page.evaluate("goTab('ai')")
-        cue.wait_for(state='visible')
         assert errors == []
 
 
@@ -80,6 +80,7 @@ def test_library_download_persists_and_exports_without_internal_reader():
         assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
         page.locator('[data-key=saved]').click()
         page.evaluate("() => { window.exportSheet=async(blob,name)=>{window.__fixtureExport={name,text:await blob.text()}}; }")
+        page.locator('.book-options > summary').click()
         page.get_by_role('button', name='Exportar original', exact=True).click()
         page.wait_for_function('window.__fixtureExport')
         assert page.evaluate('window.__fixtureExport.text').startswith('Primera página.')
@@ -87,6 +88,7 @@ def test_library_download_persists_and_exports_without_internal_reader():
         page.reload()
         page.wait_for_function('cache.at > 0')
         page.evaluate("go('books',{tab:'saved'})")
+        page.locator('.book-options > summary').click()
         page.get_by_role('button', name='Exportar original', exact=True).wait_for(state='visible')
         assert page.locator('.book-card').count() == 1
         assert errors == []
@@ -130,7 +132,7 @@ def test_base64_local_tool_preserves_long_unicode_input_without_truncation():
     with browser_fixture('es', {'width': 390, 'height': 844}) as (page, errors):
         page.wait_for_function('cache.at > 0 && !syncing')
         page.evaluate("go('tools')")
-        page.locator('.utility-tile').filter(has_text='Base64').click()
+        page.locator('.utility-tile').filter(has_text='Base64').last.click()
         box = page.locator('.utility-workspace')
         value = 'ñMichi🐈' * 5500
         before = page.evaluate('window.__sentUpdates.length')

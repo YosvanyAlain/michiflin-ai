@@ -264,22 +264,30 @@ function now() {
 }
 
 const __loadedScripts = new Set();
+const __loadingScripts = new Map();
 function ensureScript(src) {
   if (__loadedScripts.has(src)) return Promise.resolve();
+  if (__loadingScripts.has(src)) return __loadingScripts.get(src);
   const existing = document.querySelector(`script[data-lazy-src="${src}"]`) || document.querySelector(`script[src="${src}"]`);
-  if (existing) {
+  if (existing && !existing.dataset.lazySrc) {
     __loadedScripts.add(src);
     return Promise.resolve();
   }
-  return new Promise((resolve, reject) => {
-    const node = document.createElement("script");
-    node.src = src;
-    node.dataset.lazySrc = src;
-    node.async = false;
-    node.onload = () => { __loadedScripts.add(src); resolve(); };
-    node.onerror = () => reject(new Error(src));
-    document.head.appendChild(node);
+  const pending = new Promise((resolve, reject) => {
+    const node = existing || document.createElement("script");
+    node.addEventListener("load", () => { __loadedScripts.add(src); __loadingScripts.delete(src); resolve(); }, { once: true });
+    node.addEventListener("error", () => {
+      __loadingScripts.delete(src); node.remove(); reject(new Error(src));
+    }, { once: true });
+    if (!existing) {
+      node.src = src;
+      node.dataset.lazySrc = src;
+      node.async = false;
+      document.head.appendChild(node);
+    }
   });
+  __loadingScripts.set(src, pending);
+  return pending;
 }
 
 

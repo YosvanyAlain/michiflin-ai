@@ -198,7 +198,7 @@ def test_incomplete_reasoning_is_not_leaked_as_answer_or_code():
     assert util.strip_thinking('<think>unfinished internal analysis') == ''
     assert util.strip_thinking('<think>complete thought</think>Final') == 'Final'
     assert util.strip_thinking('Ordinary final answer') == 'Ordinary final answer'
-    assert 'Michiflin' in config.AI_SYSTEM_PROMPT and 'black' in config.AI_SYSTEM_PROMPT
+    assert 'Michiflin' in config.AI_SYSTEM_PROMPT and 'never claim actions' in config.AI_SYSTEM_PROMPT
     assert 'Michiflin Coder' in coder.system_prompt('es', False)
     assert 'Michiflin' in smart_agent._prompt('es')
 

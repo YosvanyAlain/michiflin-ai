@@ -408,7 +408,7 @@ class CleanupGateTests(unittest.TestCase):
         sleep.assert_called_once_with(5)
 
 
-class KillSwitchDisconnectTests(unittest.TestCase):
+class CooperativePauseDisconnectTests(unittest.TestCase):
     def test_disconnect_allowed_but_youtube_reads_are_paused(self) -> None:
         class Immediate:
             def submit(self, fn):
@@ -419,13 +419,14 @@ class KillSwitchDisconnectTests(unittest.TestCase):
                     future.set_exception(exc)
                 return future
         function = mock.Mock(return_value={"connected": False, "revoked": True})
-        entry = {"chat": 10, "addr": OWNER, "build": miniapp.app_build()}
+        entry = {"chat": 10, "addr": OWNER, "build": miniapp.app_build(), "epoch": config.BOT_EPOCH}
         request = {"id": "abc", "op": "youtube_account", "lang": "en", "args": {"do": "disconnect"}}
         with mock.patch.dict(miniapp.OPS, {"youtube_account": function}), \
              mock.patch.object(miniapp.access, "bound_allowed", return_value=True), \
              mock.patch.object(miniapp.admin, "is_allowed", return_value=True), \
              mock.patch.object(miniapp.admin, "seen"), mock.patch.object(config, "service_access_allowed", return_value=True), \
-             mock.patch.object(state, "get_kill_switch", return_value=True), mock.patch.object(state, "work_interrupted", return_value=True), \
+             mock.patch.object(state, "maintenance_active", return_value=False), mock.patch.object(state, "work_interrupted", return_value=True), \
+             mock.patch.object(miniapp, "_verified_binding", return_value=True), \
              mock.patch.object(miniapp, "_official_private", return_value=True), mock.patch.object(miniapp, "_answers", {}), \
              mock.patch.object(miniapp, "respond") as reply, mock.patch.object(miniapp, "_workers", Immediate()), \
              mock.patch.object(miniapp.usage, "note"), mock.patch.object(miniapp.perf, "note_op"):
@@ -446,16 +447,17 @@ class KillSwitchDisconnectTests(unittest.TestCase):
                 except Exception as exc:
                     future.set_exception(exc)
                 return future
-        entry = {"chat": 10, "addr": OWNER, "build": miniapp.app_build()}
+        entry = {"chat": 10, "addr": OWNER, "build": miniapp.app_build(), "epoch": config.BOT_EPOCH}
         for op in ("facebook_account", "tiktok_account"):
             function = mock.Mock(return_value={"connected": False})
             with self.subTest(op=op), mock.patch.dict(miniapp.OPS, {op: function}), \
                  mock.patch.object(miniapp.access, "bound_allowed", return_value=True), \
                  mock.patch.object(miniapp.admin, "is_allowed", return_value=True), \
                  mock.patch.object(miniapp.admin, "seen"), mock.patch.object(config, "service_access_allowed", return_value=True), \
-                 mock.patch.object(state, "get_kill_switch", return_value=True), \
+                 mock.patch.object(state, "maintenance_active", return_value=False), \
                  mock.patch.object(state, "work_interrupted", return_value=True), \
-                 mock.patch.object(miniapp, "_official_private", return_value=True), mock.patch.object(miniapp, "_answers", {}), \
+                 mock.patch.object(miniapp, "_verified_binding", return_value=True), \
+             mock.patch.object(miniapp, "_official_private", return_value=True), mock.patch.object(miniapp, "_answers", {}), \
                  mock.patch.object(miniapp, "respond"), mock.patch.object(miniapp, "_workers", Immediate()), \
                  mock.patch.object(miniapp.usage, "note"), mock.patch.object(miniapp.perf, "note_op"):
                 for action in ("status", "cancel", "disconnect"):

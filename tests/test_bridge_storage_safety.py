@@ -36,7 +36,7 @@ def test_pending_request_falls_back_to_metadata_without_resend_copy(engine):
           const item=Object.entries(bridge.pending()).find(([,x])=>x.op==='ask');
           return {accepted,id:item?.[0]||'',copy:!!item?.[1].p};}""")
         assert result["accepted"] and result["id"] and not result["copy"]
-        assert page.get_by_text("faltó espacio para copias de reenvío", exact=False).count() >= 1
+        assert page.get_by_text("Reenvío limitado:", exact=False).count() >= 1
         rid = result["id"]
         page.evaluate("""id=>{const p=bridge.pending();p[id].sent=Date.now()-60000;p[id].ts=Date.now()-60000;
           bridge.save(p);bridge.tick(true);}""", rid)
@@ -201,7 +201,9 @@ def test_reply_is_reachable_when_latest_marker_cannot_be_saved(engine, feature, 
             assert page.evaluate("id=>!!bridge.pending()[id]", rid)
         deliver(page, rid, data)
         page.wait_for_function("id=>store.get('notices',[]).some(n=>n.unread&&n.resultId===id)", arg=rid, timeout=3000)
-        page.locator('.tab[data-tab="apps"]:visible').click()
+        page.locator('#notifications-toggle').click()
+        page.locator('.notice-center-main').first.click()
+        page.wait_for_timeout(250)
         page.get_by_text("Resultado sintético" if feature == "translate" else "Havana", exact=False).first.wait_for(state="visible")
         page.wait_for_function("id=>!store.get('notices',[]).some(n=>n.unread&&n.resultId===id)", arg=rid)
         assert page.evaluate("op=>window.__sentUpdates.filter(x=>x.payload?.op===op).length", feature) == (0 if reopen else 1)

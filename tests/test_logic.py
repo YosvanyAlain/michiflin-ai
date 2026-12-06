@@ -1945,10 +1945,11 @@ class AppSyncTests(Base):
         self.patches += [mock.patch.object(chat, "rpc", lambda: rpc), mock.patch.object(chat, "account", lambda: 1),
                          mock.patch.object(chat, "send_update", lambda instance, payload, notify=None: self.out.append((instance, payload)) or True),
                          mock.patch.object(chat, "delete_for_all", lambda ids: self.deleted.extend(ids)),
-                         mock.patch.object(miniapp, "_pool", mock.Mock(submit=lambda fn, *args: fn(*args)))]
+                         mock.patch.object(miniapp, "_pool", mock.Mock(submit=lambda fn, *args: fn(*args))),
+                         mock.patch.object(miniapp, "_verified_binding", return_value=True)]
         for patch in self.patches[2:]:
             patch.start()
-        state.data["apps"] = {"500": {"chat": 7, "serial": 0, "addr": "owner@example.org", "sent": time.time(), "build": miniapp.app_build()}}
+        state.data["apps"] = {"500": {"chat": 7, "serial": 0, "addr": "owner@example.org", "sent": time.time(), "build": miniapp.app_build(), "epoch": config.BOT_EPOCH}}
         state.data["app_seen"] = {}
         miniapp._answers.clear()
         miniapp._upgraded.clear()
@@ -2037,7 +2038,7 @@ class AppSyncTests(Base):
             self.assertEqual(state.data["apps"]["500"]["build"], "old")
             new_key = next(key for key in state.data["apps"] if key != "500")
             self.assertEqual(state.data["apps"][new_key]["build"], self.m.app_build())
-            self.assertIn("actualizó", self.sent.items[-1]["text"])
+            self.assertIn("actualizado", self.sent.items[-1]["text"])
 
 
 
@@ -2106,7 +2107,7 @@ class FairShareTests(Base):
         self.assertTrue(people["heavy@example.org"]["heavy"])
         self.assertFalse(people["light@example.org"]["heavy"])
         self.assertEqual(set(people["heavy@example.org"]), {"address", "bytes", "jobs", "requests", "ai", "images", "code", "share", "share_requests",
-                                                             "heavy", "today", "over", "admin"})
+                                                             "heavy", "today", "over", "admin", "month_jobs", "period_requests", "active_days_7", "windows", "period_jobs", "period_ai", "period_bytes", "month_requests", "month_ai", "active_days_30", "last_active", "month_bytes"})
 
     def test_a_single_user_is_never_flagged(self) -> None:
         self.usage.note("solo@example.org", bytes=5 * 1024 ** 3, requests=900)
@@ -2275,7 +2276,7 @@ class AdminPanelTests(Base):
             keys = {row["key"] for group in groups for row in group["items"]}
             self.assertIn("part_mb", keys)
             self.assertNotIn("user_jobs", keys)
-            self.assertEqual(state.setting("part_mb"), 8)
+            self.assertEqual(state.setting("part_mb"), int(config.DEFAULTS["part_mb"]))
             miniapp.op_settings(1, {"set": {"part_mb": "5", "audio_format": "mp3"}}, "es")
             self.assertEqual(state.setting("part_mb"), 5)
             with self.assertRaises(miniapp.AppError):
@@ -2290,7 +2291,7 @@ class AdminPanelTests(Base):
             self.assertEqual(state.setting("part_mb"), 5)
             self.assertEqual(state.setting("user_jobs"), 4)
             miniapp.op_settings(1, {"reset": True}, "es")
-            self.assertEqual(state.setting("part_mb"), 12)
+            self.assertEqual(state.setting("part_mb"), int(config.DEFAULTS["part_mb"]))
         state.set_setting("part_mb", int(config.DEFAULTS["part_mb"]))
         state.set_setting("user_jobs", int(config.DEFAULTS["user_jobs"]))
 

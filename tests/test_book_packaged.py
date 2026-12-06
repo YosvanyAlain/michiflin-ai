@@ -25,7 +25,10 @@ def test_actual_archive_contains_exact_reader_assets_and_licenses(tmp_path, monk
         assert package.testzip() is None
         assert set(package.namelist()) == set(assets)
         for name, source in assets.items():
-            assert package.read(name) == (miniapp.APP_DIR / source).read_bytes(), name
+            expected = (miniapp.APP_DIR / source).read_bytes()
+            if name == "app.css" or (name.startswith("styles/") and name.endswith(".css")):
+                expected = miniapp._minify_css(expected)
+            assert package.read(name) == expected, name
         notice = package.read('vendor/books/NOTICE.txt').decode()
         for name in ('fflate.min.js', 'jszip.min.js', 'epub.min.js', 'purify.min.js', 'pdf.min.mjs', 'pdf.worker.min.mjs'):
             digest = hashlib.sha256(package.read('vendor/books/' + name)).hexdigest()

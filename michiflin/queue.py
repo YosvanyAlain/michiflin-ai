@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import secrets
+import stat
 import shutil
 import subprocess
 import threading
@@ -21,6 +22,7 @@ from urllib.parse import quote
 from typing import Any, BinaryIO, Callable
 
 from . import access, admin, chat, config, files, identity_guard, media, names, progress, state, usage, mail_profiles
+from . import delivery as delivery_adapter
 from .config import MIB
 from .util import clean_filename, duration_text, human_size, local_time, tr
 
@@ -128,7 +130,7 @@ def _new_job(chat_id: int, kind: str, url: str, title: str, size: int, **extra: 
         "delay": int(state.setting("delay")), "daily_cap_mb": int(state.setting("daily_cap_mb")),
     })
     job = {
-        "id": _next_id(), "chat": chat_id, "kind": kind, "url": url, "title": title, "name": "", "ext": "",
+        "id": _next_id(), "chat": chat_id, "delivery_method": delivery_adapter.current(), "kind": kind, "url": url, "title": title, "name": "", "ext": "",
         "mime": "", "label": "", "size_est": size, "size": 0, "quality": 0, "audio_format": state.setting("audio_format"),
         "part_mb": delivery["part_mb"], "part_format": state.setting("part_format"), "status": "queued",
         "delivery_batch": delivery["batch"], "delivery_delay": delivery["delay"],
@@ -177,6 +179,10 @@ def _person_error(locale: str) -> str:
 
 
 def _capacity_error(size: int, locale: str) -> str:
+    if delivery_adapter.current() == "link":
+        limits = delivery_adapter.capabilities()
+        if not limits["link"] or (size and size > limits["max_bytes"]):
+            return tr(locale, "Entrega no disponible para ese tamaño.", "Delivery unavailable for that size.")
     with _admission_lock:
         problem = _person_error(locale)
         if problem:
@@ -214,9 +220,14 @@ def _release_admission(token: str) -> None:
         _pending_admissions.pop(token, None)
 
 
-def _register_job(job: dict[str, Any]) -> None:
+def _register_job(job: dict[str, Any]) -> dict[str, Any]:
     with state.lock:
         state.check_work_allowed()
+        fields = ("addr", "chat", "url", "kind", "quality", "audio_format", "ext", "delivery_method")
+        for existing in jobs().values():
+            if (existing.get("status") not in FINAL and access.job_allowed(existing) and
+                    all(existing.get(key, "chat" if key == "delivery_method" else None) == job.get(key, "chat" if key == "delivery_method" else None) for key in fields)):
+                return existing
         jobs()[job["id"]] = job
         try:
             state.save()
@@ -229,6 +240,7 @@ def _register_job(job: dict[str, Any]) -> None:
         # A saved handoff must not look like a safe-to-repeat failure.
         log.warning("job accounting failed: %s", type(exc).__name__)
     _wake.set()
+    return job
 
 
 def enqueue_file(chat_id: int, info: files.FileInfo, locale: str) -> tuple[dict[str, Any] | None, str]:
@@ -238,7 +250,7 @@ def enqueue_file(chat_id: int, info: files.FileInfo, locale: str) -> tuple[dict[
     try:
         job = _new_job(chat_id, "file", info.final_url, info.name, info.size, name=info.name, ext=info.ext, mime=info.mime,
                        label=files.describe(info.kind, locale), resumable=info.resumable, source_url=info.url, locale=locale)
-        _register_job(job)
+        job = _register_job(job)
         return job, ""
     finally:
         _release_admission(token)
@@ -335,7 +347,7 @@ def enqueue_media(chat_id: int, info: media.MediaInfo, kind: str, quality: int, 
     try:
         job = _new_job(chat_id, kind, info.webpage or info.url, info.title, estimate, quality=quality, audio_format=fmt,
                        ext=fmt, label=(tr(locale, "Audio", "Audio") if kind == "audio" else "Video"), duration=info.duration, locale=locale)
-        _register_job(job)
+        job = _register_job(job)
         return job, ""
     finally:
         _release_admission(token)
@@ -688,12 +700,64 @@ def _retained_progress(job: dict[str, Any], work: Path) -> int:
     return 0
 
 
+def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, interrupted: Callable[[], bool]) -> None:
+    """External output is never split, mailed or retried after uncertain handoff."""
+    _checkpoint(interrupted)
+    phase = job.get("delivery_phase")
+    if phase == "complete" and job.get("result_link") and job.get("sha") == digest:
+        update(job, status="done", done_at=time.time(), hold=False, todo=[])
+        return
+    if phase in {"started", "uncertain", "complete"}:
+        update(job, status="queued", hold=True, error="delivery_review")
+        return
+    limits = delivery_adapter.capabilities()
+    if not limits["link"] or size > limits["max_bytes"]:
+        update(job, status="queued", hold=True, error="delivery_unavailable")
+        return
+
+    def progress(phase: str, done: int, total: int) -> None:
+        _checkpoint(interrupted)
+        job["delivery_progress"] = max(0, min(int(done), size))
+        locale = job.get("locale", "es")
+        label = tr(locale, "Verificando", "Verifying") if phase == "verifying" else tr(locale, "Transfiriendo", "Transferring")
+        _status(job, label + " · " + human_size(job["delivery_progress"]))
+
+    # Persist intent BEFORE contacting the adapter. A crash cannot cause replay.
+    update(job, delivery_phase="started", status="packing", size=size, sha=digest, todo=[], parts=0)
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+                raise delivery_adapter.DeliveryError("delivery_source_changed")
+            result = delivery_adapter.transfer(handle, size=size, sha256=digest, cancelled=interrupted, progress=progress)
+        _checkpoint(interrupted)
+        with state.lock:
+            _checkpoint(interrupted)
+            update(job, result_link=result["url"], delivery_phase="complete", delivery_progress=size,
+                   status="done", done_at=time.time(), hold=False, error="", todo=[], parts=0)
+        _status(job, tr(job.get("locale", "es"), "Enlace listo", "Link ready"), timer=False)
+    except Exception:
+        # Never log provider errors or URLs, and never silently fall back to mail.
+        if job.get("status") == "cancelled":
+            update(job, delivery_phase="uncertain", error="delivery_review")
+        else:
+            update(job, delivery_phase="uncertain", status="queued", hold=True, error="delivery_review")
+
+
 def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
     stop = _stop_flags.setdefault(job["id"], threading.Event())
     owner = usage.job_owner(job)
     admitted = state.work_generation(owner) if generation is None else generation
     interrupted = lambda: stop.is_set() or not access.job_allowed(job) or state.work_interrupted(owner, admitted)
     _checkpoint(interrupted)
+    maximum = config.MAX_FILE_BYTES
+    if job.get("delivery_method", "chat") != "chat":
+        limits = delivery_adapter.capabilities()
+        if job.get("delivery_method") != "link" or not limits["link"]:
+            update(job, status="queued", hold=True, error="delivery_unavailable")
+            return
+        maximum = min(maximum, limits["max_bytes"])
     # Files may have disappeared after startup (for example on an ephemeral
     # runner). Protect any surviving packing artifacts before clearing them.
     try:
@@ -743,7 +807,7 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
             if not retained and job.get("range_unverified"):
                 update(job, range_unverified=False)
             files.download(job["url"], source, int(job.get("size_est") or 0), bool(job.get("resumable")), progress,
-                           interrupted, config.MAX_FILE_BYTES, integrity, config.MIN_FREE_DISK_BYTES)
+                           interrupted, maximum, integrity, config.MIN_FREE_DISK_BYTES)
             # Only a completed download gets this marker; partial range downloads
             # continue to use the existing resumable path instead.
             update(job, source_complete=source.name, source_complete_size=source.stat().st_size, source_complete_sha="")
@@ -770,7 +834,7 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
         quality = f"{job['quality']}p" if job["kind"] == "video" else f"{job['quality']}k"
         update(job, ext=ext, mime=mime, name=clean_filename(f"{job['title'][:90]} [{quality}].{ext}", "media"))
     size = source.stat().st_size
-    if size > config.MAX_FILE_BYTES:
+    if size > maximum:
         raise ValueError("too_large")
     digest = _sha256(source, interrupted)
     recorded_source_sha = str(job.get("source_complete_sha") or "")
@@ -778,6 +842,12 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
         # A same-sized local copy can still be corrupt. Keep it and every old
         # artifact for review rather than replacing either copy.
         update(job, status="queued", hold=True, error="source_preservation")
+        return
+    if job.get("delivery_method", "chat") != "chat":
+        if job.get("delivery_method") != "link":
+            update(job, status="queued", hold=True, error="delivery_method")
+            return
+        _prepare_link(job, source, size, digest, lambda: interrupted() or bool(job.get("hold")))
         return
     previous = job.get("sha")
     sent_before = int(job.get("sent") or 0)
@@ -918,6 +988,10 @@ def _interrupted_preparation(job: dict[str, Any]) -> None:
 
 
 def _error_text(code: str, locale: str) -> str:
+    if code == "delivery_review":
+        return tr(locale, "Entrega pendiente de revisión; no se repetirá automáticamente.", "Delivery needs review; it will not be repeated automatically.")
+    if code.startswith("delivery_"):
+        return tr(locale, "Entrega no disponible; se conservó el archivo.", "Delivery unavailable; the file was retained.")
     if code in {"bot_check", "private", "unavailable", "geo", "media_error", "too_large", "disk_full", "vault", "isolation_unavailable", "proxy_unavailable", "proxy_invalid", "http_forbidden", "rate_limited", "format_unavailable", "ffmpeg_missing", "javascript_missing"}:
         return media.describe_error(code, locale).removeprefix("⚠️ ")
     if code.startswith("http_"):
@@ -1082,6 +1156,9 @@ def _retry_with_smaller_parts(job: dict[str, Any], error: str) -> bool:
 
 
 def _send_one(job: dict[str, Any]) -> None:
+    if job.get("delivery_method", "chat") != "chat":
+        update(job, status="queued", hold=True, error="delivery_method")
+        return  # never deliver an external job as an attachment
     owner = usage.job_owner(job)
     with state.lock:
         generation = _delivery_generations.pop(str(job["id"]), state.work_generation(owner))

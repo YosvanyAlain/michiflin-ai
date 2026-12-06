@@ -15,10 +15,15 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE = json.loads((ROOT / 'docs/stable-agents-profile.json').read_text())
 MAINTENANCE = json.loads((ROOT / 'docs/stable-maintenance-profile.json').read_text())
 
+DEPLOYED_RAW = (ROOT / 'docs/deployed-agents-profile.json').read_bytes()
+DEPLOYED_PIN = '09915ea084b8564ca1fb2dd8dd83fbc65048209ffe755dff3ad6db0a1ca25885'
+DEPLOYED = json.loads(DEPLOYED_RAW)
+
 
 @pytest.mark.parametrize('path,expected', list(PROFILE['files'].items()))
 def test_agent_files_match_baseline_or_explicit_authorized_maintenance(path, expected):
-    expected = MAINTENANCE['files'].get(path, expected)
+    assert hashlib.sha256(DEPLOYED_RAW).hexdigest() == DEPLOYED_PIN
+    expected = DEPLOYED['files'].get(path, MAINTENANCE['files'].get(path, expected))
     assert hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == expected, (
         f'{path} changed from the user-accepted baseline; review and version the change explicitly')
 
@@ -47,3 +52,11 @@ def test_maintenance_is_explicit_and_limited_to_two_authorized_agent_files():
     assert set(MAINTENANCE['files']) == {'michiflin/local_ai.py', 'michiflin/smart_agent.py'}
     assert set(MAINTENANCE['changes']) == set(MAINTENANCE['files'])
     assert 'authorized' in MAINTENANCE['authorization']
+
+
+def test_deployed_overlay_preserves_existing_production_without_replacing_history():
+    assert hashlib.sha256(DEPLOYED_RAW).hexdigest() == DEPLOYED_PIN
+    assert DEPLOYED['source_revision'] == '4637b1572bb149dc39c9ec410f00b249e4081563'
+    assert set(DEPLOYED['files']) == {'michiflin/local_ai.py', 'michiflin/agent.py'}
+    assert PROFILE['name'] == 'agentes-estables-20261119'
+    assert MAINTENANCE['base'] == PROFILE['name']

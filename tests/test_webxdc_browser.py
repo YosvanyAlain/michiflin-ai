@@ -201,13 +201,17 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
     with tempfile.TemporaryDirectory(prefix="michiflin-browser-fixture-") as temporary:
         root = Path(temporary)
         is_recent = legacy_package == "recent"
+        is_stable = legacy_package == "stable"
         if legacy_package:
-            build = app_compat.recent_build if is_recent else app_compat.previous_build
+            build = app_compat.stable_v19_build if is_stable else app_compat.recent_build if is_recent else app_compat.previous_build
             if not build("fixture-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES):
                 raise ValueError("the previous package could not be verified")
         for name in miniapp.APP_FILES:
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             archive, replaced = (app_compat._RECENT, app_compat._RECENT_REPLACED) if is_recent else (app_compat._PREVIOUS, app_compat._REPLACED)
+            if is_stable:
+                archive = Path(app_compat.__file__).parent / "compat" / "stable-v19"
+                replaced = {str(p.relative_to(archive)) for p in archive.rglob("*") if p.is_file()}
             source = archive if legacy_package and name in replaced else miniapp.APP_DIR
             shutil.copy2(source / name, root / name)
         (root / "webxdc.js").write_text(BRIDGE, encoding="utf-8")
@@ -261,7 +265,7 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
                 browser = getattr(playwright, engine).launch(**({"args": ["--no-sandbox"]} if engine == "chromium" else {}))
                 page = browser.new_page(viewport=viewport, locale=language, has_touch=touch)
                 page.add_init_script(f"window.__fixtureAdmin = true; window.__realAccess = {str(real_access).lower()}; window.__realPersonal = {str(real_personal).lower()}; window.__realFilekit = {str(real_filekit).lower()}; window.__realDelivery = {str(bool(delivery_handler)).lower()}; window.__realOfficial = {str(bool(official_handler)).lower()};")
-                if not show_tour and not legacy_package:
+                if not show_tour and (not legacy_package or is_stable):
                     from michiflin import __version__ as _cur_ver
                     page.add_init_script(f"try{{if(localStorage.getItem('mf.tour_done')===null)localStorage.setItem('mf.tour_done','true');if(localStorage.getItem('mf.changelog.seen')===null)localStorage.setItem('mf.changelog.seen',JSON.stringify({_cur_ver!r}));}}catch(_){{}}")
                 if init_script:
@@ -269,7 +273,7 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(f"http://127.0.0.1:{server.server_port}/index.html", wait_until="domcontentloaded")
                 page.wait_for_function("window.__sentUpdates.some(x => x.payload?.op === 'hello')", timeout=10000)
-                if legacy_package:
+                if legacy_package and not is_stable:
                     page.locator(".intro-overlay").wait_for(state="visible", timeout=10000)
                     page.locator(".intro-overlay .btn.ghost").first.click()
                     page.locator(".intro-overlay").wait_for(state="detached", timeout=5000)
@@ -330,6 +334,7 @@ def install_live_frame_fixture(page) -> None:
       };
       go('live_web', { url: 'https://fixture.example/' });
     }""")
+    page.wait_for_function("window.liveWeb && viewReady()")
 
 
 @unittest.skipUnless(sync_playwright, "playwright is not installed")
@@ -349,7 +354,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 return future
 
         owner, epoch = "owner@example.org", "fixture-epoch"
-        old_build = app_compat.previous_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
+        old_build = app_compat.stable_v19_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
         self.assertTrue(old_build)
         entry = {"chat": 7, "addr": owner, "build": old_build, "epoch": epoch,
                  "locale": "es", "sent": time.time(), "serial": 0, "access_session": ""}
@@ -382,7 +387,6 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             for obj, name, value in (
                 (state, "data", synthetic_state), (state, "save", lambda: None),
                 (state, "maintenance_active", lambda: False), (state, "maintenance_interrupted", lambda _generation: False),
-                (state, "get_kill_switch", lambda _address: False), (state, "kill_generation", lambda _address: 0),
                 (state, "work_interrupted", lambda _address, _generation: False),
                 (state, "guard_work", lambda *_args: nullcontext()),
                 (config, "BOT_EPOCH", epoch), (config, "BOT_EPOCH_STRICT", True),
@@ -397,18 +401,18 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             ):
                 stack.enter_context(mock.patch.object(obj, name, value))
             with browser_fixture("es", {"width": 390, "height": 844}, engine="webkit", touch=True,
-                                 legacy_package=True, delivery_handler=delivery_handler) as (page, errors):
+                                 legacy_package="stable", delivery_handler=delivery_handler) as (page, errors):
                 self.assertEqual(sent, [])  # opening and hello are not consent
-                page.evaluate("go('settings')")
+                page.evaluate("go('settings',{section:'support'})")
                 request = page.get_by_role("button", name="Pedir app nueva", exact=True)
                 request.tap()
-                page.get_by_text("Cada instancia tiene almacenamiento independiente", exact=False).wait_for()
+                page.get_by_text(page.evaluate("t('reinstall_body')"), exact=False).wait_for()
                 self.assertEqual(sent, [])
                 page.get_by_role("button", name="Cancelar", exact=True).tap()
                 self.assertEqual(sent, [])
                 request.tap()
                 page.get_by_role("button", name="Enviar app nueva", exact=True).tap()
-                page.get_by_text("Listo: abre la app nueva", exact=False).wait_for()
+                page.get_by_text(page.evaluate("t('reinstall_sent')"), exact=False).wait_for()
                 self.assertEqual(len(sent), 1)
                 self.assertEqual(set(synthetic_state["apps"]), {"100", "201"})
                 self.assertEqual(synthetic_state["apps"]["100"], original_entry)
@@ -429,23 +433,22 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             with self.subTest(language=language), browser_fixture(language, viewport) as (page, errors):
                 page.emulate_media(reduced_motion="reduce")
                 self.assertEqual(page.locator(".home-carousel").count(), 1)
-                self.assertEqual(page.locator(".home-banner-controls button").count(), 3)
+                self.assertEqual(page.locator(".home-banner-controls button").count(), 2)
                 self.assertEqual(page.locator('.activity-hero [data-restart-countdown]').count(), 1)
                 self.assertEqual(page.locator('.home-status [data-restart-countdown]').count(), 0)
-                rate_name = "Tasas de cambio" if language == "es" else "Exchange rates"
                 weather_name = "Clima" if language == "es" else "Weather"
-                page.locator(".home-banner-controls").get_by_role("button", name=rate_name).click()
-                self.assertTrue(page.locator(".home-banner-slot .rate-banner").is_visible())
+                self.assertEqual(page.locator('.rate-banner').count(), 0)
                 page.locator(".home-banner-controls").get_by_role("button", name=weather_name).click()
                 self.assertTrue(page.locator(".home-banner-slot .weather-banner").is_visible())
-                self.assertIn("Aún no hay datos guardados" if language == "es" else "No saved weather yet",
+                self.assertIn("Elige tu ciudad" if language == "es" else "Choose your city",
                               page.locator(".home-banner-slot .weather-banner").inner_text())
                 self.assertNotIn("La Habana", page.locator(".home-banner-slot .weather-banner").inner_text())
                 screenshot_if_requested(page, language + "-home-weather-empty")
                 page.locator(".home-banner-slot .weather-banner").click()
                 self.assertEqual(page.evaluate("current.view"), "weather")
-                self.assertTrue(page.get_by_text("no se usa la ubicación del dispositivo" if language == "es" else "device location is not used", exact=False).is_visible())
-                city = page.get_by_placeholder("Ciudad" if language == "es" else "City")
+                page.locator('#view details').evaluate_all('els=>els.forEach(el=>el.open=true)')
+                self.assertEqual(page.locator('input[autocomplete="off"]').count(), 1)
+                city = page.get_by_placeholder(page.evaluate("t('weather_placeholder')"))
                 city.fill("La Habana, Cuba")
                 city.press("Enter")
                 page.locator(".weather-temp").wait_for()
@@ -486,7 +489,6 @@ class WebXDCBrowserSmoke(unittest.TestCase):
 
     def test_home_carousel_rotates_without_extra_weather_queries(self) -> None:
         with browser_fixture("es", {"width": 390, "height": 844}) as (page, errors):
-            page.wait_for_function("document.querySelector('.home-banner-controls [aria-current=true]')?.getAttribute('aria-label') === 'Tasas de cambio'", timeout=11000)
             page.wait_for_function("document.querySelector('.home-banner-controls [aria-current=true]')?.getAttribute('aria-label') === 'Clima'", timeout=11000)
             self.assertEqual(page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'weather').length"), 0)
             self.assertEqual(errors, [])
@@ -556,13 +558,13 @@ class WebXDCBrowserSmoke(unittest.TestCase):
         ):
             with self.subTest(language=language, engine=engine, viewport=viewport), browser_fixture(language, viewport, engine=engine) as (page, errors):
                 install_live_frame_fixture(page)
-                page.get_by_role("button", name="Iniciar navegador" if language == "es" else "Start browser").click()
+                page.get_by_role("button", name="Iniciar" if language == "es" else "Start").click()
                 page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 480")
                 box, image = page.locator(".live-screen-box"), page.locator(".live-screen")
                 self.assertLessEqual(box.evaluate("e => e.scrollHeight - e.clientHeight"), 1,
                                      "100% frame is clipped by an inner vertical scroller")
-                switch_label = ("Deslizar en la vista para mover la página" if language == "es"
-                                else "Swipe on the view to scroll the page")
+                switch_label = ("Deslizar página" if language == "es"
+                                else "Swipe page")
                 page.locator('.live-extra-controls > summary').click()
                 swipe = page.get_by_label(switch_label)
                 swipe.check()
@@ -586,7 +588,8 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 self.assertFalse(any(item.get("action") == "click" for item in actions))
                 page.wait_for_function("window.liveWeb.ready && !window.liveWeb.pending")
                 swipe.uncheck()
-                page.locator('.live-session-options > summary').click()
+                page.locator('.live-extra-controls').evaluate('el=>el.open=true')
+                page.locator('.live-session-options').evaluate('el=>el.open=true')
                 page.locator(".live-zoom").get_by_role("tab", name="150%").click()
                 self.assertGreater(box.evaluate("e => e.scrollHeight - e.clientHeight"), 0)
                 self.assertEqual(errors, [])
@@ -596,16 +599,16 @@ class WebXDCBrowserSmoke(unittest.TestCase):
         # the webpage/realtime peer is still a local synthetic fixture.
         with browser_fixture("es", {"width": 360, "height": 640}, touch=True) as (page, errors):
             install_live_frame_fixture(page)
-            page.get_by_role("button", name="Iniciar navegador").click()
+            page.get_by_role("button", name="Iniciar").click()
             page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 480")
             page.locator(".live-screen-box:not([aria-busy])").wait_for()
             page.locator('.live-extra-controls > summary').click()
-            swipe = page.get_by_label("Deslizar en la vista para mover la página")
+            swipe = page.get_by_label("Deslizar página")
             swipe.check()
             image = page.locator(".live-screen")
             image.scroll_into_view_if_needed()
             rect = image.bounding_box()
-            x, y = rect["x"] + rect["width"] * .5, min(490, max(220, rect["y"] + 250))
+            x, y = rect["x"] + rect["width"] * .5, rect["y"] + rect["height"] * .85
             cdp = page.context.new_cdp_session(page)
             cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 0}]})
             for dy in (20, 45, 70, 100):
@@ -631,11 +634,11 @@ class WebXDCBrowserSmoke(unittest.TestCase):
         for engine in ("chromium", "webkit"):
             with self.subTest(engine=engine), browser_fixture("es", {"width": 360, "height": 640}, engine=engine, touch=True) as (page, errors):
                 install_live_frame_fixture(page)
-                page.get_by_role("button", name="Iniciar navegador").tap()
+                page.get_by_role("button", name="Iniciar").tap()
                 page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 480")
                 page.locator(".live-screen-box:not([aria-busy])").wait_for()
                 page.locator('.live-extra-controls > summary').click()
-                page.get_by_label("Deslizar en la vista para mover la página").check()
+                page.get_by_label("Deslizar página").check()
                 image = page.locator(".live-screen")
                 image.scroll_into_view_if_needed()
                 rect = image.bounding_box()
@@ -677,7 +680,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
     def test_live_does_not_apply_a_press_started_while_a_frame_was_pending(self) -> None:
         with browser_fixture("es", {"width": 360, "height": 640}) as (page, errors):
             install_live_frame_fixture(page)
-            page.get_by_role("button", name="Iniciar navegador").click()
+            page.get_by_role("button", name="Iniciar").click()
             page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 480")
             page.locator(".live-screen-box:not([aria-busy])").wait_for()
             page.evaluate("window.__testLiveDelay = 700")
@@ -701,10 +704,11 @@ class WebXDCBrowserSmoke(unittest.TestCase):
     def test_live_change_mode_requires_confirmation_and_restart(self) -> None:
         with browser_fixture("es", {"width": 360, "height": 640}) as (page, errors):
             install_live_frame_fixture(page)
-            page.get_by_role("button", name="Iniciar navegador").click()
+            page.get_by_role("button", name="Iniciar").click()
             page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 480")
+            page.locator('.live-extra-controls').evaluate('el=>el.open=true')
             page.locator('.live-session-options > summary').click()
-            human = page.get_by_role("tab", name="Gráfico temporal")
+            human = page.get_by_role("tab", name="Humano")
             self.assertFalse(human.is_disabled(), "mode change must not silently become unusable")
             human.click()
             page.get_by_role("button", name="Cancelar", exact=True).click()
@@ -715,8 +719,8 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             page.wait_for_function("window.__testLiveActions.some(x => x.action === 'close')")
             page.wait_for_function("window.liveWeb.browser === 'human' && !window.liveWeb.channel")
             self.assertEqual(human.get_attribute("aria-selected"), "true")
-            self.assertTrue(page.get_by_role("button", name="Iniciar navegador").is_visible())
-            page.get_by_role("button", name="Iniciar navegador").click()
+            self.assertTrue(page.get_by_role("button", name="Iniciar").is_visible())
+            page.get_by_role("button", name="Iniciar").click()
             page.wait_for_function("window.__testLiveActions.some(x => x.t === 'start' && x.browser === 'human')")
             self.assertEqual(errors, [])
 
@@ -734,11 +738,12 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                   };
                   go('live_web', {name:'Fixture', url:'https://fixture.example'});
                 }""")
-                page.locator('.live-session-options > summary').click()
-                page.get_by_role("tab", name="Gráfico temporal" if language == "es" else "Temporary graphical").click()
-                start = page.get_by_role("button", name="Iniciar navegador" if language == "es" else "Start browser")
+                page.locator('.live-extra-controls').evaluate('el=>el.open=true')
+                page.locator('.live-session-options').evaluate('el=>el.open=true')
+                page.get_by_role("tab", name="Humano" if language == "es" else "Human").click()
+                start = page.get_by_role("button", name="Iniciar" if language == "es" else "Start")
                 start.click()
-                message = "No se pudo comprobar la dirección" if language == "es" else "The address could not be verified"
+                message = "Aún no hay dirección lista" if language == "es" else "No address is ready yet"
                 page.get_by_text(message, exact=False).wait_for()
                 self.assertTrue(start.is_enabled())
                 self.assertFalse(page.evaluate("!!window.liveWeb.channel"))
@@ -749,7 +754,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
         # iOS device, and the realtime peer is intentionally a synthetic stub.
         with browser_fixture("es", {"width": 390, "height": 844}, engine="webkit", touch=True) as (page, errors):
             install_live_frame_fixture(page)
-            page.get_by_role("button", name="Iniciar navegador").tap()
+            page.get_by_role("button", name="Iniciar").tap()
             page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 480")
             page.locator(".live-screen-box:not([aria-busy])").wait_for()
             image = page.locator(".live-screen")
@@ -759,8 +764,9 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             page.wait_for_function("window.__testLiveActions.some(x => x.action === 'click')")
             page.wait_for_function("window.liveWeb.ready && !window.liveWeb.pending")
             page.locator(".live-screen-box:not([aria-busy])").wait_for()
+            page.locator('.live-extra-controls').evaluate('el=>el.open=true')
             page.locator('.live-session-options > summary').click()
-            human = page.get_by_role("tab", name="Gráfico temporal")
+            human = page.get_by_role("tab", name="Humano")
             self.assertFalse(human.is_disabled())
             human.tap()
             page.get_by_role("button", name="Cancelar", exact=True).tap()
@@ -769,7 +775,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             page.locator("#sheet .btn.danger").tap()
             page.wait_for_function("window.liveWeb.browser === 'human' && !window.liveWeb.channel")
             self.assertEqual(human.get_attribute("aria-selected"), "true")
-            page.get_by_role("button", name="Iniciar navegador").tap()
+            page.get_by_role("button", name="Iniciar").tap()
             page.wait_for_function("window.__testLiveActions.some(x => x.t === 'start' && x.browser === 'human')")
             self.assertEqual(errors, [])
 
@@ -808,52 +814,54 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                   go('results', {q:'fixture video', engine:'web'});
                 }""")
                 page.get_by_role("button", name="Abrir en Live" if language == "es" else "Open in Live").click(timeout=15000)
-                page.locator('.live-session-options > summary').click()
+                page.locator('.live-extra-controls').evaluate('el=>el.open=true')
+                page.locator('.live-session-options').evaluate('el=>el.open=true')
                 page.evaluate("""() => {
                   Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText:() => Promise.reject(new Error('blocked'))}});
                   document.execCommand = () => false;
                 }""")
                 page.get_by_role("button", name="Copiar enlace" if language == "es" else "Copy link").click()
                 page.get_by_text("No se pudo copiar" if language == "es" else "Could not copy", exact=False).wait_for()
-                settings = page.get_by_text("Calidad y actualización" if language == "es" else "Quality and refresh")
+                settings = page.get_by_text("Opciones de vista" if language == "es" else "View options")
                 self.assertEqual(page.evaluate("window.liveWeb.detail"), "economy")
                 settings.click()
-                auto_name = "Actualizar cada 5 s (usa datos; no es video)" if language == "es" else "Refresh every 5 s (uses data; not video)"
+                auto_name = "Autoactualizar" if language == "es" else "Auto-refresh"
                 self.assertTrue(page.get_by_label(auto_name).is_disabled())
-                page.get_by_role("tab", name="Menos datos" if language == "es" else "Less data").click()
+                page.get_by_role("tab", name="Rápida" if language == "es" else "Economy").click()
                 self.assertEqual(page.evaluate("window.liveWeb.detail"), "economy")
-                page.get_by_role("tab", name="Más nitidez" if language == "es" else "Sharper").click()
+                page.get_by_role("tab", name="Nítida" if language == "es" else "Sharp").click()
                 settings.click()
                 self.assertEqual(page.evaluate("window.liveWeb.browser"), "graphical_saved")
-                mode = page.get_by_role("tab", name="Gráfico temporal" if language == "es" else "Temporary graphical")
+                mode = page.get_by_role("tab", name="Humano" if language == "es" else "Human")
                 mode.click()
                 self.assertEqual(page.evaluate("window.liveWeb.browser"), "human")
-                self.assertTrue(page.get_by_text("no carga ni borra" if language == "es" else "does not load or delete", exact=False).is_visible())
-                page.get_by_role("button", name="Iniciar navegador" if language == "es" else "Start browser").click()
+                self.assertTrue(page.get_by_text(page.evaluate("t('live_mode_human_hint')"), exact=False).is_visible())
+                page.get_by_role("button", name="Iniciar" if language == "es" else "Start").click()
                 page.wait_for_function("document.querySelector('.live-screen')?.naturalWidth === 960")
                 self.assertFalse(mode.is_disabled())  # changing mode now requires an explicit close confirmation
                 self.assertEqual(mode.get_attribute("aria-selected"), "true")
                 self.assertTrue(page.evaluate("window.__liveActions.some(x => x.t === 'start' && x.browser === 'human')"))
-                page.locator('.live-extra-controls > summary').click()
+                page.locator('.live-extra-controls').evaluate('el=>el.open=true')
                 self.assertFalse(page.get_by_role("button", name="Guardar sesión" if language == "es" else "Save session").is_visible())
-                self.assertFalse(page.get_by_role("button", name="Descargar este video" if language == "es" else "Download this video").is_visible())
-                close_window = page.get_by_role("button", name="Cerrar ventana actual" if language == "es" else "Close current window")
+                self.assertFalse(page.get_by_role("button", name="Descargar captura" if language == "es" else "Download capture").is_visible())
+                page.locator('.live-extra-controls details').evaluate_all('els=>els.forEach(el=>el.open=true)')
+                close_window = page.get_by_role("button", name="Cerrar ventana" if language == "es" else "Close window")
                 self.assertTrue(close_window.is_visible())
                 close_window.click()
-                self.assertTrue(page.get_by_text("se perderá la sesión temporal" if language == "es" else "temporary session is lost", exact=False).is_visible())
+                self.assertTrue(page.get_by_text(page.evaluate("t('live_human_close_window_q')"), exact=False).is_visible())
                 page.locator(".btn.danger").click()
                 page.wait_for_function("window.__liveActions.some(x => x.action === 'key' && x.key === 'CloseWindow')")
                 page.wait_for_function("window.liveWeb.ready && !window.liveWeb.pending")
                 page.wait_for_function("document.querySelector('.live-navigation')?.getBoundingClientRect().top < 150")
-                self.assertTrue(page.get_by_role("button", name="Cerrar navegador" if language == "es" else "Close browser").is_visible())
+                self.assertTrue(page.get_by_role("button", name="Cerrar" if language == "es" else "Close", exact=True).first.is_visible())
                 self.assertLess(page.locator(".live-screen-box").bounding_box()["y"], 250)
                 route_label = page.locator(".live-route")
                 self.assertIn("proxy configurado" if language == "es" else "proxy configured", route_label.inner_text().lower())
                 self.assertNotIn("127.0.0.1", route_label.inner_text())
-                refresh = page.get_by_role("button", name="Actualizar vista" if language == "es" else "Refresh view")
+                refresh = page.get_by_role("button", name="Recargar" if language == "es" else "Reload", exact=True)
                 page.evaluate("window.__proxyWarning = 'proxy_unavailable'")
                 refresh.click()
-                page.get_by_text("No se usó salida directa" if language == "es" else "Direct access was not used", exact=False).wait_for()
+                page.get_by_text(page.evaluate("t('live_proxy_unavailable')"), exact=False).wait_for()
                 page.evaluate("window.__proxyWarning = ''; window.__liveRoute = 'direct'")
                 refresh.click()
                 page.get_by_text("Salida: directa, sin proxy." if language == "es" else "Route: direct, no proxy.").wait_for()
@@ -875,14 +883,15 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 click = page.evaluate("window.__liveActions.filter(x => x.action === 'click').at(-1)")
                 self.assertAlmostEqual(click["x"], expected_x, delta=1)
                 self.assertAlmostEqual(click["y"], expected_y, delta=1)
-                page.get_by_text("Calidad y actualización" if language == "es" else "Quality and refresh").click()
-                page.get_by_role("tab", name="Menos datos" if language == "es" else "Less data").click()
+                page.locator('.live-session-options').evaluate('el=>el.open=true')
+                page.get_by_text("Opciones de vista" if language == "es" else "View options").evaluate('el=>el.parentElement.open=true')
+                page.get_by_role("tab", name="Rápida" if language == "es" else "Economy").click()
                 page.wait_for_function("window.__liveActions.some(x => x.action === 'frame' && x.detail === 'economy')")
                 page.wait_for_function("window.liveWeb.ready && !window.liveWeb.pending")
-                input_address = page.get_by_placeholder("Dirección HTTPS del mismo sitio" if language == "es" else "HTTPS address on this site")
+                input_address = page.get_by_placeholder("Dirección HTTPS" if language == "es" else "HTTPS address")
                 input_address.fill("https://facebook.com/")
                 input_address.press("Enter")
-                page.get_by_text("solo acepta direcciones del mismo sitio" if language == "es" else "only accepts addresses on the same site", exact=False).wait_for()
+                page.get_by_text(page.evaluate("t('live_same_site')"), exact=False).wait_for()
                 self.assertFalse(page.evaluate("window.__liveActions.some(x => x.action === 'goto')"))
                 input_address.fill("https://www.tiktok.com/@sample/video/67890")
                 input_address.press("Enter")
@@ -890,7 +899,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 page.wait_for_function("window.liveWeb.ready && !window.liveWeb.pending")
                 # Capture an actual pointer path on the zoomed view; the app must
                 # send exactly one drag, never a synthetic second click.
-                gesture_label = "Mantener o arrastrar en la vista" if language == "es" else "Hold or drag on the view"
+                gesture_label = page.evaluate("t('live_gesture')")
                 gesture = page.get_by_label(gesture_label, exact=False)
                 gesture.check()
                 before_clicks = page.evaluate("window.__liveActions.filter(x => x.action === 'click').length")
@@ -910,16 +919,16 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 self.assertGreater(drag["points"][-1]["x"], drag["points"][0]["x"])
                 self.assertGreater(drag["points"][-1]["ms"], 0)
                 self.assertEqual(page.evaluate("window.__liveActions.filter(x => x.action === 'click').length"), before_clicks)
-                self.assertIn("no es el saldo" if language == "es" else "not your carrier balance", page.locator(".live-traffic").inner_text())
+                self.assertIn("no tu saldo" if language == "es" else "not your plan", page.locator(".live-traffic").inner_text())
                 gesture.uncheck()
                 page.get_by_role("button", name="Tecla Espacio" if language == "es" else "Key Space").click()
                 page.wait_for_function("window.__liveActions.some(x => x.action === 'key' && x.key === 'Space')")
                 page.wait_for_function("window.liveWeb.ready && !window.liveWeb.pending")
                 frames_before_auto = page.evaluate("window.__liveActions.filter(x => x.action === 'frame').length")
-                page.get_by_label("Actualizar cada 5 s (usa datos; no es video)" if language == "es" else "Refresh every 5 s (uses data; not video)").check()
+                page.get_by_label("Autoactualizar" if language == "es" else "Auto-refresh").check()
                 page.wait_for_function("n => window.__liveActions.filter(x => x.action === 'frame').length > n", arg=frames_before_auto, timeout=9000)
                 screenshot_if_requested(page, f"navegador-{language}")
-                page.get_by_label("Actualizar cada 5 s (usa datos; no es video)" if language == "es" else "Refresh every 5 s (uses data; not video)").uncheck()
+                page.get_by_label("Autoactualizar" if language == "es" else "Auto-refresh").uncheck()
                 self.assertEqual(errors, [])
 
     def test_notes_are_labelled_and_long_text_wraps_in_both_languages(self) -> None:
@@ -976,7 +985,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 self.assertEqual(sent, "agent")
                 page.get_by_role("tab", name="Con IA / API" if language == "es" else "With AI / API").click()
                 page.locator("#view .intro").wait_for(state="visible")
-                self.assertIn("no inicia" if language == "es" else "cannot log in", page.locator("#view .intro").inner_text().lower())
+                self.assertIn("configuración" if language == "es" else "configuration", page.locator("#view .intro").inner_text().lower())
                 self.assertEqual(page.get_by_text("free-mode question").count(), 0)
                 screenshot_if_requested(page, language + "-new-agent")
                 page.locator("#view textarea").fill("Weather in Havana")
@@ -1062,12 +1071,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 self.assertEqual(page.evaluate("current.view"), "reader")
                 self.assertEqual(page.evaluate("current.params.url"), "https://example.org/?query=1#section")
                 page.locator('.tab[data-tab="home"]:visible').click()
-                home_search = page.get_by_placeholder("Buscar o pegar un enlace" if language == "es" else "Search or paste a link")
-                home_search.fill("example.org/?from=home")
-                home_search.press("Enter")
-                page.locator("#sheet").get_by_role("button", name=live_label).click()
-                self.assertEqual(page.evaluate("current.view"), "live_web")
-                self.assertEqual(page.evaluate("current.params.url"), "https://example.org/?from=home")
+                self.assertEqual(page.locator('.searchbox').count(), 0)
                 self.assertFalse(page.evaluate("window.__sentUpdates.some(x => ['youtube_account','facebook_account','tiktok_account'].includes(x.payload?.op))"))
                 self.assertEqual(errors, [])
 
@@ -1092,23 +1096,8 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 sent_modes = page.evaluate("window.__sentUpdates.filter(x => ['kill_switch','nauta_strict'].includes(x.payload?.op)).length")
                 self.assertEqual(sent_modes, 0, "opening settings must not send mode operations")
                 self.assertEqual(page.get_by_role("button", name="Estado" if language == "es" else "Status", exact=True).count(), 0)
-                toggle = page.locator('#view .mode-killswitch button[aria-pressed]')
-                toggle.wait_for(state="visible")
-                self.assertEqual(toggle.get_attribute("aria-pressed"), "true")
-                self.assertIn("ACTIVADO" if language == "es" else "ON", page.locator('#view .mode-killswitch [role="status"]').inner_text())
-                self.assertIn("3 MB", page.locator("#view .mode-nauta").inner_text())
-                screenshot_if_requested(page, language + "-settings-modes")
-                toggle.click()
-                self.assertTrue(toggle.is_disabled(), "prevent double clicks while waiting for the backend")
-                page.wait_for_function("document.querySelector('#view .mode-killswitch button[aria-pressed]')?.getAttribute('aria-pressed') === 'false'")
-
-                # The remote side may apply the change even when its response is lost.
-                page.evaluate("window.__failNext.kill_switch = 1")
-                page.locator('#view .mode-killswitch button[aria-pressed]').click()
-                page.locator('#view .mode-grid .failure').wait_for(state="visible")
-                self.assertEqual(page.locator('#view .mode-killswitch button[aria-pressed]').count(), 0, "unknown state must not be rendered as OFF")
-                page.locator('#view .mode-grid .failure button').click()
-                page.wait_for_function("document.querySelector('#view .mode-killswitch button[aria-pressed]')?.getAttribute('aria-pressed') === 'true'")
+                self.assertEqual(page.locator('#view .mode-killswitch,.mode-nauta').count(), 0)
+                self.assertEqual(page.evaluate("window.__sentUpdates.filter(x=>['kill_switch','nauta_strict'].includes(x.payload?.op)).length"), 0)
 
                 page.locator('.tab[data-tab="apps"]:visible').click()
                 page.locator(".tile-health").click()
@@ -1227,6 +1216,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
     def test_unavailable_coder_selection_requires_an_explicit_new_choice(self) -> None:
         for language, viewport in (("es", {"width": 390, "height": 844}), ("en", {"width": 1280, "height": 800})):
             with self.subTest(language=language), browser_fixture(language, viewport) as (page, errors):
+                page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
                 self.assertEqual(page.locator("html").get_attribute("lang"), language)
                 page.evaluate("prefs.coderModel = 'retired:model'")
                 page.locator('.tab[data-tab="ai"]:visible').click()
@@ -1247,6 +1237,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
     def test_oversized_coder_project_is_kept_and_never_sent_as_empty(self) -> None:
         for language in ("es", "en"):
             with self.subTest(language=language), browser_fixture(language, {"width": 390, "height": 844}) as (page, errors):
+                page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
                 page.evaluate("""() => {
                   const project = coder.get();
                   project.files = [{path:'important.txt', text:'x'.repeat(560000)}];
@@ -1262,6 +1253,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
     def test_incomplete_coder_response_preserves_original_project(self) -> None:
         for language in ("es", "en"):
             with self.subTest(language=language), browser_fixture(language, {"width": 390, "height": 844}) as (page, errors):
+                page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
                 actual = page.evaluate("""() => {
                   const project = coder.get();
                   project.files = [{path:'a.txt',text:'original'},{path:'b.txt',text:'keep'}];
@@ -1468,6 +1460,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
 
     def test_large_coder_request_uses_bounded_multipart(self) -> None:
         with browser_fixture("en", {"width": 390, "height": 844}) as (page, errors):
+            page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
             sent = page.evaluate("""() => {
               const p = coder.get(); p.files = [{path:'a.txt', text:'á'.repeat(70000)}]; coder.set(p);
               return coderSend('continue');
@@ -1503,11 +1496,13 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                     # chromium-headless-shell even when the full browser is absent.
                     browser = playwright.chromium.launch(args=["--no-sandbox"])
                     page = browser.new_page(viewport={"width": 390, "height": 844})
+                    page.add_init_script("localStorage.setItem('mf.tour_done','true');localStorage.setItem('mf.changelog.seen',JSON.stringify('6.2.3:v19'))")
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(f"http://127.0.0.1:{server.server_port}/index.html", wait_until="domcontentloaded")
                     page.wait_for_function("document.querySelector('#title')?.textContent.length > 0", timeout=15000)
                     page.wait_for_function("window.__sentUpdates.some(x => x.payload?.op === 'hello')", timeout=10000)
-                    page.wait_for_function("cache.at > 0 && !syncing")
+                    page.wait_for_function("cache.at > 0 && !syncing && window.__michiflinStartupDone === true")
+                    page.evaluate("() => {if (!document.querySelector('#sheet').hidden) closeSheet()}")
                     self.assertEqual(page.locator(".intro-overlay,#splash").count(), 0)
 
                     for tab in ("ai", "web", "apps", "downloads"):

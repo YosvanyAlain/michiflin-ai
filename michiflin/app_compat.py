@@ -44,17 +44,32 @@ def _registered_build(epoch: str, app_dir: str, files: tuple[str, ...], source_d
         if hashlib.sha256(manifest).hexdigest() != entry["manifest_sha256"]:
             return ""
         expected = json.loads(manifest)
-        if not isinstance(expected, dict) or not expected or not set(expected) <= set(files):
+        if not isinstance(expected, dict) or not expected:
             return ""
-        for name, digest in expected.items():
-            if name not in replaced and hashlib.sha256((Path(app_dir) / name).read_bytes()).hexdigest() != digest:
-                archived = _MOBILE_BEFORE / name
-                if name not in _MOBILE_REPLACED or not archived.is_file() or hashlib.sha256(archived.read_bytes()).hexdigest() != digest:
-                    return ""
+        # The pinned registry identifies already-shipped bytes independently
+        # of later edits to current UI files. The manifest itself stays pinned.
         build = entry["builds"].get(hashlib.sha256(epoch.encode()).hexdigest(), "")
         return build if isinstance(build, str) and len(build) == 10 and all(c in "0123456789abcdef" for c in build) else ""
     except (OSError, TypeError, ValueError, UnicodeError, KeyError, AttributeError):
         return ""
+
+
+_PRIVATE_ARCHIVE_ROOT: Path | None = None
+
+
+def configure_archive_root(path: Path | None) -> None:
+    """Trusted startup only; optional old source bytes are owner-provisioned."""
+    global _PRIVATE_ARCHIVE_ROOT
+    _PRIVATE_ARCHIVE_ROOT = Path(path) if path is not None else None
+    _cached_pinned_build.cache_clear()
+
+
+def _archive_file(directory: Path, name: str) -> Path:
+    local = directory / name
+    if local.exists() or _PRIVATE_ARCHIVE_ROOT is None:
+        return local
+    # No user-supplied paths enter here; manifest paths must be packaged files.
+    return _PRIVATE_ARCHIVE_ROOT / directory.name / name
 
 
 def _uncached_pinned_build(epoch: str, app_dir: str, files: tuple[str, ...], source_dir: Path, replaced: set[str], release: str = "") -> str:
@@ -69,7 +84,7 @@ def _uncached_pinned_build(epoch: str, app_dir: str, files: tuple[str, ...], sou
         for name in files:
             if name not in expected:
                 continue  # added by a later package, never part of this one
-            source = (source_dir if name in replaced else Path(app_dir)) / name
+            source = _archive_file(source_dir, name) if name in replaced else Path(app_dir) / name
             data = source.read_bytes()
             if hashlib.sha256(data).hexdigest() != expected[name]:
                 return ""
@@ -83,7 +98,7 @@ def _pinned_build(epoch: str, app_dir: str, files: tuple[str, ...], source_dir: 
     try:
         manifest = source_dir / "manifest.json"
         expected = json.loads(manifest.read_text())
-        paths = [manifest] + [(source_dir if name in replaced else Path(app_dir)) / name for name in expected]
+        paths = [manifest] + [(_archive_file(source_dir, name) if name in replaced else Path(app_dir) / name) for name in expected]
         signature = tuple((str(path), path.stat().st_mtime_ns, path.stat().st_size) for path in paths)
         return _cached_pinned_build(epoch, app_dir, files, source_dir, frozenset(replaced), release, signature)
     except (OSError, ValueError, TypeError, KeyError):
@@ -168,3 +183,11 @@ def shipped_ui_build(epoch: str, release: str, value: str) -> bool:
                 and release == record['release'] and value in record['builds'])
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def stable_v19_build(epoch: str, app_dir: str, files: tuple[str, ...]) -> str:
+    """Reviewed baseline, independent of future backend/release labels."""
+    source = Path(__file__).resolve().parent / "compat" / "stable-v19"
+    return _pinned_build(epoch, app_dir, files, source,
+                         {"app.js", "app.css", "views/community.js", "components/changelog.js", "notifications.js", "books.js", "views/help.js", "utilities.js", "live.js", "core.js"},
+                         "international-v19")

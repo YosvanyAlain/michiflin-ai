@@ -3,7 +3,7 @@
 /* ==========================================================================
    Help center view ("Ayuda") — modular view (Wave 8)
    ========================================================================== */
-var HELP_TOPICS = [["how", "info"], ["ai", "ai"], ["web", "web"], ["rates", "rates"], ["coder", "code"], ["downloads", "downloads"], ["join", "join"], ["save", "bolt"], ["privacy", "shield"]];
+var HELP_TOPICS = [["how", "info"], ["ai", "ai"], ["web", "web"], ["coder", "code"], ["downloads", "downloads"], ["join", "join"], ["save", "bolt"], ["privacy", "shield"]];
 
 function registerHelpView() {
   if (typeof VIEWS === "undefined") return;

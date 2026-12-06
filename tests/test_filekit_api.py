@@ -183,8 +183,8 @@ class FileKitApiTests(unittest.TestCase):
             call = enqueue.call_args
             self.assertEqual(call.args[0], 31)
             self.assertEqual(call.args[2:], ("doc.txt", 5, "text/plain", "es", 4))
-        with self.assertRaisesRegex(miniapp.AppError, "divídela"):
-            self.call("prepare_import", folder="", name="muy-grande", size=21 * 1024 * 1024)
+        with mock.patch.object(state, "setting", return_value=20), self.assertRaisesRegex(miniapp.AppError, "divídela"):
+            self.call("prepare_import", folder="", name="muy-grande", size=21 * 1024 * 1024, secret=seal("a" * 64))
         with self.assertRaisesRegex(miniapp.AppError, "contraseña"):
             self.call("archive_create", paths=["/doc.txt"], name="x.zip", format="zip", password="not-allowed")
 

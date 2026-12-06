@@ -878,6 +878,7 @@ window.CommunityApp = (() => {
             replyBtn.disabled = true;
             try {
               await bridge.call("feedback", { do: "reply", id: tk.id, text: v });
+              toast(es ? "Respuesta guardada" : "Reply saved", "ok");
               loadTickets();
             } catch (e) { toast(e.message || "Error", "bad"); }
             finally { replyBtn.disabled = false; }
@@ -901,7 +902,7 @@ window.CommunityApp = (() => {
           },
         }, icon("trash")) : null;
 
-        return h("article", { class: "card fb-card", "data-cat": cm.id },
+        const content = h("article", { class: "card fb-card", "data-cat": cm.id },
           h("div", { class: "fb-head" },
             h("span", { class: "chip subtle" }, tk.id),
             h("span", { class: "fb-cat-tag", "data-cat": cm.id }, icon(cm.glyph), t(cm.key)),
@@ -911,17 +912,48 @@ window.CommunityApp = (() => {
               tk.status === "open" ? t("comm_fb_status_open") : t("comm_fb_status_closed")),
             h("small", { class: "muted", style: "margin-left:auto" }, fmtDate(tk.at))),
           h("p", { class: "comm-text" }, tk.text),
-          ...(tk.replies || []).map(rp => h("div", { class: "fb-reply" + (rp.by === "admin" ? " is-admin" : "") },
+          ...(tk.replies || []).map((rp, index) => h("div", { class: "fb-reply" + (rp.by === "admin" ? " is-admin" : "") },
             h("div", { class: "fb-reply-head" },
               rp.by === "admin" ? icon("shield") : icon("user"),
               h("b", {}, rp.by === "admin" ? "Admin" : `@${rp.alias}`),
-              h("small", { class: "muted" }, "· " + fmtDate(rp.at))),
+              h("small", { class: "muted" }, "· " + fmtDate(rp.at)),
+              ((rp.by === "admin") === isAdmin) ? h("small", { class: "muted" },
+                Number(tk.recipient_read_revision || 0) >= Number(rp.revision || index + 2)
+                  ? (es ? "Leído" : "Read") : (es ? "Guardado" : "Saved")) : null),
             h("p", { class: "comm-text" }, rp.text))),
           tk.can_reply
             ? h("div", { class: "fb-actions" },
                 h("div", { class: "fb-reply-field" }, replyInput),
                 replyBtn, statusBtn, delBtn)
             : (isAdmin ? h("div", { class: "fb-actions" }, statusBtn, delBtn) : null));
+        const unread = h("span", { class: "chip info", hidden: !tk.unread }, es ? "Nuevo" : "New");
+        const thread = h("details", { class: "fb-thread", "data-ticket-id": tk.id },
+          h("summary", {}, h("b", {}, tk.id), h("span", { class: "grow fb-preview" }, tk.text), unread), content);
+        let marking = false;
+        const markRead = (tries = 0) => {
+          const visible = () => thread.isConnected && thread.open && current.view === "feedback" &&
+            resultsVisible() && viewReady() && elementInView(Array.from(content.querySelectorAll(".comm-text")).at(-1));
+          if (!visible()) {
+            if (thread.isConnected && thread.open && tries < 8) setTimeout(() => markRead(tries + 1), 150);
+            return;
+          }
+          requestAnimationFrame(() => requestAnimationFrame(async () => {
+            if (!visible() || marking) return;
+            marking = true;
+            try {
+              const revision = Number(tk.revision || 0);
+              if (!revision) return;
+              const result = await bridge.call("feedback", { do: "read", id: tk.id, revision }, { quiet: true });
+              if (result.ticket) { tk.unread = result.ticket.unread; unread.hidden = !tk.unread; }
+              feedbackNoticeRead(tk.id, revision);
+            } catch (_) { /* Never clear unread when acknowledgement fails. */ }
+            finally { marking = false; }
+          }));
+        };
+        thread.addEventListener("toggle", () => { if (thread.open) markRead(); });
+        scroller.addEventListener("scroll", () => { if (thread.open && tk.unread) markRead(8); }, true);
+        if (params.ticket === tk.id) requestAnimationFrame(() => { thread.open = true; });
+        return thread;
       }
 
       function paintFeedback() {
@@ -1056,5 +1088,5 @@ VIEWS.community = {
 VIEWS.feedback = {
   tab: "settings",
   title: () => t("feedback_title"),
-  render(main) { window.CommunityApp.mount(main, { feedbackOnly: true }); },
+  render(main, params = {}) { window.CommunityApp.mount(main, { ...params, feedbackOnly: true }); },
 };

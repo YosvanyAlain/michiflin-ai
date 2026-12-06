@@ -18,6 +18,7 @@ def test_styles_cover_navigation_icons_brands_banners_and_views(language, engine
         assert page.evaluate("VISUAL_STYLES.length") == 13
         # The source art must not change color, filter or require network just
         # because the surrounding frame adopts a look.
+        page.evaluate("ensureScript('brands.js')")
         official = page.evaluate("brandMark('gemini').querySelector('img').getAttribute('src')")
         assert official.startswith('data:image/')
         banners = {}
@@ -49,7 +50,7 @@ def test_styles_cover_navigation_icons_brands_banners_and_views(language, engine
                     assert radius >= 13
                 page.evaluate("document.querySelector('#look-test-brand').remove();goTab('home')")
                 colors = []
-                for index in range(3):
+                for index in range(page.locator('.home-banner-dot').count()):
                     page.locator('.home-banner-dot').nth(index).click()
                     colors.append(page.locator('.home-banner-slot > *').evaluate('e=>getComputedStyle(e).backgroundImage'))
                 if theme == 'dark':
@@ -76,7 +77,7 @@ def test_system_scheme_matches_light_and_dark_in_all_looks(engine, width):
                 assert actual == page.evaluate(variables), (style, scheme, actual)
         page.evaluate("go('settings',{section:'connection'})")
         assert page.get_by_text('Last sync reply:', exact=False).count() >= 1
-        assert page.get_by_text('no extra data is sent', exact=False).count() >= 1
+        assert page.get_by_text('in memory only', exact=False).count() >= 1
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
         assert errors == []
 
@@ -117,7 +118,7 @@ def test_local_timing_reports_only_received_results_without_extra_requests():
         page.evaluate("go('settings',{section:'connection'})")
         # Sync tools live in a collapsed section now; open it the way a user would.
         page.get_by_text('Última respuesta (Búsqueda):', exact=False).wait_for(state='visible')
-        assert page.get_by_text('no se envían datos adicionales.', exact=False).count() >= 1
+        assert page.get_by_text('solo en memoria', exact=False).count() >= 1
         assert page.evaluate('window.__sentUpdates.length') == before
         assert not page.evaluate("JSON.stringify(bridge.timings).includes('ejemplo')")
         assert errors == []
@@ -211,7 +212,7 @@ def test_text_contrast_across_styles_accents_and_light_dark(engine):
         assert errors == []
 
 
-def test_quiet_rates_and_weather_wait_without_delaying_user_requests():
+def test_quiet_weather_waits_without_delaying_user_requests():
     """Run the actual scheduled callbacks against a synthetic Delta bridge."""
     with browser_fixture('es', {'width': 390, 'height': 844}, engine='webkit', touch=True) as (page, errors):
         page.wait_for_function('cache.at > 0 && !syncing')
@@ -222,16 +223,16 @@ def test_quiet_rates_and_weather_wait_without_delaying_user_requests():
             if(ms===8000 || ms===90000) {checks[ms]=fn;return 0;}
             return original(fn,ms,...args);
           };
-          watchVisibleRates(element);watchHomeWeather(element);window.setTimeout=original;
+          watchHomeWeather(element);window.setTimeout=original;
           window.__quietChecks=checks;window.__delay=60000;
           store.set('rates',{rates:{USD:390},at:now()-1000,refresh_seconds:120});
-          store.set('weatherHome',{city:'Fixture',auto:true,next_at:now()-1000,last:null});
+          store.set('weatherHome',{city:'Fixture',place_id:123,auto:true,next_at:now()-1000,last:null});
           store.set('weatherHomeSyncAt',0);
           window.webxdc.sendUpdateInterval=20000;bridge.lastSentAt=Date.now()-11000;
         }""")
         before = page.evaluate("""() => ({rates:window.__sentUpdates.filter(x=>x.payload?.op==='rates').length,
           hello:window.__sentUpdates.filter(x=>x.payload?.op==='hello').length})""")
-        page.evaluate('() => {window.__quietChecks[8000]();window.__quietChecks[90000]();}')
+        page.evaluate('() => {window.__quietChecks[90000]();}')
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == before['rates']
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='hello').length") == before['hello']
         # A deliberate request is sent immediately even inside that interval.
@@ -240,21 +241,15 @@ def test_quiet_rates_and_weather_wait_without_delaying_user_requests():
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='search').length") == 1
         assert page.evaluate('Date.now()-bridge.lastSentAt < 2000')
         # Pending visible work blocks both quiet callbacks even after the interval.
-        page.evaluate('() => {bridge.lastSentAt=Date.now()-21000;window.__quietChecks[8000]();window.__quietChecks[90000]();}')
+        page.evaluate('() => {bridge.lastSentAt=Date.now()-21000;window.__quietChecks[90000]();}')
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == before['rates']
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='hello').length") == before['hello']
         page.evaluate('id=>bridge.forget(id)', rid)
-        page.evaluate('() => {window.__quietChecks[8000]();window.__quietChecks[90000]();}')
-        # The rate refresh now starts; its send postpones the weather sync.
-        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == before['rates'] + 1
-        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='hello').length") == before['hello']
-        # Another deliberate request is not made to wait behind the background rate.
+        page.evaluate('() => {window.__quietChecks[90000]();}')
+        # Only the retained weather refresh runs; retired rates stay silent.
+        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == before['rates']
+        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='hello').length") == before['hello'] + 1
         second = page.evaluate("""() => bridge.request('search',{q:'second synthetic'},
           {kind:'view-result',key:'synthetic-2',target:{view:'results',params:{q:'second synthetic'}},category:'web',label:'notification_search'}).id""")
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='search').length") == 2
-        page.evaluate("""id => {bridge.forget(id);const rate=Object.entries(bridge.pending()).find(([,m])=>m.op==='rates');
-          if(rate)bridge.forget(rate[0]);}""", second)
-        page.wait_for_function('!sharedRateRefresh')
-        page.evaluate('() => {bridge.lastSentAt=Date.now()-21000;window.__quietChecks[90000]();}')
-        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='hello').length") == before['hello'] + 1
         assert errors == []

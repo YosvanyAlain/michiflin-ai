@@ -28,8 +28,12 @@ _EXPOSE = '''  async function __testOpenBook(title) {
 
 def open_test_reader(page, title: str = '') -> None:
     """Open exactly one named stored fixture using an instrumented page only."""
-    if not page.evaluate('Boolean(window.BookShelf && window.BookShelf.__testOpenBook)'):
-        source = (miniapp.APP_DIR / 'books.js').read_text(encoding='utf-8')
-        assert source.count(_MARKER) == 1
-        page.evaluate('source => (0, eval)(source)', source.replace(_MARKER, _EXPOSE))
-    page.evaluate('title => window.BookShelf.__testOpenBook(title)', title)
+    page.evaluate("Promise.all([ensureScript('book-original.js'),ensureScript('books.js')])")
+    source = (miniapp.APP_DIR / 'books.js').read_text(encoding='utf-8')
+    assert source.count(_MARKER) == 1
+    # Capture and invoke in the same browser task: a pending lazy-view callback
+    # must not overwrite the test-only export between two evaluate calls.
+    page.evaluate("""({source,title}) => {
+      (0, eval)(source);
+      return window.BookShelf.__testOpenBook(title);
+    }""", {"source": source.replace(_MARKER, _EXPOSE), "title": title})

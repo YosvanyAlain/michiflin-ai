@@ -895,7 +895,11 @@ window.BookShelf = (() => {
           h("p", { class: "book-author muted small" }, (book.authors || []).join(", ") || t("book_author_not_listed")),
           metaRow, picker,
           h("div", { class: "book-actions" }, active === "saved" ? null : button,
-            h("button", { class: "btn ghost small", onclick: () => details(book) }, t("book_details")))));
+            h("button", { class: "btn ghost small", onclick: () => details(book) }, t("book_details")),
+            !saved && downloads.length && linkDeliveryAvailable() ? h("button", { class: "chip action delivery-link", onclick: () => {
+              const chosen = downloads[picker ? Number(picker.value) : preferred];
+              if (chosen) runAction("download", chosen.url, 0, "", "link");
+            } }, icon("link"), en ? "Link" : "Enlace") : null)));
       if (active === "saved") {
         const actions = card.querySelector(".book-actions");
         const canRead = !!(original || (saved && typeof saved.text === "string" && saved.text.length > 0));
@@ -1031,7 +1035,8 @@ window.BookShelf = (() => {
       try { await exportBackup([...local.values()]); } catch (_) { toast(t("book_could_not_prepare_the_backup"), "bad"); }
     } }, t("book_library_backup"));
     const savedControls = h("div", { class: "book-saved-controls", hidden: true }, savedFilter,
-      h("div", { class: "book-saved-actions" }, importButton, backupButton, importInput));
+      h("div", { class: "book-saved-actions" }, importButton, backupButton, importInput),
+      h("small", { class: "muted" }, t("book_the_backup_includes_available_original_files_boo")));
     const drawSaved = () => {
       shelf.classList.add("bookcase");
       shown = new Set(); shelf.replaceChildren();

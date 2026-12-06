@@ -23,7 +23,7 @@ def test_existing_youtube_actions_are_available_without_an_account_flow(engine, 
           window.__searchResults = [{title:'Synthetic video', url, source:'YouTube'}];
           go('youtube', {q:'synthetic'});
         }""", url)
-        card = page.locator('.video-body').filter(has_text='Synthetic video')
+        card = page.locator('article.video').filter(has_text='Synthetic video')
         card.wait_for()
         label = page.evaluate("kind => t(kind === 'video' ? 'act_video' : 'act_audio')", kind)
         card.get_by_role('button', name=label, exact=True).click()

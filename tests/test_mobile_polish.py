@@ -65,6 +65,7 @@ def test_books_download_only_compact_and_reopen_with_fresh_search(engine):
         page.get_by_role('button', name='Guardado', exact=True).wait_for()
         page.locator('[data-key="saved"]').click()
         page.get_by_role('heading', name='Libro descargable', exact=True).wait_for()
+        page.locator('.book-options > summary').click()
         page.get_by_role('button', name='Exportar original', exact=True).wait_for()
         assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
         assert page.evaluate('''async () => {
@@ -119,12 +120,11 @@ def test_exact_pre_polish_package_is_preserved():
     digest=hashlib.sha256(('epoch:'+epoch).encode())
     manifest=json.loads((app_compat._POLISH_BEFORE/'manifest.json').read_text())
     assert hashlib.sha256((app_compat._POLISH_BEFORE/'live.js').read_bytes()).hexdigest() == manifest['live.js']
-    for name in miniapp.APP_FILES:
-        if name not in manifest:
-            continue  # new assets never belonged to the archived package
-        source=app_compat._POLISH_BEFORE if name in app_compat._POLISH_REPLACED else miniapp.APP_DIR
-        digest.update(name.encode()+(source/name).read_bytes())
-    assert app_compat.polish_previous_build(epoch,str(miniapp.APP_DIR),miniapp.APP_FILES)==digest.hexdigest()[:10]
+    # Retired i18n is no longer part of the current packaged asset set.
+    # Preserve the historical manifest, but never admit an incomplete package.
+    assert 'i18n.js' in manifest and 'i18n.js' not in miniapp.APP_FILES
+    assert app_compat.polish_previous_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES) == ''
+
 
 
 @pytest.fixture

@@ -38,7 +38,7 @@ def test_pdf_zoom_keeps_keyboard_pan_and_resets_vertical_scroll_on_page_turn(eng
         book_id = import_one(page, 'zoom.pdf', 'application/pdf', sample_pdf())
         page.locator('.book-file-status').get_by_text('Lectura sin conexión', exact=False).wait_for(timeout=30000)
         page.locator('.book-toolbox > summary').click()
-        page.locator('summary').get_by_text('Página y zoom', exact=True).click()
+        page.locator('summary').get_by_text('Página, zoom y tono', exact=True).click()
         page.get_by_label('Zoom del PDF').fill('200')
         page.wait_for_function("() => {const w=document.querySelector('.book-pdf-scroll');return w.scrollWidth>w.clientWidth+30 && w.scrollHeight>w.clientHeight+30}", timeout=15000)
         show_reading_area(page, '.book-file-stage')

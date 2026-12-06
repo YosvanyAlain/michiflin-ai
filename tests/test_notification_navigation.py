@@ -165,6 +165,7 @@ def test_response_after_reopen_restores_from_persisted_request_without_resending
 ])
 def test_section_tabs_open_other_notified_outcomes(feature, fail):
     with browser_fixture('es', {'width': 1280, 'height': 800}) as (page, errors):
+        page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
         page.wait_for_function('cache.at > 0')
         page.evaluate('window.__delay=700')
         op = {'translate':'translate','weather':'weather','tools':'tool','news':'search',
@@ -174,7 +175,9 @@ def test_section_tabs_open_other_notified_outcomes(feature, fail):
         if feature == 'chat':
             page.evaluate("go('chat',{space:'agent'});ask('agent','Pregunta sintética')")
         elif feature == 'coder':
-            page.evaluate("go('coder');coderSend('Proyecto sintético')")
+            page.evaluate("go('coder')")
+            page.wait_for_function("typeof coderSend === 'function' && viewReady()")
+            page.evaluate("coderSend('Proyecto sintético')")
         elif feature == 'news':
             page.evaluate("window.__searchResults=[{title:'Noticia sintética',url:'https://example.test/news'}];go('news',{q:'prueba'})")
         elif feature == 'music':
@@ -503,6 +506,7 @@ def test_transcript_reply_after_reopening_is_delivered_without_resending():
 ])
 def test_local_timeout_is_history_not_an_unread_reply(view, op, category):
     with browser_fixture('es', {'width': 1280, 'height': 800}) as (page, errors):
+        page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
         page.wait_for_function('cache.at > 0 && !syncing')
         page.evaluate('window.__delay=60000')
         if view == 'results':
@@ -518,7 +522,9 @@ def test_local_timeout_is_history_not_an_unread_reply(view, op, category):
         elif view == 'images':
             page.evaluate("go('images');createImage('Imagen sintética')")
         elif view == 'coder':
-            page.evaluate("go('coder');coderSend('Proyecto sintético')")
+            page.evaluate("go('coder')")
+            page.wait_for_function("typeof coderSend === 'function' && viewReady()")
+            page.evaluate("coderSend('Proyecto sintético')")
         else:
             page.evaluate('v=>go(v)', view)
             if view == 'translate':

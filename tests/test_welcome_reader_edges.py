@@ -66,13 +66,13 @@ def test_countdown_is_the_only_first_card_and_refreshes_honestly(engine, locale,
         assert card.count() == value.count() == 1
         assert page.locator('.home-status [data-restart-countdown], .home-status .home-countdown').count() == 0
         assert card.locator('.hero-action, h2, p').count() == 0
-        assert card.locator('.home-countdown-label').inner_text() == ('Reinicio en' if locale == 'es' else 'Restart in')
-        assert ('aprox.' if locale == 'es' else 'approx.') in value.inner_text()
+        assert card.locator('.home-countdown-label').text_content().strip() == ('Reinicio en' if locale == 'es' else 'Restart in')
+        assert ('aprox.' if locale == 'es' else 'approx.') in value.inner_text().lower()
         first = value.inner_text()
         page.wait_for_function("first => document.querySelector('.home-countdown [data-restart-countdown]').textContent !== first", arg=first, timeout=5000)
         page.evaluate('healthObservation = null')
         page.wait_for_function("() => !document.querySelector('.home-countdown [data-restart-countdown]').textContent.includes(':')", timeout=5000)
-        assert value.inner_text() == ('desconocido' if locale == 'es' else 'unknown')
+        assert value.inner_text().lower() == ('desconocido' if locale == 'es' else 'unknown')
         before = page.evaluate("__sentUpdates.filter(u=>u.payload?.op==='hello').length")
         card.locator('.home-countdown-action').tap()
         page.wait_for_function("before => __sentUpdates.filter(u=>u.payload?.op==='hello').length === before+1", arg=before)
@@ -84,7 +84,7 @@ def test_countdown_is_the_only_first_card_and_refreshes_honestly(engine, locale,
           healthObservation={server:100,restart:3700,start:{mono:c.mono-60000,wall:c.wall-60000},end:c};
         }""")
         page.wait_for_function("() => document.querySelector('[data-countdown-freshness]').textContent.includes('" + ('lenta' if locale == 'es' else 'Slow') + "')", timeout=5000)
-        assert '–' not in value.inner_text() and value.inner_text().count(':') == 2
+        assert '–' not in value.inner_text().lower() and value.inner_text().count(':') == 2
         assert card.evaluate('el=>el.scrollWidth <= el.clientWidth + 1')
         assert value.evaluate("el=>el.getBoundingClientRect().bottom <= el.closest('.home-countdown').getBoundingClientRect().bottom+1")
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')

@@ -49,8 +49,6 @@ def test_multichunk_original_through_dispatcher_and_bridge(monkeypatch, engine):
     monkeypatch.setattr(config, 'service_access_allowed', lambda *_args: True)
     monkeypatch.setattr(state, 'maintenance_active', lambda: False)
     monkeypatch.setattr(state, 'maintenance_interrupted', lambda *_args: False)
-    monkeypatch.setattr(state, 'get_kill_switch', lambda *_args: False)
-    monkeypatch.setattr(state, 'kill_generation', lambda *_args: 0)
     monkeypatch.setattr(state, 'work_interrupted', lambda *_args: False)
     monkeypatch.setattr(state, 'guard_work', lambda *_args: contextlib.nullcontext())
     monkeypatch.setattr(chat, 'set_sender', lambda *_args: None)
@@ -111,6 +109,7 @@ def test_multichunk_original_through_dispatcher_and_bridge(monkeypatch, engine):
         assert page.locator('.book-reading').count() == 0
         page.locator('[data-key=saved]').click()
         page.evaluate("() => { window.exportSheet=async(blob,name)=>{window.__fixtureExportHash=await FileKitCrypto.hashBlob(blob)}; }")
+        page.locator('.book-options summary').first.click()
         page.get_by_role('button', name='Exportar original', exact=True).click()
         page.wait_for_function('window.__fixtureExportHash')
         assert page.evaluate('window.__fixtureExportHash') == hashlib.sha256(raw).hexdigest()

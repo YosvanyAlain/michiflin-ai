@@ -376,7 +376,8 @@ def cmd_previous(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 def cmd_app(chat_id: int, args: list[str], rest: str, locale: str) -> None:
     from . import interaction, miniapp
     interaction.choose(chat_id, "app")
-    miniapp.send_app(chat_id, locale)
+    recover = bool(set((args + rest.split())) & {"recuperar", "recover"})
+    miniapp.request_app(chat_id, locale, recover=recover)
 
 
 @command("chat_commands")

@@ -24,7 +24,7 @@ def test_invitation_controls_are_bilingual_and_real(language, engine, width, mon
     monkeypatch.setattr(state, "save", lambda: None)
     monkeypatch.setattr(community, "_checkpoint", lambda: None)
     monkeypatch.setattr(miniapp.perf, "snapshot", lambda: None)
-    monkeypatch.setattr(miniapp.usage, "report", lambda: None)
+    monkeypatch.setattr(miniapp.usage, "report", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(state, "maintenance_active", lambda: False)
     access.restore_policy()
     try:
@@ -36,7 +36,7 @@ def test_invitation_controls_are_bilingual_and_real(language, engine, width, mon
             assert page.locator(".single-guest").count() == 0
             assert card.locator("select").input_value() == "-1"
             hint = card.inner_text()
-            assert ("invitación privada" if language == "es" else "private invitation") in hint.lower()
+            assert ("invitación" if language == "es" else "invite") in hint.lower()
             assert ("administrador" if language == "es" else "administrator") in hint.lower()
             screenshot_if_requested(page, f"comunidad-{language}-cerrada")
             card.locator("button").click()

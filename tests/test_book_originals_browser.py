@@ -179,7 +179,7 @@ def test_worker_rejects_bad_crc_paths_and_timeout_without_hanging():
     with browser_fixture('es', {'width': 390, 'height': 844}) as (page, errors):
         for value in (bytes(broken), traversal):
             result = page.evaluate('''async(data)=>{const bytes=Uint8Array.from(atob(data),x=>x.charCodeAt(0));
-              try{await BookOriginal.safeEpub(new Blob([bytes]));return 'accepted';}catch(e){return e.message;}}''', base64.b64encode(value).decode())
+              try{await ensureScript('book-original.js');await BookOriginal.safeEpub(new Blob([bytes]));return 'accepted';}catch(e){return e.message;}}''', base64.b64encode(value).decode())
             assert result == 'structure'
         timed = page.evaluate('''async(data)=>{
           const NativeWorker=window.Worker, nativeSetTimeout=window.setTimeout;let stopped=false;
@@ -215,6 +215,6 @@ def test_worker_rejects_expansion_zip64_and_entry_count_limits():
     with browser_fixture('es', {'width': 390, 'height': 844}) as (page, errors):
         for value, expected in [(bomb, 'size'), (too_many, 'structure'), (bytes(zip64), 'structure')]:
             result = page.evaluate('''async(data)=>{const bytes=Uint8Array.from(atob(data),x=>x.charCodeAt(0));
-              try{await BookOriginal.safeEpub(new Blob([bytes]));return 'accepted';}catch(e){return e.message;}}''', base64.b64encode(value).decode())
+              try{await ensureScript('book-original.js');await BookOriginal.safeEpub(new Blob([bytes]));return 'accepted';}catch(e){return e.message;}}''', base64.b64encode(value).decode())
             assert result == expected
         assert errors == []

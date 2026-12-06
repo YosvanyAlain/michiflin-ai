@@ -21,8 +21,8 @@ def test_home_actions_and_progressive_search(engine, language):
         assert page.evaluate("current.view") == "chat"
         assert page.evaluate("current.params.space") == "agent"
         page.evaluate("goTab('home')")
-        assert not page.locator(".home-search-options").evaluate("node => node.open")
-        page.locator(".home-search-options > summary").click()
+        assert page.locator(".home-search-options").count() == 0
+        page.evaluate("goTab('web')")
         page.locator('.search-selectors [data-key="advanced"]').click()
         page.locator('.search-selectors [data-key="wiki"]').click()
         page.locator(".search-field input").fill("Prueba de búsqueda")
@@ -52,16 +52,16 @@ def test_home_narrow_and_desktop_have_no_horizontal_overflow(engine, theme):
         for width in [320, 390, 768, 1280]:
             page.set_viewport_size({"width": width, "height": 844})
             page.wait_for_timeout(60)
-            for name in [".hero", ".home-countdown-meta", ".searchbox", ".tiles"]:
+            for name in [".hero", ".home-countdown-meta", ".home-community-compact", ".tiles"]:
                 assert page.locator(name).evaluate("e => e.scrollWidth <= e.clientWidth + 1"), (width, theme, name)
             assert page.locator(".home-countdown").bounding_box()["height"] >= 44
-        # Rotating to shorter saved-data banners must not move the search box.
-        before = page.locator(".searchbox").bounding_box()["y"]
-        page.locator(".home-banner-controls button").nth(1).click()
-        assert abs(page.locator(".searchbox").bounding_box()["y"] - before) <= 2
-        page.locator(".home-banner-controls button").nth(2).click()
-        assert abs(page.locator(".searchbox").bounding_box()["y"] - before) <= 2
-        page.locator(".home-banner-controls button").nth(0).click()
+        # Retained banners must not shift the compact community entry.
+        assert page.locator('#view .searchbox').count() == 0
+        before = page.locator('.home-community-compact').bounding_box()['y']
+        for index in range(page.locator('.home-banner-controls button').count()):
+            page.locator('.home-banner-controls button').nth(index).click()
+            assert abs(page.locator('.home-community-compact').bounding_box()['y'] - before) <= 2
+        page.locator('.home-banner-controls button').first.click()
         # Text zoom/reflow: allow vertical growth, never clip labels/actions.
         page.set_viewport_size({"width": 320, "height": 568})
         page.add_style_tag(content="body {font-size: 20px} .home-countdown-value {font-size: 38px}")

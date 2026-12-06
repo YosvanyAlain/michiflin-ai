@@ -352,7 +352,7 @@ window.LocalUtilities = {
           const exp = (hashVerify?.value || "").trim().toLowerCase();
           if (exp) {
             const ok = exp === hex;
-            output = `${hex}\n\n` + (ok ? msg("✓ Coincide exactamente.", "✓ Exact match.") : msg("✗ No coincide con la huella pegada.", "✗ Does not match expected hash."));
+            output = `${hex}\n\n` + (ok ? msg("Coincide exactamente.", "Exact match.") : msg("No coincide con la huella pegada.", "Does not match expected hash."));
           } else {
             output = hex;
           }

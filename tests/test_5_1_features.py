@@ -149,17 +149,17 @@ def test_agent_weather_followup_uses_previous_context_without_ai():
 
 
 def test_hello_read_only_mode_snapshot_does_not_write_or_wake():
-    with mock.patch.object(chat, "sender", return_value="owner@example.org"), mock.patch.object(state, "get_kill_switch", return_value=True), \
-         mock.patch.object(state, "get_nauta_strict", return_value=False), mock.patch.object(state, "setting", return_value=15), \
-         mock.patch.object(state, "set_kill_switch") as kill, mock.patch.object(state, "set_nauta_strict") as nauta, \
+    with mock.patch.object(chat, "sender", return_value="owner@example.org"), \
+         mock.patch.object(state, "setting", return_value=15), \
          mock.patch.object(queue, "wake") as wake, mock.patch.object(miniapp.mail_profiles, "effective_settings", return_value={"part_mb":15}), \
          mock.patch.object(miniapp, "models_view", return_value={}), mock.patch.object(miniapp, "health_view", return_value={}), \
          mock.patch.object(miniapp, "settings_view", return_value=[]), mock.patch.object(miniapp, "jobs_view", return_value=[]), \
          mock.patch.object(miniapp.usage, "quota_view", return_value={}):
         result = miniapp.op_hello(7, {}, "es")
-    assert result["modes"]["kill_switch"]["active"] is True
-    assert result["modes"]["nauta_strict"] == {"active": False, "part_mb": 15}
-    kill.assert_not_called(); nauta.assert_not_called(); wake.assert_not_called()
+    assert result["modes"] == {}
+    assert not hasattr(state, "get_kill_switch")
+    assert not hasattr(state, "get_nauta_strict")
+    wake.assert_not_called()
 
 
 def test_timed_maintenance_is_explicit_and_expires_without_grant_changes():

@@ -1,0 +1,9 @@
+{
+  "name": "deployed-v19-preservation",
+  "source_revision": "4637b1572bb149dc39c9ec410f00b249e4081563",
+  "purpose": "Freeze the already-deployed implementation during delivery work; preserve historical acceptance and maintenance profiles unchanged. This record does not authorize a new model, activation, inference profile or API quota change.",
+  "files": {
+    "michiflin/local_ai.py": "6ae1eb01e56a6a0b79ddccbd0ec2b11231a3341a624d420fccd46a9e731a9db1",
+    "michiflin/agent.py": "1d98df91eeda888c72aeff195f728f2d02dbe934a18b592805eb70613b90281d"
+  }
+}

@@ -62,7 +62,7 @@ function notificationCenter() {
     const list = h("div", { class: "notification-center-list" });
     const hiddenToggle = h("button", { class: "btn ghost small", "data-center-focus": "hidden", "aria-pressed": String(showHidden),
       onclick: () => { showHidden = !showHidden; draw(); } }, icon("eye"), t(showHidden ? "notification_visible" : "notification_hidden_tab"));
-    const filter = select(category, [["all", t("notification_all")], ...TABS.map(tab => [tab.id, t("tab_" + tab.id)]), ["community", t("community_title")]], value => { category = value; draw(); });
+    const filter = select(category, [["all", t("notification_all")], ...TABS.map(tab => [tab.id, t("tab_" + tab.id)]), ["community", t("community_title")], ["feedback", t("feedback_title")]], value => { category = value; draw(); });
     filter.setAttribute("aria-label", t("notification_all"));
     filter.dataset.centerFocus = "category";
     const rows = visibleRows();
@@ -87,7 +87,7 @@ function notificationCenter() {
       const tone = item.kind === "bad" ? "bad" : item.kind === "warn" ? "warn" : item.kind === "ok" ? "ok" : item.unread ? "info" : "done";
       const tabIds = new Set(TABS.map(tb => tb.id));
       const catLabel = item.category && item.category !== "home"
-        ? (tabIds.has(item.category) ? t("tab_" + item.category) : item.category === "media" ? t("tab_downloads") : item.category === "community" ? t("community_title") : item.category === "system" ? (lang() === "en" ? "System" : "Sistema") : "")
+        ? (tabIds.has(item.category) ? t("tab_" + item.category) : item.category === "media" ? t("tab_downloads") : item.category === "feedback" ? t("feedback_title") : item.category === "community" ? t("community_title") : item.category === "system" ? (lang() === "en" ? "System" : "Sistema") : "")
         : "";
       const row = h("div", { class: `notice-center-row ${item.unread ? "is-unread" : ""} ${item.hidden ? "notice-hidden" : ""}`, "data-center-notice-id": item.id, "data-tone": tone },
         h("button", { class: "notice-center-main notice", "data-notice-id": item.id, "data-center-focus": "open-" + item.id, onclick: open },

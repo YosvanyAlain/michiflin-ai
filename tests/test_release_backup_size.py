@@ -28,18 +28,22 @@ def test_release_download_is_bounded_with_or_without_honest_length(monkeypatch, 
     response.close.assert_called_once()
 
 
-def test_release_download_closes_response_after_network_error():
-    response = mock.Mock(headers={})
-    response.iter_content.side_effect = backup.requests.Timeout
-    with mock.patch.object(backup.requests, 'get', return_value=response):
+def test_release_download_closes_each_response_after_network_error():
+    responses = [mock.Mock(headers={}) for _ in range(backup._UPLOAD_ATTEMPTS)]
+    for response in responses:
+        response.iter_content.side_effect = backup.requests.Timeout
+    with mock.patch.object(backup.requests, 'get', side_effect=responses) as get, \
+         mock.patch.object(backup.time, 'sleep'):
         with pytest.raises(backup.requests.Timeout):
             backup._download_asset('synthetic', 'owner/private', 123)
-    response.close.assert_called_once()
+    assert get.call_count == backup._UPLOAD_ATTEMPTS
+    for response in responses:
+        response.close.assert_called_once()
 
 
 def test_release_size_limit_is_independent_and_still_bounded():
     assert backup.MAX_BACKUP_BYTES == 90_000_000  # Git is unchanged.
-    assert 90_000_000 < backup.MAX_RELEASE_BACKUP_BYTES == 256_000_000
+    assert 90_000_000 < backup.MAX_RELEASE_BACKUP_BYTES == 900_000_000
 
 
 def test_oversized_release_is_not_uploaded_pruned_or_marked_ready(monkeypatch):

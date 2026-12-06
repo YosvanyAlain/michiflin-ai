@@ -30,7 +30,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from . import __version__, access, admin, agent, ai, answer_inline, app_compat, app_package, browser, chat, commands, config, extras, facebook_account, filekit, filekit_api, handover, identity_guard, images, links, maintenance, mail_profiles, media, music, perf, queue, rate_store, reader, smart_agent, state, tiktok_account, tools, usage, weather_home, web, web_vault, youtube_account
+from . import __version__, access, admin, agent, ai, answer_inline, app_compat, app_package, browser, chat, commands, config, delivery, extras, facebook_account, filekit, filekit_api, handover, identity_guard, images, links, maintenance, mail_profiles, media, music, perf, queue, rate_store, reader, smart_agent, state, tiktok_account, tools, usage, weather_home, web, web_vault, youtube_account
 from .util import clean_filename, compact, human_size, tr
 
 log = logging.getLogger("michiflin")
@@ -65,7 +65,7 @@ _LANE_LIMITS = {"normal": 64, "owner": 16, "owner_work": 32}
 _PERSON_LIMITS = {"normal": 8, "owner": 16, "owner_work": 32}
 _instance_locks: dict[int, threading.Lock] = {}
 # Welcome and explicitly requested recovery must decide and hand off together.
-_upgrade_lock = threading.Lock()
+_upgrade_lock = threading.RLock()
 _update_notice_lock = threading.Lock()
 _job_marks: dict[str, tuple[str, int]] = {}
 _job_marks_lock = threading.Lock()
@@ -124,6 +124,9 @@ def compatible_build(entry: dict[str, Any]) -> bool:
     if entry.get("epoch") != config.BOT_EPOCH:
         return False
     if value == app_build():
+        return True
+    baseline = app_compat.stable_v19_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
+    if baseline and value == baseline:
         return True
     if config.MINIAPP_CURRENT_ONLY:
         return False
@@ -229,8 +232,8 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
         return 0
     if announce_release:
         text = tr(locale,
-                  "✨ Michiflin actualizado: nueva interfaz rediseñada, mejor rendimiento y correcciones. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan.",
-                  "✨ Michiflin updated: redesigned interface, performance improvements, and bug fixes. Open this miniapp. Older ones no longer connect; local data is kept.")
+                  "✨ Michiflin actualizado: nueva interfaz rediseñada, mejor rendimiento y correcciones. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan y no se trasladan automáticamente.",
+                  "✨ Michiflin updated: redesigned interface, performance improvements, and bug fixes. Open this miniapp. Older ones no longer connect; local data is kept and is not moved automatically.")
     elif updated:
         text = tr(locale, "✨ Michiflin actualizado con nueva interfaz y correcciones. Abre esta miniapp cuando quieras: tu app anterior se conserva con sus proyectos e historial (cada copia usa almacenamiento independiente).",
                   "✨ Michiflin updated with a redesigned interface and fixes. Open this miniapp when ready: your previous app and its projects and history are kept (each copy uses separate storage).")
@@ -273,6 +276,26 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
             # Keep even older instances until the user explicitly deletes them.
         state.save()
     return msg_id
+
+
+def request_app(chat_id: int, locale: str, *, recover: bool = False) -> int:
+    """Idempotent /app; an uncertain lookup never implies automatic replacement."""
+    sender = str(chat.sender() or "").strip().casefold()
+    if not sender or not admin.is_allowed(sender) or not _verified_binding({"chat": chat_id, "addr": sender}):
+        return 0
+    with _upgrade_lock:
+        bound = [e for e in _bound_apps(chat_id) if str(e.get("addr") or "").casefold() == sender]
+        if bound:
+            existing = latest_instance(chat_id)
+            if not recover or existing:
+                point_to_app(chat_id, locale)
+                return existing
+            # Explicit recovery only; preserve old local data and bindings.
+            return send_app(chat_id, locale, updated=True)
+        if _registered_app_for_sender(chat_id) and not _authorized_retired_app_for_sender(chat_id):
+            point_to_app(chat_id, locale)
+            return 0
+        return send_app(chat_id, locale)
 
 
 def instance_ids() -> set[int]:
@@ -1471,6 +1494,8 @@ def deliver_update_broadcast(wait: float = 600, step: float = 10) -> bool:
     Does not attach a new .xdc (avoids mass-spam of large files). Users request
     the package with /app. Requires MINIAPP_CURRENT_ONLY so old instances stop.
     """
+    if config.MAINTENANCE_MODE or state.maintenance_active():
+        return False
     release = (config.MINIAPP_RELEASE or "").strip() or app_build()[:12]
     flag = "miniapp_update_broadcast:" + release[:80]
     if state.flag(flag) == "1":
@@ -1656,10 +1681,12 @@ def job_view(job: dict[str, Any], locale: str) -> dict[str, Any]:
     delivered = parts - len(job.get("todo") or []) if job["status"] in {"sending", "done", "ready"} else int(job.get("sent") or 0)
     return {
         "id": job["id"], "title": job.get("name") or job["title"], "kind": job["kind"], "status": job["status"],
-        "hold": bool(job.get("hold")), "size": int(job.get("size") or job.get("size_est") or 0), "done": int(job.get("progress") or 0),
+        "delivery_method": job.get("delivery_method", "chat"),
+        "result_link": job.get("result_link", "") if job.get("status") == "done" and job.get("delivery_phase") == "complete" else "",
+        "hold": bool(job.get("hold")), "size": int(job.get("size") or job.get("size_est") or 0), "done": int(job.get("delivery_progress") or 0) if job.get("delivery_method") == "link" and job.get("delivery_phase") == "started" else int(job.get("progress") or 0),
         "parts": parts, "delivered": max(0, delivered), "format": job.get("part_format", ""),
         "error": (queue._error_text(job["error"], locale)
-                  if (job["status"] == "failed" or job.get("error") == "source_preservation") and job.get("error") else ""),
+                  if (job["status"] == "failed" or job.get("error") == "source_preservation" or str(job.get("error") or "").startswith("delivery_")) and job.get("error") else ""),
         "warning": queue.recovery_warning(job, locale),
         "created": float(job.get("created") or 0), "updated": float(job.get("updated") or 0),
         "sha": job.get("sha", ""), "part_sha": job.get("part_sha", []), "part_sizes": job.get("part_sizes", []),
@@ -1669,6 +1696,7 @@ def job_view(job: dict[str, Any], locale: str) -> dict[str, Any]:
 def jobs_view(chat_id: int, locale: str) -> list[dict[str, Any]]:
     with state.lock:
         mine = sorted((job for job in queue.jobs().values() if int(job["chat"]) == chat_id
+                       and str(job.get("addr") or "").strip().casefold() == str(chat.sender() or "").strip().casefold()
                        and access.job_allowed(job)), key=lambda item: int(item["id"]))
     return [job_view(job, locale) for job in mine[-25:]]
 
@@ -1827,7 +1855,7 @@ def op_hello(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             "settings": settings_view(locale), "jobs": jobs_view(chat_id, locale), "quota": usage.quota_view(chat.sender()),
             "maintenance_notice": maintenance.get(), "rates_summary": tools.saved_rates_snapshot(), "weather_home": weather,
             "rates_derived_allowed": config.ELTOQUE_DERIVED_CALCULATIONS,
-            "modes": {}}
+            "delivery": delivery.capabilities(), "modes": {}, "feedback_summary": op_feedback(chat_id, {"do": "summary"}, locale)}
 
 
 @op("repair")
@@ -2457,7 +2485,14 @@ def op_action(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         operation = lambda: web.enqueue_media(chat_id, url, kind, quality or int(state.setting("video_height")), locale, "", video_format)
     else:
         operation = lambda: ACTIONS[kind](chat_id, url, locale, quality)
-    return run_captured(operation, locale) | {"jobs": jobs_view(chat_id, locale)}
+    method = args.get("delivery", "chat")
+    if method != "chat" and kind not in {"download", "audio", "video"}:
+        raise AppError(tr(locale, "Entrega no disponible.", "Delivery unavailable."))
+    try:
+        with delivery.select(method):
+            return run_captured(operation, locale) | {"jobs": jobs_view(chat_id, locale)}
+    except delivery.DeliveryError:
+        raise AppError(tr(locale, "Entrega no disponible.", "Delivery unavailable.")) from None
 
 
 @op("command")
@@ -2941,10 +2976,27 @@ def op_community(chat_id: int, args: dict[str, Any], locale: str) -> Any:
 @op("feedback")
 def op_feedback(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     from . import community_chat
+    actor = chat.sender()
+    args = args if isinstance(args, dict) else {}
     try:
-        return community_chat.handle_feedback(chat.sender(), args if isinstance(args, dict) else {}, locale)
+        result = community_chat.handle_feedback(actor, args, locale)
     except community_chat.CommunityError as exc:
         raise AppError(str(exc)) from None
+    ticket = result.get("ticket") or {}
+    if args.get("do") in {"reply", "submit"} and ticket.get("id"):
+        audience = community_chat.feedback_audience(actor, ticket["id"])
+        with state.lock:
+            targets = {(int(e.get("chat") or 0), str(e.get("addr") or ""))
+                       for e in _apps().values() if isinstance(e, dict) and str(e.get("addr") or "") in audience}
+        for target_chat, _address in targets:
+            if target_chat:
+                try:
+                    push(target_chat, "feedback", {"id": ticket["id"], "revision": ticket.get("revision", 1)},
+                         tr(locale, "Tienes novedades en Feedback.", "You have updates in Feedback."))
+                except Exception:
+                    # The saved unread flag is the durable fallback, recovered by summary.
+                    log.warning("feedback notification deferred")
+    return result
 
 
 def announce_optional_update(instance_id: int) -> None:
@@ -2953,7 +3005,7 @@ def announce_optional_update(instance_id: int) -> None:
         with state.lock:
             entry = _apps().get(str(instance_id))
             build_id = app_build()
-            if not isinstance(entry, dict) or entry.get('build') == build_id or entry.get('optional_update_notice') == build_id:
+            if not isinstance(entry, dict) or compatible_build(entry) or entry.get('optional_update_notice') == build_id:
                 return
         if not _status_allowed(instance_id):
             return

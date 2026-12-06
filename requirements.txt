@@ -16,3 +16,6 @@ qrcode>=7.4,<9
 playwright>=1.51
 PySocks>=1.7
 gradio_client>=1.5
+
+# Optional server-side runtime adapters.
+websocket-client>=1.8,<2

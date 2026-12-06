@@ -107,7 +107,7 @@ class VaultAndBridgeTests(unittest.TestCase):
         self.assertNotIn("oops", text)
 
     def _authorization(self):
-        entry = {"addr": ALICE, "chat": 7, "build": "this-build"}
+        entry = {"addr": ALICE, "chat": 7, "build": "this-build", "epoch": config.BOT_EPOCH}
         rpc = mock.Mock()
         rpc.get_message.return_value = SimpleNamespace(chat_id=7, from_id=1)
         rpc.get_basic_chat_info.return_value = SimpleNamespace(chat_type="Single", is_encrypted=True,
@@ -122,7 +122,8 @@ class VaultAndBridgeTests(unittest.TestCase):
         for item in (mock.patch.object(live_web.access, "bound_allowed", return_value=True),
                      mock.patch.object(live_web.admin, "is_allowed", return_value=True),
                      mock.patch.object(config, "service_access_allowed", return_value=True),
-                     mock.patch.object(state, "get_kill_switch", return_value=False),
+                     mock.patch.object(state, "maintenance_active", return_value=False),
+                     mock.patch.object(live_web.identity_guard, "authorized_entry", return_value=True),
                      mock.patch.object(chat, "rpc", return_value=rpc), mock.patch.object(chat, "account", return_value=3)):
             item.start(); self.addCleanup(item.stop)
         return entry, rpc
@@ -148,16 +149,16 @@ class VaultAndBridgeTests(unittest.TestCase):
     def test_exact_compatible_previous_browser_still_requires_all_privacy_gates(self):
         entry, rpc = self._authorization()
         entry["build"] = "known-previous"
-        with mock.patch.object(miniapp.app_compat, "previous_build", return_value="known-previous"):
+        with mock.patch.object(config, "MINIAPP_CURRENT_ONLY", False), mock.patch.object(miniapp.app_compat, "previous_build", return_value="known-previous"):
             self.assertEqual(live_web._authorized(10), (entry, ALICE))
             rpc.get_basic_chat_info.return_value.is_encrypted = False
             self.assertIsNone(live_web._authorized(10))
             rpc.get_basic_chat_info.return_value.is_encrypted = True
             with mock.patch.object(live_web.access, "bound_allowed", return_value=False):
                 self.assertIsNone(live_web._authorized(10))
-            state.get_kill_switch.return_value = True
+            state.maintenance_active.return_value = True
             self.assertIsNone(live_web._authorized(10))
-            state.get_kill_switch.return_value = False
+            state.maintenance_active.return_value = False
             entry["build"] = "unknown-old"
             self.assertIsNone(live_web._authorized(10))
 
@@ -171,7 +172,7 @@ class VaultAndBridgeTests(unittest.TestCase):
 
     def test_paused_browser_explains_denial_without_starting_worker(self):
         entry, rpc = self._authorization()
-        state.get_kill_switch.return_value = True
+        state.maintenance_active.return_value = True
         live_web._advertised.clear()
         payload = {"v": 1, "sid": "a" * 32, "t": "start", "url": "https://example.org/", "lang": "en"}
         with mock.patch.object(live_web.Session, "start") as start:
@@ -179,7 +180,7 @@ class VaultAndBridgeTests(unittest.TestCase):
             live_web.receive(10, list(json.dumps(payload).encode()))
         rpc.send_webxdc_realtime_advertisement.assert_called_once_with(3, 10)
         data = json.loads(bytes(rpc.send_webxdc_realtime_data.call_args.args[2]))
-        self.assertEqual(data, {"v": 1, "sid": "a" * 32, "t": "error", "error": "paused"})
+        self.assertEqual(data, {"v": 1, "sid": "a" * 32, "t": "error", "error": "maintenance"})
         self.assertIsNone(live_web._authorized(10))
         start.assert_not_called()
 
@@ -203,7 +204,7 @@ class VaultAndBridgeTests(unittest.TestCase):
     def test_stale_or_paused_denial_never_reaches_unauthorized_chat(self):
         entry, rpc = self._authorization()
         entry["build"] = "old-build"
-        state.get_kill_switch.return_value = True
+        state.maintenance_active.return_value = True
         rpc.get_basic_chat_info.return_value.is_encrypted = False
         live_web._advertised.clear()
         payload = {"v": 1, "sid": "c" * 32, "t": "start", "url": "https://example.org/"}
@@ -408,13 +409,17 @@ class VaultAndBridgeTests(unittest.TestCase):
                     with live_web._lock:
                         live_web._sessions.pop(10, None)
 
-    def test_kill_switch_races_with_save_and_invalidates_old_generation(self):
+    def test_maintenance_races_with_save_and_invalidates_old_generation(self):
         with mock.patch.object(live_web, "_authorized", return_value=({"chat": 7}, ALICE)), \
              mock.patch.object(config, "service_access_allowed", return_value=True), \
-             mock.patch.object(state, "save"), mock.patch.dict(state.data, {"kill_switch": {}}):
+             mock.patch.object(state, "save"), mock.patch.object(config, "MAINTENANCE_MODE", False), mock.patch.dict(state.data, {"maintenance_notice": {}}):
+            def set_paused(active):
+                with state.lock:
+                    previous = state.data["maintenance_notice"]
+                    state.data["maintenance_notice"] = {"active": active, "generation": int(previous.get("generation", 0)) + int(active)}
             for index in range(40):
                 with self.subTest(iteration=index):
-                    state.set_kill_switch(ALICE, False)
+                    set_paused(False)
                     session = live_web.Session(10, "a" * 32, ALICE, "youtube", "https://youtube.com")
                     barrier = threading.Barrier(3)
                     replies, errors = [], []
@@ -429,7 +434,7 @@ class VaultAndBridgeTests(unittest.TestCase):
                     def pause():
                         try:
                             barrier.wait(5)
-                            state.set_kill_switch(ALICE, True)
+                            set_paused(True)
                         except Exception as exc:
                             errors.append(type(exc).__name__)
 
@@ -441,13 +446,13 @@ class VaultAndBridgeTests(unittest.TestCase):
                     self.assertEqual(errors, [])
                     self.assertIn(replies[0]["t"], {"saved", "error"})  # either side may linearize first
                     self.assertEqual(session._reply({"kind": "state", "storage": storage("late")}, 2, "save")["error"], "closed")
-                    state.set_kill_switch(ALICE, False)
+                    set_paused(False)
                     self.assertEqual(session._reply({"kind": "state", "storage": storage("late")}, 3, "save")["error"], "closed")
 
     def test_guest_revocation_and_regrant_do_not_revive_old_browser(self):
         with mock.patch.object(config, "OWNER_ADDRESS", "owner@example.org"), \
              mock.patch.object(config, "OWNER_ONLY", True), mock.patch.object(config, "MAINTENANCE_MODE", False), \
-             mock.patch.dict(state.data, {"kill_switch": {}}):
+             mock.patch.dict(state.data, {"maintenance_notice": {}}):
             access.reset()
             try:
                 self.assertTrue(access.set_owner_only(False, 0, access.snapshot()["nonce"]))

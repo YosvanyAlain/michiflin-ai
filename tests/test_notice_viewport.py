@@ -59,7 +59,7 @@ def test_image_outside_viewport_keeps_badge_until_seen(engine, failed):
         # Results intentionally moved next to the prompt and no longer sit
         # below ten expanded model rows. Make this fixture genuinely offscreen
         # without reverting the compact UI or changing notification assertions.
-        page.add_style_tag(content="#view .image-model-picker { margin-bottom: 1400px; }")
+        page.add_style_tag(content="#view .image-gallery-top, #view .image-failure { margin-top: 1400px; }")
         rid = page.evaluate("""()=>{document.querySelector('#view').scrollTop=0;
           createImage('Imagen fuera del encuadre');
           return Object.entries(bridge.pending()).find(([,x])=>x.op==='image')[0];}""")
@@ -332,6 +332,7 @@ def test_visible_translation_and_web_reply_leave_no_badge(engine):
 @pytest.mark.parametrize("feature", ["translation", "weather", "coder", "chat", "download"])
 def test_leaving_before_inline_reply_paints_keeps_it_unread(engine, feature):
     with browser_fixture("es", {"width": 1280, "height": 800}, engine=engine) as (page, errors):
+        page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
         page.wait_for_function("cache.at>0&&!syncing")
         page.locator("#splash").wait_for(state="detached", timeout=8000)
         page.evaluate("window.__delay=60000")
@@ -350,7 +351,9 @@ def test_leaving_before_inline_reply_paints_keeps_it_unread(engine, feature):
             data = {"query": "Havana", "place": {"id": 1, "label": "Havana"}, "candidates": [],
                     "current": {"temp": 28, "code": 0}, "days": [], "source": "Open-Meteo"}
         elif feature == "coder":
-            page.evaluate("go('coder');coderSend('Cambio sintético')")
+            page.evaluate("go('coder')")
+            page.wait_for_function("typeof coderSend === 'function' && viewReady()")
+            page.evaluate("coderSend('Cambio sintético')")
             page.wait_for_function("viewReady()")
             op, category, field = "code", "ai", "resultId"
             data = {"files": [], "project_complete": False, "summary": "Resumen sintético", "steps": []}
@@ -564,6 +567,7 @@ def test_weather_outside_viewport_is_not_silently_read(engine, failed):
 @pytest.mark.parametrize("failed", [False, True])
 def test_coder_result_outside_viewport_is_not_silently_read(engine, failed):
     with browser_fixture("es", {"width": 320, "height": 568}, engine=engine, touch=True) as (page, errors):
+        page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
         page.wait_for_function("cache.at>0&&!syncing")
         page.locator("#splash").wait_for(state="detached", timeout=8000)
         page.evaluate("""()=>{window.__delay=60000;const c=coder.get();
@@ -623,6 +627,7 @@ def test_concurrent_weather_replies_remain_individual_and_do_not_replace_latest(
 @pytest.mark.parametrize("missing", [False, True])
 def test_old_coder_notice_opens_its_saved_turn_or_explicit_expiry(engine, missing):
     with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
+        page.evaluate("Promise.all([ensureScript('brands.js'),ensureScript('coder.js')])")
         page.wait_for_function("cache.at>0&&!syncing")
         page.locator("#splash").wait_for(state="detached", timeout=8000)
         page.evaluate("""missing=>{const p=coder.get();p.turns=Array.from({length:10},(_,i)=>({role:'assistant',

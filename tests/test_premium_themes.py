@@ -47,6 +47,7 @@ def test_premium_contrast_accent_fills_banners_and_authentic_brands(engine):
     """Measure key text and controls against conservative tinted backgrounds."""
     with browser_fixture("en", {"width": 1280, "height": 800}, engine=engine) as (page, errors):
         page.wait_for_function("cache.at > 0")
+        page.evaluate("ensureScript('brands.js')")
         rows = page.evaluate("""styles => {
           const noMotion=document.createElement('style');
           noMotion.textContent='*{transition:none!important;animation:none!important}';document.head.appendChild(noMotion);
@@ -146,7 +147,7 @@ def test_premium_looks_apply_across_tabs_without_overflow(engine, width, height)
                 if tab != "settings" or width >= 900:
                     assert "on" in (page.locator(f'.tab[data-tab="{tab}"]:visible').get_attribute("class") or "")
             page.evaluate("goTab('home')")
-            for index in range(3):
+            for index in range(2):
                 page.locator('.home-banner-dot').nth(index).click()
                 assert "gradient" in page.locator('.home-banner-slot > *').evaluate("e=>getComputedStyle(e).backgroundImage")
             # All three banners move normally, respect reduced motion, and use
@@ -154,19 +155,17 @@ def test_premium_looks_apply_across_tabs_without_overflow(engine, width, height)
             before = page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='weather').length")
             page.emulate_media(reduced_motion="no-preference")
             page.locator('.home-banner-dot').nth(0).click()
-            assert page.locator('.activity-hero').evaluate("e=>e.getAnimations().length") == 0
-            page.locator('.home-banner-dot').nth(1).click()
-            assert page.locator('.rate-banner').evaluate("e=>getComputedStyle(e,'::after').animationName") != "none"
-            page.locator('.home-banner-dot').nth(2).click()
+            page.wait_for_function("document.querySelector('.activity-hero').getAnimations().length === 0")
+            page.locator('.home-banner-dot').last.click()
             assert page.locator('.weather-banner').get_attribute('data-weather-scene') == 'rain'
             rain = page.locator('.scene-precip-rain')
             assert rain.evaluate("e=>getComputedStyle(e).animationName") != "none"
             page.emulate_media(reduced_motion="reduce")
             assert rain.evaluate("e=>getComputedStyle(e).animationName") == "none"
             page.locator('.home-banner-dot').nth(1).click()
-            assert page.locator('.rate-banner').evaluate("e=>getComputedStyle(e,'::after').animationName") == "none"
+            assert page.locator('.rate-banner').count() == 0
             page.locator('.home-banner-dot').nth(0).click()
-            assert page.locator('.activity-hero').evaluate("e=>e.getAnimations().length") == 0
+            page.wait_for_function("document.querySelector('.activity-hero').getAnimations().length === 0")
             assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='weather').length") == before
         assert len(seen_palettes) == len(PREMIUM)
         assert errors == []

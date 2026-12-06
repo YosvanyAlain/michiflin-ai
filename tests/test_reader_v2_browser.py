@@ -118,7 +118,8 @@ def test_search_error_is_not_misdiagnosed_as_source_and_paging_retry_does_not_sk
               more:args.page===1, unavailable:args.page===1?['Google Books (límite temporal)']:[]};
           };go('books',{q:'un libro'});}''')
         page.get_by_role('heading', name='Resultado 1').wait_for()
-        assert 'Google Books (límite temporal)' in page.get_by_role('status').inner_text()
+        page.locator('.book-notices-pill > summary').click()
+        assert 'Google Books (límite temporal)' in page.locator('.book-notices-pill').inner_text()
         more = page.get_by_role('button', name='Más libros', exact=True)
         more.click()
         page.get_by_role('status').get_by_text('respuesta del bot', exact=False).wait_for()
@@ -134,7 +135,8 @@ def test_backup_round_trip_is_local_non_overwriting_and_keeps_progress():
     with browser_fixture('es', {'width': 390, 'height': 844}) as (page, errors):
         seed(page, book, offset=5000, marks=[{'offset': 4000, 'label': 'Mi lugar'}])
         page.evaluate("go('books',{tab:'saved'})")
-        assert page.get_by_text('no está cifrada', exact=False).is_visible()
+        page.get_by_role('button', name='Copia de biblioteca', exact=True).wait_for()
+        assert page.get_by_text('sin cifrar', exact=False).is_visible()
         page.evaluate("() => { window.exportSheet = async (blob,name)=>{window.__libraryExport={name,content:await blob.text()}}; }")
         before = page.evaluate('window.__sentUpdates.length')
         page.get_by_role('button', name='Copia de biblioteca', exact=True).click()
@@ -293,7 +295,8 @@ def test_slow_source_offers_an_explicit_retry_instead_of_a_blank_screen():
             return Promise.resolve({books:[{id:'late:1',title:'Resultado tardío',authors:[],source:'Fixture',
               url:'https://example.org',downloads:[{format:'txt',url:'https://example.org/b.txt'}]}],more:false,unavailable:[]});};
           go('books',{q:'consulta lenta'});}''')
-        page.get_by_role('status').get_by_text('tiempo de espera agotado', exact=False).wait_for()
+        page.locator('.book-notices-pill > summary').click()
+        page.locator('.book-notices-pill').get_by_text('tiempo de espera agotado', exact=False).wait_for()
         page.get_by_role('button', name='Reintentar fuentes', exact=True).click()
         page.get_by_role('heading', name='Resultado tardío').wait_for()
         assert page.evaluate('window.__pages') == [1, 2] and errors == []

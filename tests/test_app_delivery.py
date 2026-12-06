@@ -152,7 +152,7 @@ def test_first_contact_still_receives_one_app(app_state, monkeypatch):
 
 
 @pytest.mark.parametrize('current_only', [False, True])
-def test_explicit_app_command_still_allows_deliberate_recovery(app_state, monkeypatch, current_only):
+def test_app_command_preserves_current_and_replaces_only_retired(app_state, monkeypatch, current_only):
     from michiflin import commands
 
     monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', current_only)
@@ -161,7 +161,7 @@ def test_explicit_app_command_still_allows_deliberate_recovery(app_state, monkey
     monkeypatch.setattr(chat, "send", send)
     commands.cmd_app(CHAT, [], "", "es")
     send.assert_called_once()
-    assert set(state.data["apps"]) == {"100", "201"}
+    assert set(state.data["apps"]) == ({"100", "201"} if current_only else {"100"})
 
 
 def test_revoked_binding_does_not_suppress_a_new_welcome(app_state, monkeypatch):
@@ -303,64 +303,51 @@ def test_sweeper_reads_pending_updates_without_broadcasting_on_startup(app_state
     push.assert_not_called()
 
 
-def test_previous_compatible_build_matches_exact_public_618c355_package(app_state, monkeypatch):
-    # The expected value is from the original public package and this synthetic
-    # epoch. It is not a production identity or a user-specific hash.
-    previous = app_compat.previous_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert previous == "c7544a8050"
-    assert miniapp.compatible_build({"build": previous})
-    assert not miniapp.compatible_build({"build": "unknown-old"})
+def test_stable_baseline_is_exact_and_epoch_bound(app_state, monkeypatch):
+    baseline = app_compat.stable_v19_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
+    assert baseline == "3fdb13b2ed"
+    assert miniapp.compatible_build({"build": baseline, "epoch": "test-epoch"})
+    assert not miniapp.compatible_build({"build": baseline})
+    assert not miniapp.compatible_build({"build": "c7544a8050", "epoch": "test-epoch"})
     monkeypatch.setattr(config, "BOT_EPOCH", "other-epoch")
-    assert not miniapp.compatible_build({"build": previous})
-    assert app_compat.previous_build("other-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == "e46788cba5"
+    assert not miniapp.compatible_build({"build": baseline, "epoch": "test-epoch"})
+    assert app_compat.stable_v19_build("other-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == "ede5bd2390"
 
 
-def test_previous_compatibility_fails_closed_when_snapshot_or_other_asset_changes(app_state, monkeypatch, tmp_path):
+def test_stable_baseline_rejects_tampered_archived_and_shared_bytes(app_state, tmp_path):
     import shutil
-    old = tmp_path / "previous"
-    shutil.copytree(app_compat._PREVIOUS, old)
-    monkeypatch.setattr(app_compat, "_PREVIOUS", old)
-    assert app_compat.previous_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == "c7544a8050"
-    with (old / "live.js").open("a", encoding="utf-8") as handle:
-        handle.write("\n// tampered synthetic copy\n")
-    assert app_compat.previous_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == ""
-    assert not miniapp.compatible_build({"build": "c7544a8050"})
-    # Restore the snapshot, but mutate an unchanged current package asset.
-    shutil.rmtree(old)
-    shutil.copytree(Path(__file__).resolve().parents[1] / "michiflin" / "compat" / "618c355", old)
-    current = tmp_path / "webxdc"
+    original = Path(app_compat.__file__).parent / 'compat' / 'stable-v19'
+    old = tmp_path / 'stable-v19'
+    shutil.copytree(original, old)
+    current = tmp_path / 'webxdc'
     shutil.copytree(miniapp.APP_DIR, current)
-    with (current / "mp4.js").open("a", encoding="utf-8") as handle:
-        handle.write("\n// tampered synthetic copy\n")
-    assert app_compat.previous_build("test-epoch", str(current), miniapp.APP_FILES) == ""
-    # index.html is archived as well now, so the snapshot copy is the verified one.
-    shutil.rmtree(current)
-    shutil.copytree(miniapp.APP_DIR, current)
-    assert app_compat.previous_build("test-epoch", str(current), miniapp.APP_FILES) == "c7544a8050"
-    with (old / "index.html").open("a", encoding="utf-8") as handle:
-        handle.write("\n<!-- tampered synthetic copy -->\n")
-    assert app_compat.previous_build("test-epoch", str(current), miniapp.APP_FILES) == ""
+    replaced = {'app.js', 'app.css', 'views/community.js', 'components/changelog.js',
+                'notifications.js', 'books.js', 'views/help.js', 'utilities.js', 'live.js', 'core.js'}
+    def fingerprint():
+        return app_compat._uncached_pinned_build('test-epoch', str(current), miniapp.APP_FILES,
+                                                old, replaced, 'international-v19')
+    assert fingerprint() == '3fdb13b2ed'
+    (old / 'app.js').write_bytes(b'tampered')
+    assert fingerprint() == ''
+    shutil.copy2(original / 'app.js', old / 'app.js')
+    assert fingerprint() == '3fdb13b2ed'
+    (current / 'mp4.js').write_bytes(b'tampered')
+    assert fingerprint() == ''
 
 
-def test_files_added_after_a_shipped_package_do_not_break_its_compatibility(app_state, tmp_path):
-    """qr.js shipped later, so it is not part of 618c355 and cannot change its hash."""
+def test_files_added_later_do_not_change_stable_fingerprint(app_state, tmp_path):
     import shutil
-    manifest = json.loads((app_compat._PREVIOUS / "manifest.json").read_text(encoding="utf-8"))
-    assert "qr.js" in miniapp.APP_FILES and "qr.js" not in manifest
-    current = tmp_path / "webxdc"
+    current = tmp_path / 'webxdc'
     shutil.copytree(miniapp.APP_DIR, current)
-    with (current / "qr.js").open("a", encoding="utf-8") as handle:
-        handle.write("\n// only a later package ships this file\n")
-    assert app_compat.previous_build("test-epoch", str(current), miniapp.APP_FILES) == "c7544a8050"
-    # A file the package did ship may never go missing from the current package.
-    shrunk = tuple(name for name in miniapp.APP_FILES if name != "live.js")
-    assert app_compat.previous_build("test-epoch", str(current), shrunk) == ""
+    (current / 'synthetic-new.js').write_bytes(b'new asset')
+    extended = (*miniapp.APP_FILES, 'synthetic-new.js')
+    assert app_compat.stable_v19_build('test-epoch', str(current), extended) == '3fdb13b2ed'
+    shrunk = tuple(name for name in miniapp.APP_FILES if name != 'live.js')
+    assert app_compat.stable_v19_build('test-epoch', str(current), shrunk) == ''
 
 
-@pytest.mark.parametrize("build_fn", ["previous_build", "recent_build", "latest_build", "published_build"])
-def test_compatible_previous_app_keeps_normal_work_without_sending_a_new_app(app_state, monkeypatch, build_fn):
+def test_stable_app_keeps_normal_work_without_sending_new_copy(app_state, monkeypatch):
     from concurrent.futures import Future
-
     class Immediate:
         def submit(self, function, *args):
             future = Future()
@@ -369,23 +356,20 @@ def test_compatible_previous_app_keeps_normal_work_without_sending_a_new_app(app
             except Exception as exc:
                 future.set_exception(exc)
             return future
-
-    previous = getattr(app_compat, build_fn)("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert previous
-    app_state["build"] = previous
-    monkeypatch.setattr(miniapp, "_workers", Immediate())
-    monkeypatch.setattr(miniapp, "respond", mock.Mock())
-    monkeypatch.setattr(state, "maintenance_active", lambda: False)
-    monkeypatch.setattr(state, "maintenance_interrupted", lambda _generation: False)
-    operation, send, replace = mock.Mock(return_value={"ok": True}), mock.Mock(), mock.Mock()
-    monkeypatch.setitem(miniapp.OPS, "fixture_compatible", operation)
-    monkeypatch.setattr(chat, "send", send)
-    monkeypatch.setattr(miniapp, "replace_app", replace)
-    miniapp.handle(100, dict(app_state), {"id": "work", "op": "fixture_compatible", "lang": "es", "args": {}})
+    app_state['build'] = app_compat.stable_v19_build('test-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES)
+    monkeypatch.setattr(miniapp, '_workers', Immediate())
+    monkeypatch.setattr(miniapp, 'respond', mock.Mock())
+    monkeypatch.setattr(state, 'maintenance_active', lambda: False)
+    monkeypatch.setattr(state, 'maintenance_interrupted', lambda _generation: False)
+    operation, send, replace = mock.Mock(return_value={'ok':True}), mock.Mock(), mock.Mock()
+    monkeypatch.setitem(miniapp.OPS, 'fixture_compatible', operation)
+    monkeypatch.setattr(chat, 'send', send)
+    monkeypatch.setattr(miniapp, 'replace_app', replace)
+    miniapp.handle(100, dict(app_state), {'id':'work','op':'fixture_compatible','lang':'es','args':{}})
     operation.assert_called_once()
     send.assert_not_called()
     replace.assert_not_called()
-    assert set(state.data["apps"]) == {"100"}
+    assert set(state.data['apps']) == {'100'}
 
 
 def test_hello_from_old_app_does_not_create_a_new_instance(app_state, monkeypatch):
@@ -552,18 +536,18 @@ def test_owner_can_regrant_one_guest_from_preserved_old_app(app_state, monkeypat
     monkeypatch.setattr(miniapp, "_workers", Immediate())
     monkeypatch.setattr(state, "maintenance_active", lambda: False)
     monkeypatch.setattr(state, "maintenance_interrupted", lambda _generation: False)
-    monkeypatch.setattr(state, "get_kill_switch", lambda _address: False)
     monkeypatch.setattr(state, "work_interrupted", lambda *_args: False)
     monkeypatch.setattr(admin, "_set_blocked_contact", lambda *_args: True)
     monkeypatch.setattr(admin, "snapshot", lambda: {})
-    monkeypatch.setattr(miniapp.usage, "report", lambda: {})
+    monkeypatch.setattr(miniapp.usage, "report", lambda *_args: {})
     monkeypatch.setattr(miniapp.perf, "snapshot", lambda: {})
     monkeypatch.setitem(state.data, "access", {"allowed": [], "blocked": [], "attempts": {}, "alerts": True})
+    app_state["build"] = app_compat.stable_v19_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
     response = mock.Mock()
     monkeypatch.setattr(miniapp, "respond", response)
     try:
         nonce = access.snapshot()["nonce"]
-        miniapp.handle(100, dict(app_state), {"id": "grant-one", "op": "admin", "lang": "es",
+        miniapp.handle(100, dict(app_state), {"id": "grant-one", "op": "admin", "lang": "es", "session": miniapp.BOOT_SESSION,
                                                "args": {"do": "allow_one", "address": guest, "minutes": 60, "nonce": nonce}})
         assert access.service_allowed(guest)
         assert not access.service_allowed("someone-else@example.invalid")
@@ -574,32 +558,10 @@ def test_owner_can_regrant_one_guest_from_preserved_old_app(app_state, monkeypat
         access.reset()
 
 
-def test_latest_two_compatible_packages_keep_exact_original_live_bytes(app_state, monkeypatch):
-    # The published packages were archived byte-for-byte before this UI change.
-    # This synthetic epoch is independent of any user's real instance.
-    latest = app_compat.latest_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
-    recent = app_compat.recent_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
-    older = app_compat.previous_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert (latest, recent, older) == ("925b474bbe", "35e3d9314d", "c7544a8050")
-    assert all(miniapp.compatible_build({"build": value}) for value in (latest, recent, older))
-    assert miniapp.discloses_infobars({"build": latest})
-    assert miniapp.discloses_infobars({"build": recent})
-    assert not miniapp.discloses_infobars({"build": older})
-    monkeypatch.setattr(config, "BOT_EPOCH", "unrelated-epoch")
-    assert all(not miniapp.compatible_build({"build": value}) for value in (latest, recent, older))
-
-
-def test_latest_and_recent_compatibility_fail_closed_if_their_live_copy_changes(app_state, monkeypatch, tmp_path):
-    import shutil
-    for attr, build, expected in (("_LATEST", app_compat.latest_build, "925b474bbe"),
-                                  ("_RECENT", app_compat.recent_build, "35e3d9314d")):
-        original = getattr(app_compat, attr)
-        copy = tmp_path / attr
-        shutil.copytree(original, copy)
-        with monkeypatch.context() as patch:
-            patch.setattr(app_compat, attr, copy)
-            assert build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == expected
-            with (copy / "live.js").open("a", encoding="utf-8") as handle:
-                handle.write("\n// synthetic change\n")
-            assert build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == ""
-            assert not miniapp.compatible_build({"build": expected})
+@pytest.mark.parametrize('old', ['925b474bbe', '35e3d9314d', 'c7544a8050'])
+def test_retired_packages_do_not_regain_access(app_state, monkeypatch, old):
+    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', True)
+    assert not miniapp.compatible_build({'build':old, 'epoch':'test-epoch'})
+    assert not miniapp.discloses_infobars({'build':old, 'epoch':'test-epoch'})
+    monkeypatch.setattr(config, 'BOT_EPOCH', 'unrelated-epoch')
+    assert not miniapp.compatible_build({'build':old, 'epoch':'test-epoch'})

@@ -82,7 +82,6 @@ def test_on_rate_limit_still_shows_later_cached_days_without_more_requests(monke
 
 def test_background_polls_once_and_records_a_real_daily_window(monkeypatch):
     monkeypatch.setattr(state, "maintenance_active", lambda: False)
-    monkeypatch.setattr(state, "get_kill_switch", lambda _address: False)
     monkeypatch.setattr(state, "guard_work", lambda _address: nullcontext())
     monkeypatch.setattr(tools, "current_rates", lambda: {"USD": 405.75})
     monkeypatch.setattr(tools, "rates_observed_at", lambda: time.time())
@@ -101,12 +100,9 @@ def test_background_polls_once_and_records_a_real_daily_window(monkeypatch):
     assert rate_store.status()["error"] == ""
 
 
-def test_maintenance_and_kill_switch_suspend_polling(monkeypatch):
+def test_maintenance_suspends_polling(monkeypatch):
     monkeypatch.setattr(tools, "current_rates", lambda: pytest.fail("maintenance must suspend polling"))
     monkeypatch.setattr(state, "maintenance_active", lambda: True)
-    rates_monitor.poll_once()
-    monkeypatch.setattr(state, "maintenance_active", lambda: False)
-    monkeypatch.setattr(state, "get_kill_switch", lambda _address: True)
     rates_monitor.poll_once()
 
 

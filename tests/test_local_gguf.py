@@ -1,6 +1,8 @@
 """No user accounts, external providers, model downloads or live data in these tests."""
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -54,7 +56,7 @@ def server(monkeypatch):
 
 
 def capture(message, *, history=None, sender="alice@example.test"):
-    with mock.patch.object(chat, "sender", return_value=sender), mock.patch.object(state, "get_kill_switch", return_value=False), \
+    with mock.patch.object(chat, "sender", return_value=sender), nullcontext(), \
          mock.patch.object(ai, "complete", side_effect=AssertionError("provider model used")), \
          mock.patch.object(ai, "complete_exact", side_effect=AssertionError("provider model used")):
         chat.start_capture()
@@ -86,14 +88,14 @@ def test_capability_questions_are_local_even_when_no_model(monkeypatch, query):
         text = capture(query)
     assert "clima" in text.lower()
     assert "programador" in text.lower()
-    assert "sin ningún modelo" in text.lower()
+    assert "sin modelo de ia" in text.lower()
 
 
 def test_capabilities_are_truthful_when_local_is_ready(server):
     requests, _ = server
     text = capture("¿Qué puede hacer?")
     assert "ia local" in text.lower() and "buscador" in text.lower()
-    assert "no ejecuto código" in text.lower()
+    assert "no ejecuto acciones privadas" in text.lower()
     assert not any(method == "POST" for method, _, _ in requests)
 
 
@@ -105,7 +107,7 @@ def test_chat_and_code_use_only_loopback_and_no_search(server):
     posts = [item for item in requests if item[0] == "POST"]
     assert len(posts) == 1 and posts[0][1] == "/v1/chat/completions"
     body = posts[0][2]
-    assert body["max_tokens"] == 512 and body["t_max_predict_ms"] == 55_000
+    assert body["max_tokens"] == 768 and body["t_max_predict_ms"] == 70_000
     assert body["chat_template_kwargs"]["enable_thinking"] is False
     assert all("Contexto privado" not in message["content"] for message in body["messages"])
     assert body["messages"][-1]["content"].startswith("Escribe una función")
@@ -253,15 +255,17 @@ def test_followup_uses_prior_local_context_only_for_same_sender(server):
     local_ai.forget(501, "alice@example.test")
 
 
-def test_kill_switch_prevents_inference_and_search(server):
+def test_worker_maintenance_guard_prevents_inference_and_search(server):
     requests, _ = server
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=True), \
-         mock.patch.object(tools, "search", side_effect=AssertionError("kill switch bypass")):
-        chat.start_capture()
-        agent.handle(501, "busca algo hoy", "es")
-        output = " ".join(chat.stop_capture())
-    assert "kill switch" in output.lower()
+         mock.patch.object(state, "maintenance_active", return_value=False), \
+         mock.patch.object(tools, "search", side_effect=AssertionError("maintenance bypass")), \
+         mock.patch.object(local_ai, "complete", side_effect=AssertionError("maintenance bypass")):
+        with pytest.raises(state.WorkPaused):
+            with state.guard_work("alice@example.test"):
+                with mock.patch.object(state, "maintenance_active", return_value=True):
+                    state.check_work_allowed()
+                    agent.handle(501, "busca algo hoy", "es")
     assert requests == []
 
 
@@ -335,7 +339,7 @@ def test_installed_app_gets_clean_model_answer_with_discrete_signature(server, l
     requests, response = server
     response["text"] = answer
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=False), \
+         nullcontext(), \
          mock.patch.object(ai, "complete", side_effect=AssertionError("external AI provider used")), \
          mock.patch.object(ai, "complete_exact", side_effect=AssertionError("external AI provider used")), \
          mock.patch.object(tools, "search", side_effect=AssertionError("unexpected search")), \
@@ -354,7 +358,7 @@ def test_installed_app_preserves_truncation_and_identical_model_text(server):
     response["text"] = "Texto original.\n\n" + local_ai.model_footer("es")
     response["finish_reason"] = "length"
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=False):
+         nullcontext():
         reply = miniapp.op_ask(501, {"space": "agent", "text": "Escribe un cuento"}, "es")
     assert response["text"] in reply["text"]
     assert "Respuesta cortada por el límite local" in reply["text"]
@@ -365,7 +369,7 @@ def test_installed_app_long_reply_keeps_all_text_when_footer_is_split(server):
     _, response = server
     response["text"] = "X" * 6000
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=False):
+         nullcontext():
         reply = miniapp.op_ask(501, {"space": "agent", "text": "Escribe un cuento"}, "es")
     assert reply["text"] == response["text"]
     assert reply["sig"] == "IA local"
@@ -374,7 +378,7 @@ def test_installed_app_long_reply_keeps_all_text_when_footer_is_split(server):
 def test_installed_app_local_followup_uses_discrete_signature(server):
     requests, _ = server
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=False):
+         nullcontext():
         first = miniapp.op_ask(501, {"space": "agent", "text": "Escribe un poema"}, "es")
         follow = miniapp.op_ask(501, {"space": "agent", "text": "continúa"}, "es")
     assert first["sig"] == follow["sig"] == "IA local"
@@ -387,7 +391,7 @@ def test_installed_app_web_extract_keeps_sources_and_no_model_label(server):
     hit = tools.Result("Biblioteca Sol", "https://public.example.test/horario", "test")
     page = "La Biblioteca Sol informa que su horario del lunes termina a las 17:00, según su página oficial."
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=False), \
+         nullcontext(), \
          mock.patch.object(tools, "search", return_value=[hit]) as search, \
          mock.patch.object(local_ai.smart_agent, "_read", return_value=page):
         reply = miniapp.op_ask(501, {"space": "agent", "text": "Busca el horario actual de la biblioteca"}, "es")
@@ -404,7 +408,7 @@ def test_installed_app_error_is_unchanged_and_not_marked_as_model(monkeypatch, s
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     generated = local_ai.Result(status)
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=False), \
+         nullcontext(), \
          mock.patch.object(local_ai, "complete", return_value=generated):
         reply = miniapp.op_ask(501, {"space": "agent", "text": "Escribe un cuento"}, "es")
     assert reply["text"] == local_ai.display(generated, "es")
@@ -414,7 +418,7 @@ def test_installed_app_error_is_unchanged_and_not_marked_as_model(monkeypatch, s
 def test_installed_app_greeting_is_plain_and_not_marked_as_model(server):
     requests, _ = server
     with mock.patch.object(chat, "sender", return_value="alice@example.test"), \
-         mock.patch.object(state, "get_kill_switch", return_value=False):
+         nullcontext():
         reply = miniapp.op_ask(501, {"space": "agent", "text": "Hola"}, "es")
     assert "Hola" in reply["text"] and not reply["text"].startswith("Prueba:")
     assert not reply.get("sig")
@@ -488,7 +492,7 @@ def test_continue_without_server_context_asks_for_it_without_search_or_inference
 def test_same_person_different_verified_instances_do_not_share_local_context(server):
     requests, _ = server
     sender = "same@example.test"
-    with mock.patch.object(chat, "sender", return_value=sender), mock.patch.object(state, "get_kill_switch", return_value=False):
+    with mock.patch.object(chat, "sender", return_value=sender), nullcontext():
         chat.start_capture()
         agent.handle(818, "Mi tema privado es huerta", "es", scope="app-a:grant-one")
         chat.stop_capture()

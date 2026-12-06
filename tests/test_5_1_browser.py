@@ -34,7 +34,7 @@ def test_mobile_agent_layout_settings_and_maintenance_are_explicit(language, wid
 
         page.locator("#gear").click()
         page.locator('[data-setting-section="privacy"]').click()
-        page.locator(".mode-killswitch").wait_for(state="visible")
+        assert page.locator(".mode-killswitch").count() == 0
         assert page.evaluate("window.__sentUpdates.filter(x => ['kill_switch','nauta_strict'].includes(x.payload?.op)).length") == 0
         # Administration now lives in the dedicated support category, not on
         # the settings landing page. Exercise the real categorized navigation.
@@ -55,7 +55,7 @@ def test_mobile_agent_layout_settings_and_maintenance_are_explicit(language, wid
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-def test_weather_and_real_history_charts_are_data_driven(language):
+def test_weather_is_data_driven_and_retired_rates_are_unavailable(language):
     with browser_fixture(language, {"width": 375, "height": 844}) as (page, errors):
         page.evaluate("go('weather')")
         page.locator("#view input").fill("Havana")
@@ -69,15 +69,8 @@ def test_weather_and_real_history_charts_are_data_driven(language):
         page.wait_for_function("window.__sentUpdates.some(x => x.payload?.op === 'weather' && x.payload.args.place_id === 2)")
         screenshot_if_requested(page, f"{language}-weather-5-1")
         page.evaluate("go('rates')")
-        page.get_by_role("button", name="Consultar historial" if language == "es" else "Load history").click()
-        page.locator(".rate-chart").wait_for(state="visible")
-        assert page.locator(".chart-bar").count() == 7
-        assert page.locator(".rate-chart").evaluate("e => e.scrollWidth <= e.clientWidth")
-        assert page.locator(".scenario").count() == 0  # this synthetic fixture explicitly disables calculations
-        assert ("desactivados" if language == "es" else "disabled") in page.locator(".rate-chart").locator("..").inner_text()
-        assert page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'rates' && x.payload.args.history).length") == 1
-        page.locator(".rate-history-table").scroll_into_view_if_needed()
-        screenshot_if_requested(page, f"{language}-rates-5-1")
+        assert page.locator(".rate-chart, .rate-history-table").count() == 0
+        assert page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'rates').length") == 0
         assert errors == []
 
 
@@ -158,92 +151,27 @@ def test_retry_never_silently_drops_lost_attachment(language):
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-def test_eltoque_euro_and_explicit_dollar_crypto_units(language):
-    # The UI uses USD-valued crypto amounts, not whole coins; unknown suffixes remain unavailable.
+def test_retired_rates_cache_cannot_reenable_view(language):
     with browser_fixture(language, {"width": 320, "height": 800}) as (page, errors):
         page.evaluate("""() => {
-          const rates = {USD:855, BTC:780.65, USDT_TRC20:1095, TRX:424.69, ECU:950, USDT_OTHER:123};
-          rateDerivedApproved = true; // simulate a fresh policy response from this bot session
-          store.set('rates',{rates, at:Date.now()/1000, source:'elTOQUE API', derived_allowed:true});
-          store.set('rates.history',{history:Array.from({length:7},(_,i)=>({
-            date:new Date(Date.UTC(2026,9,1+i)).toISOString().slice(0,10), rates
-          })), complete:true, source:'elTOQUE API', days:7, derived_allowed:true});
+          store.set('rates', {rates:{USD:855}, derived_allowed:true});
           go('rates');
         }""")
-        cards = page.locator(".rate-grid")
-        assert ("1 USD en BTC" if language == "es" else "1 USD in BTC") in cards.inner_text()
-        assert ("1 USD en USDT (TRC20)" if language == "es" else "1 USD in USDT (TRC20)") in cards.inner_text()
-        assert "1 EUR" in cards.inner_text() and "ECU" not in cards.inner_text()
-        assert ("USDT_OTHER · unidad por confirmar" if language == "es" else "USDT_OTHER · unit unconfirmed") in cards.inner_text()
-        options = page.locator(".convert-row select option").all_text_contents()
-        assert "USD" in options and "TRX" in options and "EUR" in options
-        assert ("USD en BTC" if language == "es" else "USD in BTC") in options
-        assert ("USD en USDT (TRC20)" if language == "es" else "USD in USDT (TRC20)") in options
-        assert "BTC" not in options and "USDT_TRC20" not in options and "USDT_OTHER" not in options
-        page.locator(".convert-row select").select_option("ECU")
-        assert "95" in page.locator(".convert-out").inner_text() and "EUR" in page.locator(".convert-out").inner_text()
-        page.locator(".convert-row select").select_option("USDT_TRC20")
-        assert ("USD en USDT" if language == "es" else "USD in USDT") in page.locator(".convert-out").inner_text()
-        assert page.locator("#view select option[value='30']").count() == 1
-        history = page.locator(".rate-chart").locator("..")
-        history.locator("select").select_option("BTC")
-        scenario = history.locator(".scenario").inner_text()
-        assert ("1 USD en BTC" if language == "es" else "1 USD in BTC") in scenario
-        history.locator("select").select_option("ECU")
-        assert "EUR" in history.locator(".scenario strong").inner_text()
-        screenshot_if_requested(page, f"{language}-eltoque-scenario-current")
-        history.locator("select").select_option("USDT_OTHER")
-        assert history.locator(".scenario strong").count() == 0
-        assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
-        screenshot_if_requested(page, f"{language}-eltoque-units")
+        assert page.locator('.rate-grid, .convert-row, .rate-chart').count() == 0
+        assert page.evaluate("store.get('rates').rates.USD") == 855
+        assert page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'rates').length") == 0
         assert errors == []
 
 
 @pytest.mark.parametrize("language,width", [("es", 320), ("en", 375)])
-def test_home_rates_banner_stale_and_provider_policy_fail_closed(language, width):
+def test_home_never_shows_retired_rates_even_with_cached_approval(language, width):
     with browser_fixture(language, {"width": width, "height": 800}) as (page, errors):
-        # Cache contains an obsolete approval from an earlier session. A hello
-        # without current approval must never re-enable derived calculations.
         page.evaluate("""() => {
-          const rates = {USD:855, ECU:950, MLC:727.23, BTC:780.65};
-          rateDerivedApproved = false;
-          store.set('rates',{rates, at:Date.now()/1000, source:'elTOQUE API', refresh_seconds:300, derived_allowed:true});
-          store.set('rates.history',{history:Array.from({length:7},(_,i)=>({
-            date:new Date(Date.UTC(2026,9,1+i)).toISOString().slice(0,10), rates
-          })),complete:true,source:'elTOQUE API',days:7,derived_allowed:true});
+          store.set('rates', {rates:{USD:855}, derived_allowed:true});
           go('home');
         }""")
-        rate_name = "Tasas de cambio" if language == "es" else "Exchange rates"
-        page.locator(".home-banner-controls").get_by_role("button", name=rate_name).click()
-        banner = page.locator(".rate-banner")
-        assert "elTOQUE" in banner.inner_text() and "855" in banner.inner_text()
-        assert "EUR" in banner.inner_text() and "ECU" not in banner.inner_text()
-        assert page.locator("#view .tile-rates").count() == 0  # banner is the home entry, not a duplicate tile
-        assert "[object" not in banner.inner_text() and banner.locator("[data-since]").count() == 1
+        assert page.locator('.rate-banner, .tile-rates').count() == 0
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
-        screenshot_if_requested(page, f"{language}-rates-banner-fresh")
-        banner.click()
-        assert page.locator(".rates-summary").is_visible()
-        assert "[object" not in page.locator(".rates-summary").inner_text()
-        assert page.locator(".convert-row input").is_disabled()
-        assert page.locator(".convert-out").inner_text() == ""
-        assert page.locator(".scenario").count() == 0
-        page.locator(".rate-history-table summary").click()
-        assert page.locator(".history-row").count() == 8
-        assert "855" in page.locator(".history-rows").inner_text()
-        page.locator(".rate-about summary").click()
-        assert "https://eltoque.com/" in page.locator(".rate-about .rate-source-url").inner_text()
-        page.evaluate("""() => {
-          const item = store.get('rates'); store.set('rates',{...item, stale:true}); bus.emit('rates');
-        }""")
-        assert page.locator(".rate-status.stale").is_visible()
-        assert ("guardad" if language == "es" else "saved") in page.locator("#view .note.warn").first.inner_text().lower()
-        page.evaluate("go('home')")
-        page.locator(".home-banner-controls").get_by_role("button", name=rate_name).click()
-        assert page.locator(".rate-banner.is-stale").is_visible()
-        assert ("guardad" if language == "es" else "saved") in page.locator(".rate-banner").inner_text().lower()
-        assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
-        screenshot_if_requested(page, f"{language}-rates-banner-stale")
         assert errors == []
 
 
@@ -257,8 +185,8 @@ def test_single_guest_mobile_uses_real_access_handlers(language, monkeypatch):
     monkeypatch.setattr(state, "save", lambda: None)
     monkeypatch.setattr(state, "maintenance_active", lambda: False)
     monkeypatch.setattr(admin, "_set_blocked_contact", lambda *_: True)
-    monkeypatch.setattr(miniapp.perf, "snapshot", lambda: None)
-    monkeypatch.setattr(miniapp.usage, "report", lambda: None)
+    monkeypatch.setattr(miniapp.perf, "snapshot", lambda *_a, **_kw: None)
+    monkeypatch.setattr(miniapp.usage, "report", lambda *_a, **_kw: None)
     monkeypatch.setitem(state.data, "access", {"allowed": ["historical@example.org"], "blocked": [], "attempts": {}, "alerts": True})
     try:
         with browser_fixture(language, {"width": 320, "height": 800}, real_access=True) as (page, errors):
@@ -282,14 +210,10 @@ def test_single_guest_mobile_uses_real_access_handlers(language, monkeypatch):
 
 
 @pytest.mark.parametrize('language,width', [('es', 320), ('en', 375)])
-def test_bilingual_rates_help_and_real_receipts_explanation(language, width):
+def test_bilingual_help_excludes_retired_rates_and_explains_receipts(language, width):
     with browser_fixture(language, {'width': width, 'height': 800}) as (page, errors):
         page.evaluate("go('help')")
-        label = 'Tasas de elTOQUE' if language == 'es' else 'elTOQUE rates'
-        card = page.locator('details.help').filter(has_text=label)
-        card.locator('summary').click()
-        assert 'EUR' in card.inner_text() and 'TRC20' in card.inner_text()
-        assert ('cálculos de Michiflin' if language == 'es' else 'Michiflin calculations') in card.inner_text()
+        assert 'elTOQUE' not in page.locator('#view').inner_text()
         assert ('recibos de lectura' if language == 'es' else 'read receipts') in page.locator('details.help').first.inner_text()
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
         assert errors == []
@@ -309,7 +233,6 @@ def test_existing_app_displays_local_answer_in_original_bubble_footer(monkeypatc
     local_ai.forget(791, sender)
     try:
         with mock.patch.object(chat, "sender", return_value=sender), \
-             mock.patch.object(state, "get_kill_switch", return_value=False), \
              mock.patch.object(local_ai, "complete", return_value=local_ai.Result("ok", answer)):
             result = miniapp.op_ask(791, {"space": "agent", "text": question}, language)
         assert result["text"] == answer and result["sig"] == signature

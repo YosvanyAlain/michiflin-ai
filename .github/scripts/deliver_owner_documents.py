@@ -100,9 +100,11 @@ def source_zip(repo: Path, revision: str, destination: Path) -> str:
             "Comprueba las huellas listadas en SHA256SUMS.txt.\n")
     included.extend([("LEEME_ENTREGA.txt", note.encode(), 0o644),
                      ("SHA256SUMS.txt", ("\n".join(manifest) + "\n").encode(), 0o644)])
+    # A rootless ZIP avoids duplicating a cosmetic folder prefix in both ZIP
+    # directories. Every source byte and relative path is preserved.
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as output:
         for name, data, mode in sorted(included):
-            info = zipfile.ZipInfo("Michiflin-AI/" + name, (2020, 1, 1, 0, 0, 0))
+            info = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = (mode & 0o777) << 16
             output.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)

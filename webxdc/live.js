@@ -25,7 +25,9 @@ function fitLiveWorkspace(alignFocused = false) {
   // Keyboard open when the visual viewport is clearly shorter than the layout viewport.
   const keyboard = !!(viewport && layoutH > 0 && visualH < layoutH * 0.78);
   const rect = main.getBoundingClientRect();
-  const top = Math.max(rect.top, viewport ? viewport.offsetTop : 0);
+  const inset = parseFloat(getComputedStyle(main).paddingTop) || 0;
+  work.style.marginTop = Math.max(0, (viewport ? viewport.offsetTop : 0) - rect.top - inset) + "px";
+  const top = Math.max(work.getBoundingClientRect().top, rect.top, viewport ? viewport.offsetTop : 0);
   const bottom = Math.min(rect.bottom, viewport ? viewport.offsetTop + viewport.height : layoutH);
   // Leave a little air above the tab bar / home indicator; never crush under 200px
   // unless the keyboard is open (then allow a tighter but usable stack).
@@ -215,7 +217,7 @@ VIEWS.live_web = {
     const traffic = h("small", { class: "muted live-traffic", hidden: true });
     const reportTraffic = (sent, received) => {
       if (!main.isConnected) return;
-      traffic.hidden = false;
+      traffic.hidden = workspace.classList.contains("live-session");
       traffic.textContent = t("live_traffic", { sent: fmtSize(sent), received: fmtSize(received) });
     };
     const stored = h("small", { class: "muted" }, t("live_checking"));
@@ -436,6 +438,7 @@ VIEWS.live_web = {
           clearView();
         }
       }
+      requestAnimationFrame(() => { if (!workspace.hidden) fitLiveWorkspace(true); });
     };
     const screenPoint = (event) => {
       const rect = picture.getBoundingClientRect();
@@ -669,7 +672,8 @@ VIEWS.live_web = {
           h("small", { class: "muted live-launch-url" }, params.url)),
         h("span", { class: "chip live-stored-pill" }, stored)),
       modeNote,
-      h("div", { class: "live-launch-actions" }, start),
+      h("div", { class: "live-launch-actions" }, start,
+        h("button", { class: "btn ghost small", onclick: () => copyText(params.url) }, t("copy_link"))),
       introStatus,
       brief,
       privacy,
@@ -679,7 +683,9 @@ VIEWS.live_web = {
       brief.hidden = !!active;
       privacy.hidden = !!active;
       modeNote.hidden = !!active;
-      sessionOptions.hidden = !!active;
+      sessionOptions.hidden = false;
+      // Keep optional session controls reachable from the in-session disclosure.
+      (active ? controls : launchCard).append(sessionOptions);
       introStatus.hidden = !!active;
       if (active) traffic.hidden = true;
       workspace.classList.toggle("live-session", !!active);

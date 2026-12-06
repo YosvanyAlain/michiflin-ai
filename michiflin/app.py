@@ -967,6 +967,11 @@ def on_start(bot: Any, args: Any) -> None:
     threading.Thread(target=maintenance.scheduler, name="maintenance-scheduler", daemon=True).start()
     threading.Thread(target=rates_monitor.run, args=(_draining,), name="eltoque-monitor", daemon=True).start()
     threading.Thread(target=weather_home.run, args=(_draining,), name="weather-home", daemon=True).start()
+    from . import runtime_extensions
+    try:
+        runtime_extensions.load()
+    except ValueError:
+        log.warning("private runtime unavailable; optional delivery disabled")
     queue.start()
     _start_cursor(bot, accid)
     from . import owner_recovery

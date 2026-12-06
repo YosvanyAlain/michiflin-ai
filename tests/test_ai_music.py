@@ -474,9 +474,10 @@ class MultipartTests(Isolated):
     def test_dispatch_rechecks_access_and_survives_a_restart_between_parts(self):
         request = {"t": "req", "id": "abcde12345", "op": "code", "args": {"text": "á" * 120000}}
         parts = self.parts(request)
-        entry = {"addr": "owner@example.org", "chat": 7, "serial": 0, "build": "current"}
+        entry = {"addr": "owner@example.org", "chat": 7, "serial": 0, "build": "current", "epoch": miniapp.config.BOT_EPOCH}
         fake_rpc = mock.Mock()
         with mock.patch.object(miniapp, "_instance", return_value=entry), \
+             mock.patch.object(miniapp, "_verified_binding", return_value=True), \
              mock.patch.object(miniapp.access, "bound_allowed", return_value=True), \
              mock.patch.object(miniapp.admin, "is_allowed", return_value=True), \
              mock.patch.object(miniapp.config, "service_access_allowed", return_value=True), \

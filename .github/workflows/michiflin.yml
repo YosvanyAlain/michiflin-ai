@@ -144,6 +144,11 @@ jobs:
       TIKTOK_OAUTH_REDIRECT_URI: ${{ secrets.TIKTOK_OAUTH_REDIRECT_URI }}
       TIKTOK_READ_VIDEOS: ${{ vars.TIKTOK_READ_VIDEOS || '0' }}
       WEB_SESSION_KEY: ${{ secrets.WEB_SESSION_KEY }}
+      PRIVATE_RUNTIME_KEY: ${{ secrets.PRIVATE_RUNTIME_KEY }}
+      PRIVATE_RUNTIME_ACCOUNT_KEY: ${{ secrets.PRIVATE_RUNTIME_ACCOUNT_KEY }}
+      PRIVATE_RUNTIME_SHA256: ${{ vars.PRIVATE_RUNTIME_SHA256 }}
+      PRIVATE_RUNTIME_BLOB_SHA: ${{ vars.PRIVATE_RUNTIME_BLOB_SHA }}
+      PRIVATE_RUNTIME_BUNDLE: ${{ github.workspace }}/.michiflin-state/runtime-bundle.enc
       MICHIFLIN_GITHUB_TOKEN: ${{ secrets.MICHIFLIN_GITHUB_TOKEN }}
       YTDLP_COOKIES: ${{ secrets.YTDLP_COOKIES }}
       GITHUB_TOKEN: ${{ secrets.STATE_GITHUB_TOKEN }}
@@ -300,6 +305,9 @@ jobs:
 
       - name: Restore state
         run: python state_backup.py restore
+
+      - name: Stage optional encrypted runtime
+        run: python .github/scripts/runtime_bundle.py
 
       - name: Arm the non-destructive replay fence
         if: env.STATE_BACKUP_NAMESPACE == 'github-native-v1'

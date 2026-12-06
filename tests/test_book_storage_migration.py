@@ -82,6 +82,7 @@ def test_corrupted_stored_original_is_not_opened_exported_or_included_in_backup(
         open_test_reader(page)
         page.locator('#toasts').get_by_text('no supera la comprobación', exact=False).wait_for()
         assert page.locator('.book-reader').count() == 0
+        page.locator('.book-options summary').first.click()
         page.get_by_role('button', name='Exportar original', exact=True).click()
         page.locator('#toasts').get_by_text('no supera la comprobación', exact=False).first.wait_for()
         page.get_by_role('button', name='Copia de biblioteca', exact=True).click()
@@ -131,6 +132,8 @@ def test_delete_rolls_back_metadata_and_original_on_storage_failure_and_retries(
             return window.__nativeDelete.apply(this,args);
           };
         }''', {'id': identifier, 'failure': failure})
+        if not page.locator('.book-options').first.evaluate('el=>el.open'):
+            page.locator('.book-options summary').first.click()
         page.locator('.book-card').get_by_role('button', name='Eliminar', exact=True).click()
         page.locator('#sheet').get_by_role('button', name='Eliminar', exact=True).click()
         page.get_by_role('status').get_by_text('No se pudo eliminar la copia', exact=False).wait_for(timeout=30000)
@@ -148,9 +151,11 @@ def test_delete_rolls_back_metadata_and_original_on_storage_failure_and_retries(
         }''', identifier)
         assert preserved == {'meta': True, 'bytes': list(raw), 'offset': 7}
         assert page.locator('.book-card').count() == 1
+        if not page.locator('.book-options').first.evaluate('el=>el.open'):
+            page.locator('.book-options summary').first.click()
         page.locator('.book-card').get_by_role('button', name='Eliminar', exact=True).click()
         page.locator('#sheet').get_by_role('button', name='Eliminar', exact=True).click()
-        page.get_by_role('status').get_by_text('Copia eliminada', exact=False).wait_for(timeout=30000)
+        page.get_by_role('status').get_by_text('No hay libros', exact=False).wait_for(timeout=30000)
         removed = page.evaluate('''async(id)=>{
           const q=indexedDB.open('michiflin-reading-library-v1');
           const db=await new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
