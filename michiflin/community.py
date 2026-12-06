@@ -185,11 +185,13 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
     address and the current access mode. Key changes need another successful
     SecureJoin; administrator email recovery never applies to invitees.
     """
-    if not config.INVITE_AUTO_ACCESS or config.MAINTENANCE_MODE:
+    if not config.INVITE_AUTO_ACCESS:
         return False
     from . import access, identity_guard
     contact = rpc.get_contact(account, int(contact_id))
     address = _address(getattr(contact, "address", ""))
+    if config.MAINTENANCE_MODE and not config.maintenance_test_allowed(address):
+        return False
     if (not _ADDRESS.fullmatch(address) or config.is_owner_admin(address)
             or getattr(contact, "is_verified", None) is not True or getattr(contact, "verifier_id", None) != 1
             or getattr(contact, "is_key_contact", None) is not True or getattr(contact, "e2ee_avail", None) is not True):
@@ -212,7 +214,8 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
     if not digest:
         return False
     with _transition:
-        if access.snapshot()["private_mode"]:
+        mode = access.snapshot()
+        if mode["private_mode"] and not (config.maintenance_test_allowed(address) and not mode["owner_only"]):
             return False
         with state.lock:
             records = _records()

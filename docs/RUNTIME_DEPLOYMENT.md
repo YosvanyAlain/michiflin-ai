@@ -82,3 +82,15 @@ presence only, not recoverability of secret values.
 
 Provider URLs and storage are revocable and finite. This preparation makes no
 promise of indefinite retention or uninterrupted third-party availability.
+
+
+## Explicit maintenance QA account
+
+An owner-authorized ordinary test account can be named by the secret
+`MAINTENANCE_TEST_ADDRESS` and a finite Unix timestamp `MAINTENANCE_TEST_UNTIL`.
+The default is disabled. This is only an expiring exception to the maintenance
+gate: the account must still complete directly verified SecureJoin and pass the
+normal key-bound grant, ban, chat, instance, job and scope checks. It is never
+added to administrator addresses. Other invitees remain denied; emergency
+owner-only closure takes precedence. Remove the exception after the test window.
+No miniapp controls or additional explanatory UI are introduced.

@@ -392,3 +392,35 @@ def test_archive_memory_reservations_account_for_concurrent_workers(monkeypatch)
     with filekit_archive.memory_reservation():
         assert filekit_archive.memory_cap() > 0
     assert filekit_archive._memory_reserved == 0
+
+
+def test_expiring_maintenance_tester_is_verified_non_admin_only(monkeypatch):
+    monkeypatch.setattr(config, 'MAINTENANCE_MODE', True)
+    monkeypatch.setattr(config, 'MAINTENANCE_TEST_ADDRESS', ALICE)
+    monkeypatch.setattr(config, 'MAINTENANCE_TEST_UNTIL', int(time.time()) + 3600)
+    assert not admin.is_allowed(ALICE)  # exception alone does not admit an address
+    assert not community.admit_from_securejoin(Rpc(BOB), 1, 15)
+    unverified = Rpc();unverified.contact.is_verified = False
+    assert not community.admit_from_securejoin(unverified, 1, 15)
+    assert community.admit_from_securejoin(Rpc(), 1, 15)
+    assert admin.is_allowed(ALICE) and not admin.is_admin(ALICE)
+    assert not admin.is_allowed(BOB)
+    with pytest.raises(miniapp.AppError):
+        chat.set_sender(ALICE)
+        miniapp.op_admin(21, {}, 'es')
+    stamp = access.session_stamp(ALICE)
+    assert access.bound_allowed({'addr': ALICE, 'access_session': stamp})
+    assert not access.bound_allowed({'addr': ALICE, 'access_session': 'wrong'})
+    monkeypatch.setattr(config, 'MAINTENANCE_TEST_UNTIL', 0)
+    assert not admin.is_allowed(ALICE)
+    assert not access.bound_allowed({'addr': ALICE, 'access_session': stamp})
+
+
+def test_emergency_owner_close_overrides_maintenance_tester(monkeypatch):
+    monkeypatch.setattr(config, 'MAINTENANCE_MODE', True)
+    monkeypatch.setattr(config, 'MAINTENANCE_TEST_ADDRESS', ALICE)
+    monkeypatch.setattr(config, 'MAINTENANCE_TEST_UNTIL', int(time.time()) + 3600)
+    assert community.admit_from_securejoin(Rpc(), 1, 15)
+    access.close_immediately()
+    assert not admin.is_allowed(ALICE)
+    assert not community.admit_from_securejoin(Rpc(), 1, 15)

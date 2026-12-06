@@ -40,6 +40,18 @@ OWNER_EXTRA_ADDRESSES: tuple[str, ...] = tuple(dict.fromkeys(
 if any(not _EMAIL_RE.fullmatch(item) for item in OWNER_EXTRA_ADDRESSES):
     raise RuntimeError("invalid OWNER_EXTRA_ADDRESSES; refusing to start")
 MAINTENANCE_MODE = env("MAINTENANCE_MODE", "0").lower() in {"1", "true", "yes", "on"}
+# Explicit, expiring QA exception; never an administrator or an admission grant.
+MAINTENANCE_TEST_ADDRESS = env("MAINTENANCE_TEST_ADDRESS").lower()
+MAINTENANCE_TEST_UNTIL = env_int("MAINTENANCE_TEST_UNTIL", 0)
+
+
+def maintenance_test_allowed(address: str) -> bool:
+    return bool(MAINTENANCE_MODE and INVITE_AUTO_ACCESS and MAINTENANCE_TEST_ADDRESS
+                and _EMAIL_RE.fullmatch(MAINTENANCE_TEST_ADDRESS)
+                and (address or "").strip().lower() == MAINTENANCE_TEST_ADDRESS
+                and time.time() < MAINTENANCE_TEST_UNTIL)
+
+
 MAINTENANCE_BROADCAST_ID = env("MAINTENANCE_BROADCAST_ID")
 MAINTENANCE_BROADCAST_ES = env("MAINTENANCE_BROADCAST_ES")
 MAINTENANCE_BROADCAST_EN = env("MAINTENANCE_BROADCAST_EN")
