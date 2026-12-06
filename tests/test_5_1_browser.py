@@ -55,7 +55,7 @@ def test_mobile_agent_layout_settings_and_maintenance_are_explicit(language, wid
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-def test_weather_is_data_driven_and_retired_rates_are_unavailable(language):
+def test_weather_is_data_driven_and_restored_rates_are_available(language):
     with browser_fixture(language, {"width": 375, "height": 844}) as (page, errors):
         page.evaluate("go('weather')")
         page.locator("#view input").fill("Havana")
@@ -70,7 +70,8 @@ def test_weather_is_data_driven_and_retired_rates_are_unavailable(language):
         screenshot_if_requested(page, f"{language}-weather-5-1")
         page.evaluate("go('rates')")
         assert page.locator(".rate-chart, .rate-history-table").count() == 0
-        assert page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'rates').length") == 0
+        page.locator(".rate-grid .rate").first.wait_for()
+        assert page.evaluate("window.__sentUpdates.some(x => x.payload?.op === 'rates')")
         assert errors == []
 
 
@@ -151,26 +152,28 @@ def test_retry_never_silently_drops_lost_attachment(language):
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-def test_retired_rates_cache_cannot_reenable_view(language):
+def test_restored_rates_open_and_replace_cached_values(language):
     with browser_fixture(language, {"width": 320, "height": 800}) as (page, errors):
         page.evaluate("""() => {
           store.set('rates', {rates:{USD:855}, derived_allowed:true});
           go('rates');
         }""")
-        assert page.locator('.rate-grid, .convert-row, .rate-chart').count() == 0
-        assert page.evaluate("store.get('rates').rates.USD") == 855
-        assert page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'rates').length") == 0
+        page.locator('.rate-grid .rate').first.wait_for()
+        assert page.locator('.convert-row').count() == 1
+        assert page.evaluate("window.__sentUpdates.some(x => x.payload?.op === 'rates')")
         assert errors == []
 
 
 @pytest.mark.parametrize("language,width", [("es", 320), ("en", 375)])
-def test_home_never_shows_retired_rates_even_with_cached_approval(language, width):
+def test_home_restored_rates_banner_with_cached_values(language, width):
     with browser_fixture(language, {"width": width, "height": 800}) as (page, errors):
         page.evaluate("""() => {
           store.set('rates', {rates:{USD:855}, derived_allowed:true});
           go('home');
         }""")
-        assert page.locator('.rate-banner, .tile-rates').count() == 0
+        page.locator('.home-banner-dot').nth(1).click()
+        assert page.locator('.rate-banner').count() == 1
+        assert '855' in page.locator('.rate-banner').inner_text()
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
         assert errors == []
 
@@ -210,10 +213,12 @@ def test_single_guest_mobile_uses_real_access_handlers(language, monkeypatch):
 
 
 @pytest.mark.parametrize('language,width', [('es', 320), ('en', 375)])
-def test_bilingual_help_excludes_retired_rates_and_explains_receipts(language, width):
+def test_bilingual_help_includes_restored_rates_and_explains_receipts(language, width):
     with browser_fixture(language, {'width': width, 'height': 800}) as (page, errors):
         page.evaluate("go('help')")
-        assert 'elTOQUE' not in page.locator('#view').inner_text()
+        assert 'elTOQUE' in page.locator('#view').inner_text()
+        assert '#Guías' not in page.locator('#view').inner_text()
+        assert '#Guides' not in page.locator('#view').inner_text()
         assert ('recibos de lectura' if language == 'es' else 'read receipts') in page.locator('details.help').first.inner_text()
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
         assert errors == []

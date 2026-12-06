@@ -1717,3 +1717,20 @@ def wake() -> None:
 def active_count() -> int:
     with state.lock:
         return sum(1 for job in jobs().values() if job["status"] in ACTIVE and access.job_allowed(job))
+
+
+def readiness_snapshot() -> dict[str, Any]:
+    """Owner-only diagnostic callers: include dormant jobs hidden by access gates.
+
+    active_count() intentionally filters by current access and cannot establish
+    that reopening maintenance will not wake old work. This read never mutates.
+    """
+    with state.lock:
+        pending = [job for job in jobs().values() if job.get("status") not in FINAL]
+        counts: dict[str, int] = {}
+        for job in pending:
+            status = str(job.get("status") or "unknown")
+            counts[status] = counts.get(status, 0) + 1
+        return {"nonterminal_total": len(pending),
+                "held_nonterminal": sum(bool(job.get("hold")) for job in pending),
+                "by_status": counts, "queue_paused": bool(state.flag("queue_paused"))}

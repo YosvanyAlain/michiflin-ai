@@ -163,7 +163,7 @@ def test_premium_looks_apply_across_tabs_without_overflow(engine, width, height)
             page.emulate_media(reduced_motion="reduce")
             assert rain.evaluate("e=>getComputedStyle(e).animationName") == "none"
             page.locator('.home-banner-dot').nth(1).click()
-            assert page.locator('.rate-banner').count() == 0
+            assert page.locator('.rate-banner').count() == 1
             page.locator('.home-banner-dot').nth(0).click()
             page.wait_for_function("document.querySelector('.activity-hero').getAnimations().length === 0")
             assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='weather').length") == before

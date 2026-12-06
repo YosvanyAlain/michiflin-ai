@@ -74,6 +74,8 @@ def test_downloader_receives_the_requested_youtube_format_without_provider_netwo
 
     fake = SimpleNamespace(YoutubeDL=FakeYDL, utils=SimpleNamespace(DownloadCancelled=type('Cancelled', (Exception,), {})))
     monkeypatch.setattr(media, 'yt_dlp', fake, raising=False)
+    encoded = []
+    monkeypatch.setattr(media, 'ensure_audio_quality', lambda source, rate, fmt, stop=None: encoded.append((rate, fmt)) or source)
     monkeypatch.setattr(media, 'supported', lambda _url: True)
     monkeypatch.setattr(media.net, 'validate_public_url', lambda value: value)
     monkeypatch.setattr(private_media, 'storage_for', lambda _url: None)
@@ -91,5 +93,6 @@ def test_downloader_receives_the_requested_youtube_format_without_provider_netwo
         assert options['merge_output_format'] == fmt
         assert f'res:{quality}' in options['format_sort']
     else:
+        assert encoded == [(quality, fmt)]
         assert options['postprocessors'][0]['preferredcodec'] == fmt
         assert options['postprocessors'][0]['preferredquality'] == str(quality)

@@ -145,7 +145,7 @@ def _cookies() -> str:
 YOUTUBE = re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$", re.I)
 # Fallback clients for streams YouTube refuses (HTTP 403 / SABR-only formats).
 YOUTUBE_CLIENTS = ("", "android", "web_embedded")
-FINAL_ERRORS = {"private", "unavailable", "geo", "unsupported", "too_large", "disk_full", "ffmpeg_missing", "rate_limited"}
+FINAL_ERRORS = {"private", "unavailable", "geo", "unsupported", "too_large", "disk_full", "ffmpeg_missing", "rate_limited", "audio_encoding"}
 
 def _options(proxy: str = "") -> dict[str, Any]:
     options: dict[str, Any] = {
@@ -281,7 +281,7 @@ def error_code(exc: Exception | None) -> str:
         return "bot_check"
     # Preserve gateway categories verbatim: proxy_unavailable must never be
     # mistaken for unavailable *content*. No URLs or raw provider text escapes.
-    known = {"bot_check", "private", "unavailable", "geo", "unsupported", "too_large", "disk_full",
+    known = {"audio_encoding", "bot_check", "private", "unavailable", "geo", "unsupported", "too_large", "disk_full",
              "ytdlp_missing", "vault", "proxy_unavailable", "proxy_invalid", "isolation_unavailable",
              "network", "http_forbidden", "rate_limited", "format_unavailable", "ffmpeg_missing", "javascript_missing"}
     if text in known:
@@ -331,6 +331,70 @@ def format_options(kind: str, quality: int, audio_format: str) -> dict[str, Any]
             "postprocessors": [{"key": "FFmpegVideoRemuxer", "preferedformat": container}]}
 
 
+def ensure_audio_quality(source: Path, quality: int, audio_format: str,
+                         stop: Callable[[], bool] | None = None) -> Path:
+    """Enforce the selected bitrate even when yt-dlp copies the same codec.
+
+    Keep an already-correct encoding to avoid a second lossy conversion. Never
+    overwrite the recovered source; interrupted/failed output is discarded.
+    """
+    import json
+    import subprocess
+
+    if quality not in AUDIO_RATES or audio_format not in {"mp3", "m4a", "opus"}:
+        raise ValueError("audio_encoding")
+    if stop and stop():
+        raise InterruptedError()
+    if not shutil.which("ffprobe") or not shutil.which("ffmpeg"):
+        raise ValueError("ffmpeg_missing")
+    try:
+        probe = subprocess.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a:0",
+                                "-show_entries", "stream=codec_name,bit_rate:format=bit_rate", "-of", "json", str(source)],
+                               capture_output=True, timeout=15, check=True)
+        details = json.loads(probe.stdout)
+        stream = details["streams"][0]
+        codec = {"mp3": "mp3", "m4a": "aac", "opus": "opus"}[audio_format]
+        bitrate = int(stream.get("bit_rate") or details.get("format", {}).get("bit_rate") or 0)
+        if stream.get("codec_name") == codec and bitrate and abs(bitrate - quality * 1000) <= quality * 100:
+            return source
+    except (subprocess.SubprocessError, ValueError, KeyError, IndexError):
+        raise ValueError("audio_encoding") from None
+    if shutil.disk_usage(source.parent).free < config.MIN_FREE_DISK_BYTES:
+        raise ValueError("disk_full")
+    target = source.with_name("audio-quality-" + os.urandom(8).hex() + "." + audio_format)
+    process = None
+    try:
+        encoder = {"mp3": "libmp3lame", "m4a": "aac", "opus": "libopus"}[audio_format]
+        process = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                                    "-i", str(source), "-map", "0:a:0", "-vn", "-c:a", encoder,
+                                    "-b:a", f"{quality}k", "-y", str(target)],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 1200
+        while process.poll() is None:
+            if stop and stop():
+                raise InterruptedError()
+            if time.monotonic() > deadline:
+                raise ValueError("audio_encoding")
+            if shutil.disk_usage(source.parent).free < config.MIN_FREE_DISK_BYTES:
+                raise ValueError("disk_full")
+            if target.exists() and target.stat().st_size > config.MAX_FILE_BYTES:
+                raise ValueError("too_large")
+            time.sleep(0.1)
+        if stop and stop():
+            raise InterruptedError()
+        if process.returncode or not target.exists() or not target.stat().st_size:
+            raise ValueError("audio_encoding")
+        if target.stat().st_size > config.MAX_FILE_BYTES:
+            raise ValueError("too_large")
+        return target
+    except BaseException:
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        target.unlink(missing_ok=True)
+        raise
+
+
 def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
              progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None) -> Path:
     if stop and stop():
@@ -344,7 +408,8 @@ def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
     from . import private_media
     storage = private_media.storage_for(url)
     if storage is not None:
-        return private_media.download(url, storage, folder, kind, quality, audio_format, progress, stop)
+        result = private_media.download(url, storage, folder, kind, quality, audio_format, progress, stop)
+        return ensure_audio_quality(result, quality, audio_format, stop) if kind == "audio" else result
 
     last_disk_check = [0.0]
     def hook(data: dict[str, Any]) -> None:
@@ -400,7 +465,7 @@ def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
                     target = folder / ("media-result-" + os.urandom(8).hex() + source.suffix.lower())
                     # A new name avoids overwriting any previously recovered source.
                     os.replace(source, target)
-                    return target
+                    return ensure_audio_quality(target, quality, audio_format, stop) if kind == "audio" else target
                 last = ValueError("no output")
             except (yt_dlp.utils.DownloadCancelled, InterruptedError):
                 raise InterruptedError()
@@ -420,6 +485,7 @@ def describe_error(code: str, locale: str) -> str:
     from .util import tr
 
     messages = {
+        "audio_encoding": ("no pude preparar el audio con la calidad elegida", "could not prepare audio at the selected quality"),
         "bot_check": ("el sitio pidió verificación. Complétala personalmente en un navegador aceptado; hacerlo en otro dispositivo no siempre autoriza al servidor", "the site requested verification. Complete it yourself in an accepted browser; doing so on another device does not always authorize the server"),
         "network": ("falló la conexión, DNS o TLS; esto no demuestra un bloqueo ni un fallo de WARP", "connection, DNS or TLS failed; this does not prove a provider block or a WARP failure"),
         "http_forbidden": ("el servidor rechazó la solicitud con HTTP 403; no demuestra por sí solo que WARP haya fallado", "the server refused the request with HTTP 403; this alone does not prove a WARP failure"),

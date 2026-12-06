@@ -39,10 +39,12 @@ def test_upcoming_forecast_uses_banner_space_without_retired_home_controls(engin
         assert errors == []
 
 
-def test_forecast_never_relabels_past_days_and_retired_rate_chart_is_absent():
+def test_forecast_dates_and_restored_rate_chart_need_real_observations():
     with browser_fixture("en", {"width": 390, "height": 844}) as (page, errors):
         assert page.evaluate("homeForecast({timezone:'UTC',days:[{date:'2020-01-01'},{date:'2099-02-30'}]}).querySelectorAll('.forecast-day').length") == 0
-        assert page.locator('.rate-banner,.rate-sparkline').count() == 0
+        page.locator('.home-banner-dot').nth(1).click()
+        assert page.locator('.rate-banner').count() == 1
+        assert page.locator('.rate-sparkline').count() == 0
         assert errors == []
 
 

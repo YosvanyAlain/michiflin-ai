@@ -3,7 +3,7 @@
 /* ==========================================================================
    Help center view ("Ayuda") — modular view (Wave 8)
    ========================================================================== */
-var HELP_TOPICS = [["how", "info"], ["ai", "ai"], ["web", "web"], ["coder", "code"], ["downloads", "downloads"], ["join", "join"], ["save", "bolt"], ["privacy", "shield"]];
+var HELP_TOPICS = [["how", "info"], ["ai", "ai"], ["web", "web"], ["coder", "code"], ["downloads", "downloads"], ["join", "join"], ["rates", "rates"], ["save", "bolt"], ["privacy", "shield"]];
 
 function registerHelpView() {
   if (typeof VIEWS === "undefined") return;
@@ -19,8 +19,8 @@ function registerHelpView() {
           glyph: "chatDots",
           title: es ? "Comunidad privada y Feedback" : "Private Community & Feedback",
           body: es
-            ? "Desde la pantalla de **Inicio → Comunidad** accedes a las salas (`#Anuncios` y `#Guías` en solo lectura, más `#General` para conversar) usando **solo tu alias** — nunca se muestran correos ni claves. Si no entras, **no recibes ninguna notificación**.\n\nLos mensajes caducan automáticamente (y puedes elegir temporizador por mensaje: 15 min, 1 h o 24 h). Las imágenes son temporales (máx. 64 KB, borradas en 4 h y excluidas de copias de seguridad). También puedes enviar **Feedback privado por ticket** directo al administrador."
-            : "Open **Home → Community** to enter the rooms (`#Notices` and `#Guides` read-only, plus `#General` for open chat) using **only your alias** — emails and keys are never shown. If you don't open it, **you receive zero notifications**.\n\nMessages auto-expire (plus per-message burn timers: 15m, 1h or 24h). Images are temporary (max 64 KB, purged in 4h and excluded from backups). You can also send **private ticket Feedback** straight to the administrator.",
+            ? "Desde la pantalla de **Inicio → Comunidad** accedes a las salas (`#Anuncios` y `#General`) usando **solo tu alias** — nunca se muestran correos ni claves. Al unirte, la campana puede avisar de mensajes nuevos.\n\nLos mensajes caducan automáticamente (y puedes elegir temporizador por mensaje: 15 min, 1 h o 24 h). Las imágenes son temporales (máx. 64 KB, borradas en 4 h y excluidas de copias de seguridad). También puedes enviar **Feedback privado por ticket** directo al administrador."
+            : "Open **Home → Community** to enter the rooms (`#Notices` and `#General`) using **only your alias** — emails and keys are never shown. After joining, the bell can show new-message notices.\n\nMessages auto-expire (plus per-message burn timers: 15m, 1h or 24h). Images are temporary (max 64 KB, purged in 4h and excluded from backups). You can also send **private ticket Feedback** straight to the administrator.",
           action: [es ? "Abrir Comunidad" : "Open Community", () => go("community")],
         },
         {

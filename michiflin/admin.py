@@ -362,6 +362,7 @@ def _set_blocked_contact(address: str, blocked: bool, contact_id: int = 0) -> bo
 
 
 def overview(locale: str) -> str:
+    from . import queue
     data, mode = _access(), access.snapshot()
     now = time.time()
     private = mode["private_mode"]
@@ -445,6 +446,7 @@ def snapshot() -> dict[str, Any]:
                                and isinstance(policy, dict) and not policy.get("closed", False)
                                and not config.OWNER_ONLY)
     return {
+        "queue_readiness": queue.readiness_snapshot(),
         "private_mode": private, "owner_only": mode["owner_only"], "maintenance": mode["maintenance"],
         "invite_persistent_open": persistent_open,
         "owner_only_expires": mode["expires"], "server_now": now, "session_control": mode["controlled"],

@@ -433,7 +433,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             with self.subTest(language=language), browser_fixture(language, viewport) as (page, errors):
                 page.emulate_media(reduced_motion="reduce")
                 self.assertEqual(page.locator(".home-carousel").count(), 1)
-                self.assertEqual(page.locator(".home-banner-controls button").count(), 2)
+                self.assertEqual(page.locator(".home-banner-controls button").count(), 3)
                 self.assertEqual(page.locator('.activity-hero [data-restart-countdown]').count(), 1)
                 self.assertEqual(page.locator('.home-status [data-restart-countdown]').count(), 0)
                 weather_name = "Clima" if language == "es" else "Weather"
@@ -489,7 +489,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
 
     def test_home_carousel_rotates_without_extra_weather_queries(self) -> None:
         with browser_fixture("es", {"width": 390, "height": 844}) as (page, errors):
-            page.wait_for_function("document.querySelector('.home-banner-controls [aria-current=true]')?.getAttribute('aria-label') === 'Clima'", timeout=11000)
+            page.wait_for_function("document.querySelector('.home-banner-controls [aria-current=true]')?.getAttribute('aria-label') === 'Clima'", timeout=21000)
             self.assertEqual(page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'weather').length"), 0)
             self.assertEqual(errors, [])
 
