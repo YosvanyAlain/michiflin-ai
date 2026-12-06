@@ -9,7 +9,7 @@ def test_eltoque_apps_current_rates_refresh_and_history(engine, admin):
     locale = 'es' if admin else 'en'
     with browser_fixture(locale, {'width': 320, 'height': 740}, engine=engine,
                          init_script='window.__fixtureAdmin=' + str(admin).lower() + ';') as (page, errors):
-        assert page.locator('.rate-banner').count() == 0
+        assert page.locator('.home-banner-dot').count() == 3
         assert page.evaluate("__sentUpdates.filter(x=>x.payload?.op==='rates').length") == 0
         page.locator('.tab[data-tab="apps"]:visible').click()
         page.locator('.tile-rates').click()

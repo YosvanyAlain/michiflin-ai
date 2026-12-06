@@ -1334,6 +1334,13 @@ async function sync(force, quiet = false) {
       models: data.models, health: data.health, settings: data.settings, delivery: data.delivery || {},
       maintenance_notice: data.maintenance_notice || null, modes: data.modes || null, lang: lang(), at: now() });
     saveCache();
+    rateDerivedApproved = data.rates_derived_allowed === true;
+    if (data.rates_summary && data.rates_summary.rates) {
+      const currentRates = store.get("rates", null);
+      if (!currentRates || Number(data.rates_summary.at) >= Number(currentRates.at)) {
+        store.set("rates", data.rates_summary); saveRateObservation(data.rates_summary);
+      }
+    }
     if (data.feedback_summary) absorbFeedbackSummary(data.feedback_summary);
     if (data.weather_home) saveWeatherHome(data.weather_home);
     setJobs(data.jobs, false);
@@ -1624,6 +1631,7 @@ function refreshSharedRates(quiet = true) {
   sharedRateRefresh = request.promise.then((data) => {
     rateDerivedApproved = data.derived_allowed === true;
     store.set("rates", data);
+    saveRateObservation(data);
     bus.emit("rates");
     return data;
   }).catch((error) => {
@@ -1772,6 +1780,113 @@ function weatherBannerArt(current) {
 
 // Retain only real, bounded observations already received from the bot. A
 // stale fallback or redraw cannot manufacture a new point or a fresh timestamp.
+function saveRateObservation(data) {
+  const at = Number(data && data.at), value = Number(data && data.rates && data.rates.USD);
+  if (!Number.isFinite(at) || at <= 0 || at > now() + 300 || !Number.isFinite(value) || value <= 0 || data.stale) return;
+  const saved = store.get("rates.observations", []);
+  if (Array.isArray(saved) && saved.some((point) => point && point.at === at && point.value === value)) return;
+  const points = (Array.isArray(saved) ? saved : []).filter((point) => point && Number.isFinite(point.at) &&
+    Number.isFinite(point.value) && point.value > 0 && point.at >= now() - 7 * 86400 && point.at < at);
+  if (Array.isArray(saved) && saved.some((point) => point && point.at > at)) return;
+  points.push({ at, value });
+  store.set("rates.observations", points.slice(-48), true);
+}
+
+function rateObservationChart(data) {
+  saveRateObservation(data);
+  const saved = store.get("rates.observations", []);
+  const points = (Array.isArray(saved) ? saved : []).filter((point) => point && Number.isFinite(point.at) &&
+    Number.isFinite(point.value) && point.value > 0 && point.at >= now() - 7 * 86400).slice(-48);
+  const head = h("span", { class: "rate-obs-head" }, h("small", {}, t("home_rates_readings")));
+  const box = h("span", { class: "rate-observations" }, head);
+  if (points.length < 2) {
+    add(box, h("span", { class: "rate-chart-empty" }, icon("rates"), t("home_rates_need_readings")));
+    return box;
+  }
+  const first = points[0], last = points[points.length - 1];
+  const delta = Math.round((last.value - first.value) * 10) / 10;
+  const deltaCls = delta > 0.05 ? "up" : delta < -0.05 ? "down" : "flat";
+  const deltaTxt = `${delta > 0.05 ? "+" : ""}${fmtRate(delta)} CUP`;
+  add(head, h("small", { class: `rate-delta ${deltaCls}` }, deltaTxt));
+
+  // Optional local USD short-term linear trend projection when >=3 readings span >=6h.
+  const canProject = rateDerivedApproved && prefs.derived !== false && points.length >= 3 && (last.at - first.at) >= 6 * 3600;
+  let projVal = null;
+  if (canProject) {
+    const recent = points.slice(-12);
+    const t0 = recent[0].at, n = recent.length;
+    const xs = recent.map((p) => (p.at - t0) / 86400);
+    const ys = recent.map((p) => p.value);
+    const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+    let num = 0, den = 0;
+    for (let i = 0; i < n; i += 1) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+    if (den > 1e-4) {
+      const slope = Math.max(-last.value * 0.03, Math.min(last.value * 0.03, num / den));
+      projVal = Math.max(1, last.value + slope * 3);
+    }
+  }
+
+  const allVals = projVal !== null ? [...points.map((p) => p.value), projVal] : points.map((p) => p.value);
+  const min = Math.min(...allVals), max = Math.max(...allVals);
+  const realMin = Math.min(...points.map((p) => p.value)), realMax = Math.max(...points.map((p) => p.value));
+  const xStart = 6, xSpan = projVal !== null ? 214 : 268, yTop = 10, yBot = 58, ySpan = yBot - yTop;
+  const mapY = (v) => (max === min ? (yTop + yBot) / 2 : yBot - ySpan * (v - min) / (max - min));
+  const coords = points.map((p) => [xStart + xSpan * (p.at - first.at) / (last.at - first.at || 1), mapY(p.value)]);
+
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  const el = (tag, attrs) => { const node = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v)); return node; };
+  const gid = "rg-" + Math.random().toString(36).slice(2, 7);
+  svg.setAttribute("viewBox", "0 0 280 68"); svg.setAttribute("class", "rate-sparkline");
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${t("home_rates_readings")}: ${fmtRate(first.value)} → ${fmtRate(last.value)} CUP`);
+
+  const defs = el("defs", {});
+  const grad = el("linearGradient", { id: gid, x1: "0", y1: "0", x2: "0", y2: "1" });
+  grad.append(el("stop", { offset: "0%", "stop-color": "#6ee7b7", "stop-opacity": "0.42" }),
+    el("stop", { offset: "100%", "stop-color": "#6ee7b7", "stop-opacity": "0.02" }));
+  defs.append(grad);
+  svg.append(defs);
+
+  // Subtle horizontal reference lines
+  svg.append(
+    el("line", { x1: xStart, y1: yTop, x2: 274, y2: yTop, class: "rate-grid-line" }),
+    el("line", { x1: xStart, y1: (yTop + yBot) / 2, x2: 274, y2: (yTop + yBot) / 2, class: "rate-grid-line" }),
+    el("line", { x1: xStart, y1: yBot, x2: 274, y2: yBot, class: "rate-grid-line" })
+  );
+
+  // Smooth quadratic area fill
+  let smooth = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
+  for (let i = 1; i < coords.length; i += 1) {
+    const [x0, y0] = coords[i - 1], [x1, y1] = coords[i];
+    const cx = ((x0 + x1) / 2).toFixed(1);
+    smooth += ` C ${cx} ${y0.toFixed(1)}, ${cx} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  }
+  const [lx, ly] = coords[coords.length - 1];
+  const area = `${smooth} L ${lx.toFixed(1)} ${yBot} L ${coords[0][0].toFixed(1)} ${yBot} Z`;
+  svg.append(el("path", { d: area, fill: `url(#${gid})`, class: "rate-area" }));
+
+  // Preserve exact polyline points contract for real observations
+  const polyline = el("polyline", { points: coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "), class: "rate-polyline-raw" });
+  svg.append(polyline);
+  svg.append(el("path", { d: smooth, fill: "none", class: "rate-curve" }));
+
+  if (projVal !== null) {
+    const py = mapY(projVal), px = 270;
+    svg.append(el("line", { x1: lx.toFixed(1), y1: ly.toFixed(1), x2: px, y2: py.toFixed(1), class: "rate-forecast-line" }));
+    svg.append(el("circle", { cx: px, cy: py.toFixed(1), r: "2.8", class: "rate-forecast-dot" }));
+  }
+
+  svg.append(
+    el("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "5.5", class: "rate-dot-halo" }),
+    el("circle", { cx: lx.toFixed(1), cy: ly.toFixed(1), r: "2.8", class: "rate-dot" })
+  );
+
+  add(box, svg, h("span", { class: "rate-chart-scale" },
+    h("small", {}, `${fmtRate(realMin)}–${fmtRate(realMax)} CUP`),
+    projVal !== null ? h("small", { class: "rate-forecast-tag" }, `${t("rates_trend_est")}: ~${fmtRate(Math.round(projVal))} CUP`) :
+      h("small", {}, `${fmtTime(first.at)} → ${fmtTime(last.at)}`)));
+  return box;
+}
+
 function homeForecast(data) {
   if (!data || !Array.isArray(data.days)) return null;
   let today;
@@ -1820,11 +1935,28 @@ function homeWeatherBanner() {
 }
 
 
+function homeRatesBanner() {
+  const data = store.get("rates", null);
+  const valid = data && data.rates && typeof data.rates === "object";
+  const stale = valid && (data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300));
+  const picks = valid ? ["USD", Number(data.rates.EUR) > 0 ? "EUR" : "ECU", "MLC", "CAD", "MXN", "TRX"].filter((code) => Number.isFinite(Number(data.rates[code])) && Number(data.rates[code]) > 0) : [];
+  return h("button", { class: `rate-banner${stale ? " is-stale" : ""}`, onclick: () => go("rates") },
+    h("div", { class: "rate-banner-top" }, h("span", { class: "rate-kicker" }, icon("rates"), t("rates_banner_title")),
+      h("span", { class: "rate-banner-brand" }, "elTOQUE · ", t("rates_open_tool"), icon("next"))),
+    h("span", { class: "rate-banner-grid" },
+      picks.length ? h("span", { class: "rate-banner-values", "data-count": String(picks.length) }, picks.map((code) =>
+        h("span", { class: "rate-pill" }, h("small", { class: "rate-code" }, rateDisplayCode(code)), h("b", { class: "rate-num" }, fmtRate(data.rates[code])), h("small", { class: "rate-unit" }, "CUP")))) :
+        h("span", { class: "rate-banner-empty" }, icon("rates", "rate-banner-empty-icon"), h("span", {}, t("rates_banner_empty"))),
+      valid ? rateObservationChart(data) : null),
+    h("span", { class: "rate-banner-foot" }, valid ? [t(stale ? "rates_saved_status" : "rates_live_status"), " · ", fmtTime(data.at), " · ", since(data.at)] : t("rates_banner_sub")));
+}
+
 function homeCarousel() {
   const slot = h("div", { class: "home-banner-slot", "aria-live": "off" });
-  const labels = ["home_banner_countdown", "home_banner_weather"];
+  const labels = ["home_banner_countdown", "home_banner_rates", "home_banner_weather"];
   const slides = [
     homeCountdownBanner,
+    homeRatesBanner,
     homeWeatherBanner,
   ];
   let active = 0;
@@ -1913,6 +2045,7 @@ function homeCarousel() {
     observer.observe(root);
   }
   requestAnimationFrame(scheduleRotate);
+  watchVisibleRates(root);
   watchHomeWeather(root);
   return root;
 }

@@ -62,10 +62,13 @@ def test_previously_shipped_ui_never_bypasses_epoch_or_release():
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'webkit'])
-def test_home_does_not_refresh_retired_rate_banner(engine):
+def test_home_restores_eltoque_banner(engine):
     with browser_fixture('es', {'width': 390, 'height': 844}, engine=engine) as (page, errors):
         page.wait_for_function('cache.at > 0 && !syncing')
-        assert page.locator('.rate-banner').count() == 0
+        assert page.locator('.home-banner-dot').count() == 3
+        page.locator('.home-banner-dot').nth(1).click()
+        assert page.locator('.rate-banner').count() == 1
+        assert 'elTOQUE' in page.locator('.rate-banner').inner_text()
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == 0
         assert page.locator('#activity').is_hidden()
         assert errors == []
