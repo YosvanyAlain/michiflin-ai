@@ -65,3 +65,18 @@ def test_original_values_crypto_labels_and_unknown_units_are_preserved(engine):
         assert page.locator('.convert-out').inner_text()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert errors == []
+
+
+@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
+def test_invalid_saved_timestamps_are_stale_and_refresh_on_entry(engine):
+    with browser_fixture('es', {'width': 320, 'height': 740}, engine=engine) as (page, errors):
+        assert page.evaluate('''() => [null, 0, 'invalid', now()+3600].every(at =>
+          rateDataStale({rates:{USD:855}, at, derived_allowed:true}))''')
+        assert page.evaluate('''() => !rateDataStale({rates:{USD:390},at:now(),refresh_seconds:300})''')
+        page.evaluate('''() => {
+          store.set('rates',{rates:{USD:855},derived_allowed:true});
+          go('rates');
+        }''')
+        page.wait_for_function("store.get('rates').rates.USD===390")
+        assert page.locator('.convert-row input').is_disabled()
+        assert errors == []

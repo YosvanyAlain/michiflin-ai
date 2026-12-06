@@ -1616,6 +1616,14 @@ let rateDerivedApproved = false;
 let sharedRateRefresh = null;
 let sharedRateRequestId = null;
 
+function rateDataStale(data) {
+  const at = Number(data && data.at);
+  const interval = Number(data && data.refresh_seconds);
+  const refresh = Number.isFinite(interval) && interval > 0 ? interval : 300;
+  return !data || !!data.stale || !Number.isFinite(at) || at <= 0 || at > now() + 300 ||
+    now() - at > 2 * refresh;
+}
+
 function refreshSharedRates(quiet = true) {
   if (sharedRateRefresh) {
     // A manual refresh can adopt the in-flight automatic request without
@@ -1938,7 +1946,7 @@ function homeWeatherBanner() {
 function homeRatesBanner() {
   const data = store.get("rates", null);
   const valid = data && data.rates && typeof data.rates === "object";
-  const stale = valid && (data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300));
+  const stale = valid && rateDataStale(data);
   const picks = valid ? ["USD", Number(data.rates.EUR) > 0 ? "EUR" : "ECU", "MLC", "CAD", "MXN", "TRX"].filter((code) => Number.isFinite(Number(data.rates[code])) && Number(data.rates[code]) > 0) : [];
   return h("button", { class: `rate-banner${stale ? " is-stale" : ""}`, onclick: () => go("rates") },
     h("div", { class: "rate-banner-top" }, h("span", { class: "rate-kicker" }, icon("rates"), t("rates_banner_title")),
@@ -3927,7 +3935,7 @@ VIEWS.rates = {
     let toCup = store.get("rates.toCup", true);
     const convert = () => {
       const data = store.get("rates", null);
-      if (!rateDerivedApproved || !data || data.derived_allowed !== true || data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300)
+      if (!rateDerivedApproved || !data || data.derived_allowed !== true || rateDataStale(data)
           || !data.rates || rateUnit(data, code) === "unknown" || !(Number(data.rates[code]) > 0)) {
         result.textContent = ""; return;
       }
@@ -3948,7 +3956,7 @@ VIEWS.rates = {
       const entries = Object.entries(data.rates).filter(([_name, value]) => Number.isFinite(Number(value)) && Number(value) > 0)
         .sort(([a], [b]) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)) || a.localeCompare(b));
       const convertible = entries.filter(([name]) => rateUnit(data, name) !== "unknown");
-      const stale = !!data.stale || now() - Number(data.at || 0) > 2 * Number(data.refresh_seconds || 300);
+      const stale = rateDataStale(data);
       fill(board,
         h("div", { class: "rates-summary" },
           h("div", { class: "row between wrap" }, h("span", { class: `rate-status ${stale ? "stale" : "fresh"}` }, h("i"), t(stale ? "rates_saved_status" : "rates_live_status")),
@@ -3997,7 +4005,7 @@ VIEWS.rates = {
         h("p", { class: "muted small" }, t("rates_calc_note")))),
       section(t("history_title"), card(rateHistory())), about);
     if (saved) draw(saved);
-    if (!saved || now() - saved.at > Number(saved.refresh_seconds || 300)) refresh();
+    if (!saved || rateDataStale(saved) || now() - Number(saved.at) > Number(saved.refresh_seconds || 300)) refresh();
     watchVisibleRates(board);
   },
 };

@@ -71,7 +71,7 @@ def test_weather_is_data_driven_and_restored_rates_are_available(language):
         page.evaluate("go('rates')")
         assert page.locator(".rate-chart, .rate-history-table").count() == 0
         page.locator(".rate-grid .rate").first.wait_for()
-        assert page.evaluate("window.__sentUpdates.some(x => x.payload?.op === 'rates')")
+        page.wait_for_function("window.__sentUpdates.some(x => x.payload?.op === 'rates')")
         assert errors == []
 
 
@@ -160,7 +160,8 @@ def test_restored_rates_open_and_replace_cached_values(language):
         }""")
         page.locator('.rate-grid .rate').first.wait_for()
         assert page.locator('.convert-row').count() == 1
-        assert page.evaluate("window.__sentUpdates.some(x => x.payload?.op === 'rates')")
+        page.wait_for_function("window.__sentUpdates.some(x => x.payload?.op === 'rates')")
+        page.wait_for_function("store.get('rates').rates.USD === 390")
         assert errors == []
 
 
