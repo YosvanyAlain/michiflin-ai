@@ -362,7 +362,6 @@ def _set_blocked_contact(address: str, blocked: bool, contact_id: int = 0) -> bo
 
 
 def overview(locale: str) -> str:
-    from . import queue
     data, mode = _access(), access.snapshot()
     now = time.time()
     private = mode["private_mode"]
@@ -409,6 +408,7 @@ def overview(locale: str) -> str:
 
 def snapshot() -> dict[str, Any]:
     """Structured administration view; hidden history remains untouched in state."""
+    from . import queue
     data, mode = _access(), access.snapshot()
     private = mode["private_mode"]
     if config.INVITE_AUTO_ACCESS:
