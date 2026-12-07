@@ -285,9 +285,9 @@ def test_new_guest_language_is_not_guessed_from_the_owners_setting(monkeypatch):
     state.data["prefs"][ALICE] = {"language": "en"}
     assert app._welcome_locale(21) == "en"
     state.data["prefs"][ALICE]["language"] = "auto"
-    app._last_locale[21] = "es"
+    app._remember_language(21, "es")
     assert app._welcome_locale(21) == "es"
-    app._last_locale.clear()
+    state.data.pop("chat_languages", None)
     assert app._welcome_locale(21) == ""
     state.data["apps"]["101"] = {"chat": 21, "addr": ALICE, "epoch": config.BOT_EPOCH,
                                 "access_session": access.session_stamp(ALICE),

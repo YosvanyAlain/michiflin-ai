@@ -21,7 +21,7 @@ OWNER = 'owner@example.invalid'
 def visitor(monkeypatch):
     original = copy.deepcopy(state.data)
     sender = chat.sender()
-    for key in ['settings', 'prefs', 'chat_interfaces', 'kill_switch', 'jobs', 'apps']:
+    for key in ['settings', 'prefs', 'chat_interfaces', 'chat_languages', 'kill_switch', 'jobs', 'apps']:
         monkeypatch.setitem(state.data, key, {})
     monkeypatch.setattr(config, 'OWNER_ADDRESS', OWNER)
     monkeypatch.setattr(config, 'ADMIN_ADDRESSES', {OWNER})
@@ -156,7 +156,7 @@ def test_explicit_app_settings_keep_mode_in_sync(visitor):
 def test_new_guest_reply_language_does_not_inherit_owner_setting(visitor):
     state.data['settings']['language'] = 'es'
     assert app._locale('hello please', 21) == 'en'
-    assert app._locale('/comandos', 21) == 'es'
+    assert app._locale('/comandos', 21) == 'en'
     assert app._locale('/commands', 21) == 'en'
     state.data['prefs'][ALICE] = {'language': 'es'}
     assert app._locale('hello please', 21) == 'es'

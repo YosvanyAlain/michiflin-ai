@@ -110,9 +110,10 @@ def aliases() -> dict[str, str]:
 
 def locale_of(text: str) -> str:
     """'es' or 'en' when a command is spelled in only one language, else ''."""
-    if not text.startswith("/"):
+    text = (text or "").strip()
+    if not text.startswith("/") or not text[1:].split():
         return ""
-    for piece in text[1:].split(" ", 1)[0].split("@", 1)[0].lower().split("_"):
+    for piece in text[1:].split(None, 1)[0].split("@", 1)[0].casefold().split("_"):
         for table in (COMMANDS, WORDS):
             for spanish, english in table.values():
                 if spanish != english and piece in (spanish, english):

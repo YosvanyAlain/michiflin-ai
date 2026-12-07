@@ -61,18 +61,46 @@ _maintenance_notice: dict[str, float] = {}
 MAINTENANCE_NOTICE_GAP = 6 * 3600
 
 
+def _language_identity(chat_id: int) -> tuple[str, str]:
+    person = state.acting_as()
+    return f"{person}:{int(chat_id)}", access.session_stamp(person) if person else ""
+
+
+def _known_language(chat_id: int) -> str:
+    key, grant = _language_identity(chat_id)
+    with state.lock:
+        item = state.data.get("chat_languages", {}).get(key, {})
+        if item.get("grant") == grant and item.get("locale") in {"es", "en"}:
+            return item["locale"]
+    return ""
+
+
+def _remember_language(chat_id: int, locale: str) -> None:
+    key, grant = _language_identity(chat_id)
+    with state.lock:
+        records = state.data.setdefault("chat_languages", {})
+        item = {"grant": grant, "locale": locale}
+        if records.get(key) != item:
+            records[key] = item
+            state.save()
+
+
 def _locale(text: str, chat_id: int) -> str:
-    """Fixed language, else the command's spelling, else the text, else this chat's last clear language."""
+    """Explicit setting wins; prose can adapt; command aliases never flip a known language."""
     person = state.acting_as()
     with state.lock:
         own = state.data["prefs"].get(person, {}) if person else state.data["settings"]
         mode = own.get("language") if isinstance(own, dict) else None
     if mode in {"es", "en"}:
         return mode
-    found = names.locale_of(text) or language_signal(text)
-    if found:
-        _last_locale[chat_id] = found
-    return found or _last_locale.get(chat_id) or miniapp.observed_locale(chat_id) or "es"
+    text = (text or "").strip()
+    command = text.startswith("/")
+    found = "" if command else language_signal(text)
+    known = _known_language(chat_id) or miniapp.observed_locale(chat_id)
+    selected = found or known or (names.locale_of(text) if command else "")
+    if selected:
+        _remember_language(chat_id, selected)
+    return selected or "es"
 
 
 def _welcome_locale(chat_id: int) -> str:
@@ -87,7 +115,7 @@ def _welcome_locale(chat_id: int) -> str:
         configured = prefs.get("language") if isinstance(prefs, dict) else None
     if configured in {"es", "en"}:
         return str(configured)
-    recent = _last_locale.get(chat_id, "")
+    recent = _known_language(chat_id)
     if recent in {"es", "en"}:
         return recent
     return miniapp.observed_locale(chat_id)
@@ -116,7 +144,7 @@ def _process(msg: Any, text: str, locale: str, address: str) -> None:
             has_file = bool(getattr(msg, "file", None))
             parsed = commands.parse((text or "").strip()) if not has_file else None
             key = parsed[0] if parsed else ""
-            safe = key in {"app", "chat_commands", "mode", "estado", "health"}
+            safe = key in {"app", "chat_commands", "mode", "help", "estado", "health"}
             if admin.is_admin(address) and (key in {"owner_only", "maintenance"} or
                     (key == "admin" and parsed and parsed[1] and names.word_key(parsed[1][0]) in {"allow", "remove", "block"})):
                 safe = True  # owner controls stay available in app-only mode and during pauses
@@ -249,10 +277,10 @@ def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
     address = community.canonical_address(address)
     grant_stamp = access.session_stamp(address)
     state.act_as(address)
-    locale = _locale(text or str(getattr(msg, "file_name", "")), msg.chat_id)
     if not admin.is_allowed(address):
         _refuse(address, text, msg.chat_id, int(msg.from_id))
         return None
+    locale = _locale(text or str(getattr(msg, "file_name", "")), msg.chat_id)
     if not config.service_access_allowed(address):
         _maintenance_reply(address, msg.chat_id, locale)
         return None

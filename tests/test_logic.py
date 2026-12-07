@@ -1544,12 +1544,12 @@ class NavigationAndReactionTests(Base):
         self.assertIn("/set_sharpness_high", listing)
         self.assertNotIn("/ajustar", listing)
 
-    def test_reply_language_follows_command_spelling(self) -> None:
+    def test_reply_language_keeps_known_locale_across_command_aliases(self) -> None:
         from michiflin import app
         self.assertEqual(app._locale("/set_sharpness_max", 40), "en")
         self.assertEqual(app._locale("/v_k3", 40), "en")
-        self.assertEqual(app._locale("/ajustar_nitidez_alta", 40), "es")
-        self.assertEqual(app._locale("/v_k3", 40), "es")
+        self.assertEqual(app._locale("/ajustar_nitidez_alta", 40), "en")
+        self.assertEqual(app._locale("/v_k3", 40), "en")
         self.assertEqual(app._locale("/v_k3", 41), "es")
         self.assertEqual(app._locale("what is the weather like", 41), "en")
 

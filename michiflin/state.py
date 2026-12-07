@@ -44,6 +44,7 @@ data: dict[str, Any] = {
     "prefs": {},
     "ui_guidance": {},  # per-person permanent help opt-out, shared across miniapps
     "chat_interfaces": {},  # explicit per-private-chat interface choices, not access grants
+    "chat_languages": {},  # conservative ES/EN observations per recipient/chat/access grant
     "notes": {},
     "link_queue": {},
     "link_seq_q": 0,
@@ -211,10 +212,11 @@ def forget_person(address: str) -> None:
     with lock:
         data["prefs"].pop((address or "").lower(), None)
         prefix = (address or "").strip().lower() + ":"
-        records = data.setdefault("chat_interfaces", {})
-        for key in list(records):
-            if key.startswith(prefix):
-                records.pop(key, None)
+        for field in ("chat_interfaces", "chat_languages"):
+            records = data.setdefault(field, {})
+            for key in list(records):
+                if key.startswith(prefix):
+                    records.pop(key, None)
     _save_soon()
 
 

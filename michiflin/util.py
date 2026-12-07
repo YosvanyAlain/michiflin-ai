@@ -31,13 +31,26 @@ def tr(locale: str, spanish: str, english: str) -> str:
 
 
 def language_signal(text: str) -> str:
-    """'es' or 'en' when the text leans clearly to one language, else ''."""
-    words = re.findall(r"[a-záéíóúüñ]+", text.lower())
-    spanish = sum(word in SPANISH_WORDS for word in words)
-    english = sum(word in ENGLISH_WORDS for word in words)
-    if re.search(r"[áéíóúüñ¿¡]", text.lower()):
-        spanish += 2
-    return "en" if english > spanish else "es" if spanish > english else ""
+    """Conservative ES/EN evidence from prose, not URLs, code or repeated words."""
+    text = unicodedata.normalize("NFC", str(text or "")).casefold()
+    text = re.sub(r"```[\s\S]*?```|`[^`]*`", " ", text)
+    text = re.sub(r"(?m)^\s*>.*$", " ", text)
+    text = re.sub(r"https?://\S+|www\.\S+|[\w.+-]+@[\w.-]+\.\w+", " ", text)
+    text = re.sub(r"\b[\w-]+\.(?:pdf|zip|mp4|mp3|txt|xdc|jpg|png|epub)\b", " ", text)
+    words = set(re.findall(r"[a-záéíóúüñ]+", text))
+    es = SPANISH_WORDS | {"buenas", "buenos", "saludos", "necesito", "quisiera", "podrias", "podrías", "explica", "explicame", "explícame", "funciona", "español", "ayudame", "ayúdame"}
+    en = ENGLISH_WORDS | {"hi", "hey", "greetings", "need", "would", "could", "want", "explain", "does", "works", "english", "thank", "your", "this", "that"}
+    # Articles/prepositions alone are poor evidence (titles and mixed text are common).
+    weak = {"el", "la", "los", "las", "de", "del", "y", "en", "un", "una", "con", "es", "por", "para", "the", "and", "with", "from", "is", "are", "about", "this", "that"}
+    spanish = sum(1 if w in weak else 2 for w in words & es)
+    english = sum(1 if w in weak else 2 for w in words & en)
+    if "¿" in text or "¡" in text:
+        spanish += 1
+    if spanish >= 2 and spanish - english >= 2:
+        return "es"
+    if english >= 2 and english - spanish >= 2:
+        return "en"
+    return ""
 
 
 def compact(value: Any, limit: int = 260) -> str:

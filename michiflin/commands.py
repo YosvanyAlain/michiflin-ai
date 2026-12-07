@@ -147,9 +147,13 @@ def command(key: str, *extra: str, owner: bool = False) -> Callable[[Handler], H
 
 def parse(text: str) -> tuple[str, list[str], str] | None:
     """Return (key, underscore_args, rest) or None when text is not a command."""
+    text = (text or "").strip()
     if not text.startswith("/") or len(text) < 2:
         return None
-    head, _, rest = text[1:].partition(" ")
+    parts = text[1:].split(None, 1)
+    if not parts:
+        return "", [], ""
+    head, rest = parts[0], parts[1] if len(parts) > 1 else ""
     head = head.split("@", 1)[0].lower()
     pieces = head.split("_")
     for size in range(len(pieces), 0, -1):
