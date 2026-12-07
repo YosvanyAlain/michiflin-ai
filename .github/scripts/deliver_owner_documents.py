@@ -97,7 +97,8 @@ def source_zip(repo: Path, revision: str, destination: Path) -> str:
             "Se omiten capturas/videos de docs/media y archivos PDF para respetar el limite de adjuntos.\n"
             + compact_note +
             "No incluye estado, cuentas, claves, secretos, historiales ni .git.\n"
-            "Comprueba las huellas listadas en SHA256SUMS.txt.\n")
+            "Comprueba las huellas listadas en SHA256SUMS.txt.\n"
+            "ZIP con texto LZMA: abrelo con 7-Zip, el gestor de archivos de la miniapp o Python zipfile.\n")
     included.extend([("LEEME_ENTREGA.txt", note.encode(), 0o644),
                      ("SHA256SUMS.txt", ("\n".join(manifest) + "\n").encode(), 0o644)])
     # A rootless ZIP avoids duplicating a cosmetic folder prefix in both ZIP
@@ -105,9 +106,14 @@ def source_zip(repo: Path, revision: str, destination: Path) -> str:
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as output:
         for name, data, mode in sorted(included):
             info = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
+            # Keep complete reference snapshots without crossing the mail cap.
+            # Standard ZIP LZMA is supported by our 7-Zip engine and Python;
+            # already-compressed binaries retain ordinary Deflate entries.
+            text_suffixes = {'.py', '.js', '.mjs', '.css', '.html', '.md', '.txt', '.json', '.yml', '.yaml', '.toml', '.sh'}
+            compression = zipfile.ZIP_LZMA if PurePosixPath(name).suffix.lower() in text_suffixes else zipfile.ZIP_DEFLATED
+            info.compress_type = compression
             info.external_attr = (mode & 0o777) << 16
-            output.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+            output.writestr(info, data, compress_type=compression, compresslevel=9)
     return _digest(destination)
 
 

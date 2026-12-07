@@ -4688,3 +4688,12 @@ html[data-boot-theme="dark"] .boot-track {
 
 /* Full-width notes must not add margins to the scroller width. */
 .micro-note { margin-inline: 0; }
+
+/* Version identifiers share one compact row, even on narrow phones. */
+#view .cl-versions-strip{display:flex;flex-flow:row wrap;align-items:center;gap:8px;margin-top:10px}
+#view .cl-ver-pill{display:inline-flex;flex-direction:row;align-items:baseline;gap:7px;flex:0 0 auto;padding:6px 10px;min-height:0}
+#view .cl-hero{gap:10px}#view .cl-hero p{margin:4px 0 0}#view .cl-tag{overflow-wrap:anywhere}
+#view .cl-versions-strip{flex-wrap:nowrap}
+#view .cl-ver-pill{flex:1 1 0;min-width:0;gap:6px}
+#view .cl-ver-pill small{flex-shrink:0}
+#view .cl-ver-pill b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}

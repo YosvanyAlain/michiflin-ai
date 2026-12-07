@@ -416,6 +416,13 @@ var MINIAPP_CHANGELOG = [
   }
 ];
 
+// Standing release policy: storage integration work is never public release copy,
+// irrespective of maintenance status. Tag internal changes before adding them.
+function publicChangelogReleases(releases) {
+  const internalStorage = value => /\b(?:s3|todus)\b/i.test(JSON.stringify(value));
+  return releases.filter(rel => rel.audience === "public" && !internalStorage(rel.headline) && !internalStorage(rel.topics || []))
+    .map(rel => ({...rel, items: (rel.items || []).filter(item => item.audience === "public" && !internalStorage(item))})).filter(rel => rel.items.length > 0);
+}
 function renderChangelogNodes(releases) {
   const es = lang() !== "en";
   const badgeText = {
@@ -423,7 +430,7 @@ function renderChangelogNodes(releases) {
     improved: es ? "Mejorado" : "Improved",
     fixed: es ? "Corregido" : "Fixed",
   };
-  return releases.filter(rel => rel.audience === "public").map((rel, idx) => {
+  return publicChangelogReleases(releases).map((rel, idx) => {
     const isMiniapp = rel.scope === "miniapp";
     const mainChip = isMiniapp ? `App ${rel.version}` : `Bot v${rel.version}`;
     const companionChip = isMiniapp
@@ -509,11 +516,9 @@ function registerChangelogView() {
             h("div", { class: "cl-ver-pill" },
               h("small", { class: "muted" }, "Miniapp"),
               h("b", {}, activeAppShort)),
-            activeBuild ? h("div", { class: "cl-ver-pill" },
-              h("small", { class: "muted" }, "Build"),
-              h("b", {}, activeBuild)) : null),
+            null),
           h("div", { class: "row wrap" },
-            h("small", { class: "muted grow cl-tag" }, activeRelease),
+            h("small", { class: "muted grow cl-tag" }, [activeRelease, activeBuild].filter(Boolean).join(" · ")),
             h("button", { class: "btn ghost small", onclick: () => onboarding(true) }, icon("apps"), " ", es ? "Repetir tour" : "Replay tour"))),
         switcher,
         listBox);

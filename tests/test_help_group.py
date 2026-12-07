@@ -61,3 +61,42 @@ def test_permissions_duplicate_send_and_delete(group):
     group('a@x.org','leave')
     with pytest.raises(c.CommunityError):group('a@x.org','send',text='No')
     with pytest.raises(c.CommunityError):group('b@x.org','set_profile',alias='x@y.org')
+
+
+def test_replies_edit_permissions_and_pin(group,monkeypatch):
+    group('a@x.org','join');group('b@x.org','join');group('owner@x.org','join')
+    first=group('a@x.org','send',text='Pregunta original')['messages'][0]
+    response=group('b@x.org','send',text='Una respuesta',reply_to=first['id'])['messages'][-1]
+    assert response['reply_to']==first['id']
+    with pytest.raises(c.CommunityError):group('b@x.org','edit',id=first['id'],text='Suplantación')
+    edited=group('a@x.org','edit',id=first['id'],text='Pregunta corregida')
+    assert edited['messages'][0]['edited_at'] and edited['messages'][0]['text']=='Pregunta corregida'
+    with pytest.raises(c.CommunityError):group('a@x.org','pin',id=first['id'])
+    assert group('owner@x.org','pin',id=first['id'])['pinned']==first['id']
+    assert group('owner@x.org','pin',id=first['id'])['pinned']==''
+    group('owner@x.org','pin',id=first['id'])
+    assert group('a@x.org','delete',id=first['id'])['pinned']==''
+    assert group('b@x.org')['messages'][0]['reply_to']==first['id']
+
+
+def test_invalid_reply_and_expired_edit_rejected(group,monkeypatch):
+    group('a@x.org','join')
+    with pytest.raises(c.CommunityError):group('a@x.org','send',text='Respuesta',reply_to='missing')
+    message=group('a@x.org','send',text='Mensaje')['messages'][0]
+    state.data['help_group']['messages'][0]['at']-=901
+    with pytest.raises(c.CommunityError):group('a@x.org','edit',id=message['id'],text='Fuera de plazo')
+
+
+def test_unchanged_sync_is_small_and_profile_changes_invalidate_cursor(group):
+    first=group('a@x.org','join')
+    assert group('a@x.org','sync',since_seq=first['seq'])['unchanged']
+    assert 'messages' not in group('a@x.org','sync',since_seq=first['seq'])
+    group('b@x.org','join',alias='Miembro nuevo')
+    changed=group('a@x.org','sync',since_seq=first['seq'])
+    assert len(changed['members'])==2
+    group('b@x.org','set_profile',alias='Nombre editado')
+    assert not group('a@x.org','sync',since_seq=changed['seq']).get('unchanged')
+    latest=group('a@x.org')
+    group('b@x.org','leave')
+    assert len(group('a@x.org','sync',since_seq=latest['seq'])['members'])==1
+    assert not group('never@x.org','sync',since_seq=state.data['help_group']['seq']).get('unchanged')

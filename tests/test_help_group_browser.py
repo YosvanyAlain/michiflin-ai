@@ -35,6 +35,6 @@ def test_single_help_group_join_profile_send_and_members(width,engine):
         page.get_by_role('button',name='Cambiar avatar geométrico',exact=True).click()
         page.get_by_role('button',name='Guardar',exact=True).click()
         page.get_by_role('button',name='Miembros',exact=True).click()
-        assert page.locator('.hg-member').inner_text()=='Nombre nuevo'
+        assert page.locator('.hg-member b').inner_text()=='Nombre nuevo'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert errors==[]
