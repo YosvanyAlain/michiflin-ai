@@ -43,6 +43,7 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         page.get_by_role('button',name='Mi perfil',exact=True).click()
         assert page.locator('.hg-avatar-choice').count()==3
         page.get_by_role('button',name='Prisma',exact=True).click()
+        page.screenshot(path=f'/home/user/.michiflin-agent/group-premium-avatar-{engine}-{width}.png')
         before=page.locator('.hg-avatar-preview').inner_html()
         page.get_by_role('button',name='Generar otro avatar',exact=True).click()
         assert page.locator('.hg-avatar-preview').inner_html()!=before

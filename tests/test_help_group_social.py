@@ -122,3 +122,19 @@ def test_invalid_poll_options_and_feedback_survives(group):
         with pytest.raises(c.CommunityError):group('one@x.org','send',poll={'question':'Pregunta','options':options})
     assert c.handle_feedback('one@x.org',{'do':'get','id':ticket})['ticket']['id']==ticket
     with pytest.raises(c.CommunityError):c.handle_feedback('other@x.org',{'do':'get','id':ticket})
+
+
+def test_audio_and_document_binary_roundtrip(group):
+    import wave
+    group('one@x.org','join');group('two@x.org','join')
+    output=io.BytesIO()
+    with wave.open(output,'wb') as wav:
+        wav.setnchannels(1);wav.setsampwidth(1);wav.setframerate(8000);wav.writeframes(bytes([128])*800)
+    raw=output.getvalue()
+    result=group('one@x.org','send',attachment={'name':'audio.wav','mime':'audio/wav','data':base64.b64encode(raw).decode()})
+    meta=result['messages'][0]['attachment']
+    assert meta['kind']=='audio' and meta['mime']=='audio/wav'
+    assert base64.b64decode(group('two@x.org','get_media',id=meta['id'])['data'])==raw
+    document=group('two@x.org','send',attachment={'name':'guia.txt','mime':'text/plain','data':base64.b64encode(b'Guia de prueba').decode()})['messages'][-1]['attachment']
+    assert document['kind']=='file' and document['mime']=='application/octet-stream'
+    assert base64.b64decode(group('one@x.org','get_media',id=document['id'])['data'])==b'Guia de prueba'
