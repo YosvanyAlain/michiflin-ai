@@ -1,7 +1,7 @@
 "use strict";
 window.CommunityApp = (() => {
-  let pollTimer = null;
-  function stopPolling() { if(pollTimer) clearInterval(pollTimer); pollTimer=null; }
+  let pollTimer = null,groupCleanup=null;
+  function stopPolling() { if(pollTimer) clearInterval(pollTimer); pollTimer=null;if(groupCleanup){groupCleanup();groupCleanup=null;} }
   const CATEGORIES = [
     { id: "idea", glyph: "bulb", key: "comm_cat_idea" },
     { id: "bug", glyph: "bug", key: "comm_cat_bug" },
@@ -39,12 +39,31 @@ window.CommunityApp = (() => {
     const draftKey="help-group.draft", stored=store.get(draftKey,"");
     let draft=typeof stored==="string"?stored.slice(0,2000):"",nonce="",composer,input,send,context,counter;
     const btn=(label,glyph,fn,cls="hg-icon")=>h("button",{type:"button",class:cls,"aria-label":label,title:label,onclick:fn},glyph?icon(glyph):null,cls.includes("hg-text")?h("span",{},label):null);
+    let avatarSerial=0;
     function avatar(p,large=false){
-      const value=/^[0-9a-f]{24}$/.test(p.avatar||"")?p.avatar:"1234567890abcdef12345678";
-      const n=BigInt("0x"+value), box=h("span",{class:"hg-avatar"+(large?" hg-avatar-lg":""),"data-color":p.color||"teal","aria-hidden":"true"});
-      const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 12 8");
-      for(let i=0;i<96;i++)if((n>>BigInt(i))&1n){const r=document.createElementNS(svg.namespaceURI,"rect");r.setAttribute("x",i%12);r.setAttribute("y",Math.floor(i/12));r.setAttribute("width",".85");r.setAttribute("height",".85");r.setAttribute("rx",".18");svg.append(r);}
+      const seed=/^[0-9a-f]{24}$/.test(p.avatar||"")?p.avatar:"1234567890abcdef12345678";
+      const bytes=Array.from({length:12},(_,i)=>parseInt(seed.slice(i*2,i*2+2),16));
+      const style=p.avatar_style||"portrait", hue=(bytes[0]*359/255)|0;
+      const box=h("span",{class:"hg-avatar hg-avatar-premium"+(large?" hg-avatar-lg":""),"data-color":p.color||"teal","aria-hidden":"true"});
+      const NS="http://www.w3.org/2000/svg",node=(tag,attrs={})=>{const el=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el;};
+      const svg=node("svg",{viewBox:"0 0 100 100"}),id=`hg-av-${++avatarSerial}`,defs=node("defs"),gradient=node("linearGradient",{id,x1:"0",y1:"0",x2:"1",y2:"1"});
+      gradient.append(node("stop",{offset:"0%","stop-color":`hsl(${hue} 48% 83%)`}),node("stop",{offset:"100%","stop-color":`hsl(${(hue+38+bytes[1]%35)%360} 42% 55%)`}));defs.append(gradient);svg.append(defs,node("rect",{width:100,height:100,rx:28,fill:`url(#${id})`}));
+      const dark=`hsl(${(hue+bytes[2]%60)%360} 32% 27%)`,light=`hsl(${(hue+180)%360} 45% 94%)`;
+      svg.append(node("circle",{cx:bytes[3]%100,cy:bytes[4]%100,r:25+bytes[5]%25,fill:light,opacity:.23}));
+      if(style==="orbit"){
+        svg.append(node("ellipse",{cx:50,cy:52,rx:32,ry:16,transform:`rotate(${bytes[6]%140-70} 50 52)`,fill:"none",stroke:light,"stroke-width":7}),node("circle",{cx:43+bytes[7]%15,cy:43+bytes[8]%15,r:15+bytes[9]%7,fill:dark}),node("circle",{cx:23+bytes[10]%50,cy:22+bytes[11]%55,r:5,fill:light}));
+      }else if(style==="prism"){
+        const x=43+bytes[6]%14,y=18+bytes[7]%12;
+        svg.append(node("path",{d:`M${x} ${y} L80 68 L49 86 L20 64Z`,fill:dark}),node("path",{d:`M${x} ${y} L49 86 L20 64Z`,fill:light,opacity:.55}),node("path",{d:`M${x} ${y} L80 68 L${43+bytes[8]%14} ${48+bytes[9]%15}Z`,fill:light,opacity:.22}));
+      }else{
+        const x=45+bytes[6]%11,y=32+bytes[7]%8,r=13+bytes[8]%4;
+        svg.append(node("path",{d:`M17 100 C${14+bytes[9]%8} 65 ${33+bytes[10]%8} 59 50 60 C70 59 ${80+bytes[11]%7} 72 85 100Z`,fill:dark}),node("circle",{cx:x,cy:y,r,fill:light}),node("path",{d:`M${x-r+2} ${y+7} Q${x} ${y+21} ${x+r-2} ${y+7}`,fill:"none",stroke:"#fff","stroke-opacity":.25,"stroke-width":3}));
+      }
       box.append(svg);return box;
+    }
+    function roleBadge(p){
+      if(!p||!['admin','moderator'].includes(p.role))return null;
+      return h("span",{class:"hg-role hg-role-"+p.role},icon("shield"),p.role==="admin"?say("Administrador","Administrator"):say("Moderador","Moderator"));
     }
     function sheet(title,body){openSheet(title,body,()=>{modal=false;});modal=true;}
     async function act(args){
@@ -52,33 +71,110 @@ window.CommunityApp = (() => {
       try{const data=await bridge.call("community",args);if(!shell.isConnected)return false;if(version===requestVersion){snap=data;paint(true);}return true;}
       catch(e){toast(e.message||say("No se pudo guardar. Inténtalo de nuevo.","Could not save. Try again."),"bad");return false;}
     }
+    const attachmentCache=new Map();groupCleanup=()=>{for(const item of attachmentCache.values())URL.revokeObjectURL(item.url);attachmentCache.clear();};let pendingAttachment=null,readBusy=false,lastRead=0;
+    const randomSeed=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
+    async function prepareAttachment(file){
+      try{
+        let data,mime=file.type||'application/octet-stream',name=file.name;
+        if(mime.startsWith('image/')){
+          const url=URL.createObjectURL(file),image=new Image();
+          try{await new Promise((ok,no)=>{image.onload=ok;image.onerror=no;image.src=url;});
+            const scale=Math.min(1,1280/image.naturalWidth,1280/image.naturalHeight),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+            for(const q of [.8,.6,.4]){data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data.length<340000)break;}
+            mime='image/jpeg';name=name.replace(/\.[^.]*$/,'')+'.jpg';
+          }finally{URL.revokeObjectURL(url);}
+        }else{
+          if(file.size>(snap.attachment_limit||262144))throw Error(say('El límite por adjunto es 256 KB.','The attachment limit is 256 KB.'));
+          data=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=no;reader.readAsDataURL(file);});
+        }
+        if(!data||data.length>349528)throw Error(say('El adjunto supera 256 KB.','Attachment exceeds 256 KB.'));
+        pendingAttachment={name,mime,data};nonce='';renderContext();
+      }catch(e){toast(e.message||say('No se pudo preparar el adjunto.','Could not prepare attachment.'),'bad');}
+    }
+    function pickAttachment(){const picker=h('input',{type:'file',accept:'image/*,audio/*,.pdf,.txt,.zip'});picker.addEventListener('change',()=>{if(picker.files[0])prepareAttachment(picker.files[0]);});picker.click();}
+    function pollEditor(){
+      const pollNonce=randomSeed(),question=field({type:'text',maxlength:'180','aria-label':say('Pregunta','Question'),placeholder:say('¿Qué quieres preguntar?','What would you like to ask?')});
+      const options=h('textarea',{rows:'5',maxlength:'650','aria-label':say('Opciones, una por línea','Options, one per line'),placeholder:say('Una opción por línea, de 2 a 6','One option per line, 2 to 6')});
+      const sendPoll=btn(say('Crear encuesta','Create poll'),'check',async()=>{sendPoll.disabled=true;const ok=await act({do:'send',poll:{question:question.value,options:options.value.split('\n').map(v=>v.trim()).filter(Boolean)},nonce:pollNonce});sendPoll.disabled=false;if(ok){closeSheet();modal=false;}},'btn primary hg-text');
+      sheet(say('Nueva encuesta','New poll'),h('div',{class:'hg-profile'},question,options,h('small',{class:'muted'},say('Los miembros pueden cambiar su voto hasta que cierres la encuesta.','Members can change their vote until you close the poll.')),sendPoll));
+    }
+    function attachmentMenu(){sheet(say('Compartir con el grupo','Share with the group'),h('div',{class:'hg-menu'},btn(say('Foto, audio o archivo','Photo, audio or file'),'folder',()=>{closeSheet();modal=false;pickAttachment();},'btn ghost hg-text'),btn(say('Encuesta','Poll'),'check',pollEditor,'btn ghost hg-text'),h('small',{class:'muted'},say('Adjuntos de hasta 256 KB. Las fotos se optimizan antes de enviar.','Attachments up to 256 KB. Photos are optimized before sending.'))));}
+    async function fetchAttachment(meta){
+      if(attachmentCache.has(meta.id))return attachmentCache.get(meta.id);
+      const value=await bridge.call('community',{do:'get_media',id:meta.id},{quiet:true});
+      const bytes=Uint8Array.from(atob(value.data),c=>c.charCodeAt(0));
+      if(bytes.length!==meta.size)throw Error(say('Adjunto incompleto.','Incomplete attachment.'));
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+      if(digest!==meta.sha256)throw Error(say('El adjunto no pasó la verificación.','Attachment integrity check failed.'));
+      const blob=new Blob([bytes],{type:meta.mime}),item={url:URL.createObjectURL(blob),blob};attachmentCache.set(meta.id,item);return item;
+    }
+    function attachmentNode(meta){
+      const box=h('div',{class:'hg-attachment'});
+      const load=btn(meta.available===false?say('Adjunto no disponible','Attachment unavailable'):meta.name,meta.kind==='image'?'image':meta.kind==='audio'?'audio':'file',async()=>{
+        load.disabled=true;
+        try{const item=await fetchAttachment(meta);if(!box.isConnected)return;
+          if(meta.kind==='image'){const image=h('img',{src:item.url,alt:meta.name,loading:'lazy'});image.addEventListener('click',()=>sheet(meta.name,h('div',{},h('img',{src:item.url,alt:meta.name,class:'hg-lightbox'}),btn(say('Guardar foto','Save photo'),'downloads',()=>saveFile(item.blob,meta.name),'btn ghost hg-text'))));fill(box,image);}
+          else if(meta.kind==='audio')fill(box,h('audio',{src:item.url,controls:true,preload:'metadata'}),h('small',{class:'muted'},meta.name));
+          else{const save=btn(say('Guardar archivo','Save file'),'downloads',()=>saveFile(item.blob,meta.name),'btn ghost hg-text');fill(box,h('small',{},meta.name),save);await saveFile(item.blob,meta.name);}
+        }catch(e){toast(e.message||'Error','bad');load.disabled=false;}
+      },'btn ghost hg-text');load.disabled=meta.available===false;add(box,load,h('small',{class:'muted'},`${Math.ceil(meta.size/1024)} KB`));if(meta.available!==false&&meta.kind!=='file'&&attachmentCache.has(meta.id))queueMicrotask(()=>{if(box.isConnected)load.click();});return box;
+    }
+    function pollNode(m){
+      const p=m.poll,box=h('div',{class:'hg-poll'},h('b',{},p.question));
+      p.options.forEach((o,i)=>{const percent=p.total?Math.round(o.count*100/p.total):0;add(box,h('button',{type:'button',class:'hg-poll-option'+(p.mine===i?' is-voted':''),disabled:p.closed,onclick:()=>act({do:'vote',id:m.id,option:i}),'aria-pressed':p.mine===i},h('span',{class:'hg-poll-fill',style:`width:${percent}%`}),h('span',{},p.mine===i?'✓ '+o.text:o.text),h('small',{},`${percent}% · ${o.count}`)));});
+      add(box,h('small',{class:'muted'},`${p.total} ${say('votos','votes')} · ${p.closed?say('Cerrada','Closed'):say('Un voto por miembro','One vote per member')}`));return box;
+    }
+    function reactionsNode(m){const row=h('div',{class:'hg-reactions'});for(const r of m.reactions||[])add(row,h('button',{type:'button',class:'hg-reaction'+(r.mine?' is-mine':''),'aria-pressed':r.mine,'aria-label':`${r.emoji} · ${r.count}`,onclick:()=>act({do:'react',id:m.id,emoji:r.emoji})},r.emoji,h('span',{},String(r.count))));return row;}
+    function memberActions(p){
+      const body=h('div',{class:'hg-menu'},h('div',{class:'hg-profile-preview'},avatar(p,true),h('div',{},h('b',{},p.alias),roleBadge(p))));
+      const moderate=(label,action)=>btn(label,'shield',async()=>{if(await confirmBox(label,p.alias,label)){await act({do:'moderate',uid:p.uid,action});closeSheet();modal=false;}},'btn ghost hg-text');
+      if((snap.staff||snap.admin)&&p.uid!==snap.me.uid&&p.role!=='admin'&&(snap.admin||p.role!=='moderator')){
+        add(body,moderate(p.muted_until?say('Quitar silencio','Unmute'):say('Silenciar una hora','Mute for one hour'),p.muted_until?'unmute':'mute'),moderate(say('Expulsar del grupo','Remove from group'),'ban'));
+        if(snap.admin)add(body,moderate(p.role==='moderator'?say('Quitar rol de moderador','Remove moderator role'):say('Nombrar moderador','Make moderator'),p.role==='moderator'?'demote':'promote'));
+      }sheet(p.alias,body);
+    }
+    function moderationPanel(){
+      const body=h('div',{class:'hg-menu'}),data=snap.moderation||{restricted:[],reports:[]};
+      add(body,h('h3',{},say('Reportes','Reports')));
+      if(!data.reports.length)add(body,h('p',{class:'muted small'},say('Sin reportes pendientes.','No pending reports.')));
+      for(const r of data.reports){const m=snap.messages.find(v=>v.id===r.id);add(body,h('div',{class:'card'},h('p',{},m?.text||say('Mensaje eliminado','Deleted message')),h('small',{},r.reason),btn(say('Revisado','Reviewed'),'check',async()=>{await act({do:'dismiss_report',id:r.id});moderationPanel();},'btn ghost hg-text')));}
+      add(body,h('h3',{},say('Miembros restringidos','Restricted members')));
+      for(const p of data.restricted)add(body,h('div',{class:'hg-member'},avatar(p),h('b',{},p.alias),btn(p.banned?say('Permitir regresar','Allow rejoining'):say('Quitar silencio','Unmute'),'check',async()=>{await act({do:'moderate',uid:p.uid,action:p.banned?'unban':'unmute'});moderationPanel();},'btn ghost hg-text')));
+      sheet(say('Moderación','Moderation'),body);
+    }
+    async function markRead(){
+      if(readBusy||!snap?.joined||query||modal||document.visibilityState==='hidden'||!shell.isConnected||list.scrollHeight-list.scrollTop-list.clientHeight>70)return;
+      const seq=Math.max(0,...snap.messages.map(m=>m.seq));if(seq<=lastRead)return;
+      readBusy=true;try{await bridge.call('community',{do:'read',seq},{quiet:true});lastRead=seq;}catch(_){}finally{readBusy=false;}
+    }
     function profileEditor(join=false){
       const me=snap.me||{},name=field({type:"text",maxlength:"48",value:me.alias||snap.default_name||"","aria-label":say("Nombre","Name")});
       const color=h("select",{"aria-label":say("Color","Color")},...(snap.colors||[]).map(c=>h("option",{value:c,selected:c===(me.color||"teal")},c)));
-      let regenerate=false;
-      const preview=avatar({...me,color:color.value},true);
-      color.addEventListener("change",()=>preview.dataset.color=color.value);
-      const body=h("div",{class:"hg-profile"},h("div",{class:"hg-profile-preview"},preview,h("div",{},h("b",{},say("Tu identidad en el grupo","Your group identity")),h("p",{class:"muted small"},say("Un nombre cercano y un avatar solo tuyo.","A familiar name and an avatar of your own.")))),h("label",{},say("Nombre","Name"),name),h("label",{},say("Color de perfil","Profile color"),color));
-      if(!join)add(body,btn(say("Cambiar avatar geométrico","Change geometric avatar"),"refresh",e=>{regenerate=true;e.currentTarget.disabled=true;e.currentTarget.classList.add("selected");},"btn ghost hg-text"));
-      const save=btn(say(join?"Unirme":"Guardar",join?"Join":"Save"),"check",async()=>{
-        if(!name.value.trim()){name.focus();return;}
-        save.disabled=true;
-        const ok=await act({do:join?"join":"set_profile",alias:name.value,color:color.value,new_avatar:regenerate});
-        save.disabled=false;if(ok){if(!join){modal=false;closeSheet();}toast(say("Perfil guardado","Profile saved"),"ok");}
-      },"btn primary hg-text");add(body,save);
-      if(join)fill(footer,body);else sheet(say("Mi perfil","My profile"),body);
+      let seed=me.avatar||randomSeed(),style=me.avatar_style||'portrait';
+      const preview=h('div',{class:'hg-avatar-preview'}),choices=h('div',{class:'hg-avatar-styles'});
+      const styleNames={portrait:say('Silueta','Silhouette'),orbit:say('Órbita','Orbit'),prism:say('Prisma','Prism')};
+      const draw=()=>{fill(preview,avatar({avatar:seed,avatar_style:style,color:color.value},true));fill(choices,...(snap.avatar_styles||['portrait','orbit','prism']).map(kind=>h('button',{type:'button',class:'hg-avatar-choice'+(kind===style?' selected':''),'aria-pressed':kind===style,onclick:()=>{style=kind;draw();}},avatar({avatar:seed,avatar_style:kind,color:color.value}),h('span',{},styleNames[kind]))));};
+      color.addEventListener('change',draw);draw();
+      const body=h('div',{class:'hg-profile'},h('div',{class:'hg-profile-preview'},preview,h('div',{},h('b',{},say('Tu avatar, tu estilo','Your avatar, your style')),h('p',{class:'muted small'},say('Diseños neutros. Una combinación exclusiva para ti.','Neutral designs. A combination unique to you.')))),choices,
+        btn(say('Generar otro avatar','Generate another avatar'),'refresh',()=>{seed=randomSeed();draw();},'btn ghost hg-text'),h('label',{},say('Nombre','Name'),name),h('label',{},say('Color de perfil','Profile color'),color));
+      const save=btn(say(join?'Unirme':'Guardar',join?'Join':'Save'),'check',async()=>{
+        if(!name.value.trim()){name.focus();return;}save.disabled=true;
+        const ok=await act({do:join?'join':'set_profile',alias:name.value,color:color.value,avatar_style:style,avatar_seed:seed});save.disabled=false;
+        if(ok){if(!join){modal=false;closeSheet();}toast(say('Perfil guardado','Profile saved'),'ok');}
+      },'btn primary hg-text');add(body,save);
+      if(join)fill(footer,body);else sheet(say('Mi perfil','My profile'),body);
     }
     function members(){
       const body=h("div",{class:"hg-member-list"});
       const search=field({type:"search",placeholder:say("Buscar miembro","Find a member"),"aria-label":say("Buscar miembro","Find a member")});
-      const rows=h("div",{});const draw=()=>fill(rows,...snap.members.filter(p=>p.alias.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).map(p=>h("div",{class:"hg-member"},avatar(p),h("div",{},h("b",{},p.alias),h("small",{class:"muted"},p.uid===snap.me.uid?say("Tú","You"):say("Miembro del grupo","Group member"))))));
+      const rows=h("div",{});const draw=()=>fill(rows,...snap.members.filter(p=>p.alias.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).map(p=>h("div",{class:"hg-member"},avatar(p),h("div",{},h("b",{},p.alias),roleBadge(p),h("small",{class:"muted"},p.uid===snap.me.uid?say("Tú","You"):say("Miembro del grupo","Group member")),btn(say('Ver perfil','View profile'),'more',()=>memberActions(p))))));
       search.addEventListener("input",draw);add(body,search,rows);draw();sheet(say("Miembros","Members")+` · ${snap.members.length}`,body);
     }
     function groupMenu(){
       const body=h("div",{class:"hg-menu"},btn(say("Mi perfil","My profile"),"user",()=>profileEditor(),"btn ghost hg-text"),btn(say("Actualizar conversación","Refresh conversation"),"refresh",()=>{closeSheet();modal=false;sync();},"btn ghost hg-text"),btn(say("Salir del grupo","Leave group"),"close",async()=>{
         closeSheet();modal=false;
         if(await confirmBox(say("Salir del grupo","Leave group"),say("Podrás volver a unirte cuando quieras.","You can join again whenever you want."),say("Salir","Leave")))await act({do:"leave"});
-      },"btn ghost hg-text hg-danger"));sheet(say("Opciones del grupo","Group options"),body);
+      },"btn ghost hg-text hg-danger"));if(snap.staff||snap.admin)add(body,btn(say("Moderación","Moderation"),"shield",moderationPanel,"btn ghost hg-text"));sheet(say("Opciones del grupo","Group options"),body);
     }
     function focusMessage(id){
       const target=Array.from(list.querySelectorAll("[data-id]")).find(el=>el.dataset.id===id);
@@ -86,21 +182,30 @@ window.CommunityApp = (() => {
     }
     function messageMenu(m){
       const own=m.uid===snap.me.uid;
-      const body=h("div",{class:"hg-menu"},h("p",{class:"hg-menu-preview"},m.text.slice(0,180)),btn(say("Responder","Reply"),"reply",()=>{reply=m;editing=null;closeSheet();modal=false;renderContext();input.focus();},"btn ghost hg-text"),btn(say("Copiar texto","Copy text"),"copy",()=>{copyText(m.text);closeSheet();modal=false;},"btn ghost hg-text"));
-      if(own&&(snap.server_time||Date.now()/1000)-m.at<=900)add(body,btn(say("Editar mensaje","Edit message"),"edit",()=>{editing=m;reply=null;input.value=m.text;closeSheet();modal=false;renderContext();input.focus();},"btn ghost hg-text"));
-      if(snap.admin)add(body,btn(say(snap.pinned===m.id?"Desfijar mensaje":"Fijar mensaje",snap.pinned===m.id?"Unpin message":"Pin message"),"pin",async()=>{if(await act({do:"pin",id:m.id})){closeSheet();modal=false;}},"btn ghost hg-text"));
-      if(own||snap.admin)add(body,btn(say("Borrar mensaje","Delete message"),"trash",async()=>{
+      const body=h("div",{class:"hg-menu"},h("p",{class:"hg-menu-preview"},(m.text||m.poll?.question||m.attachment?.name||"").slice(0,180)),btn(say("Responder","Reply"),"reply",()=>{reply=m;editing=null;closeSheet();modal=false;renderContext();input.focus();},"btn ghost hg-text"),btn(say("Copiar texto","Copy text"),"copy",()=>{copyText(m.text);closeSheet();modal=false;},"btn ghost hg-text"));
+      const reactionPicker=h('div',{class:'hg-reaction-picker'});
+      for(const emoji of snap.reaction_options||['👍','❤️','😂','🎉','😮','🙏'])add(reactionPicker,h('button',{type:'button','aria-label':say('Reaccionar con ','React with ')+emoji,onclick:async()=>{if(await act({do:'react',id:m.id,emoji})){closeSheet();modal=false;}}},emoji));
+      body.prepend(reactionPicker);
+      if(m.poll&&!m.poll.closed&&(own||snap.staff||snap.admin))add(body,btn(say('Cerrar encuesta','Close poll'),'check',async()=>{if(await act({do:'close_poll',id:m.id})){closeSheet();modal=false;}},'btn ghost hg-text'));
+      if(!own)add(body,btn(say('Reportar mensaje','Report message'),'alert',()=>{
+        const reason=h('textarea',{maxlength:'240',rows:'3','aria-label':say('Motivo del reporte','Report reason')});
+        sheet(say('Reportar a moderación','Report to moderation'),h('div',{class:'hg-profile'},reason,btn(say('Enviar reporte','Send report'),'shield',async()=>{if(await act({do:'report',id:m.id,reason:reason.value})){closeSheet();modal=false;toast(say('Reporte enviado al equipo.','Report sent to staff.'),'ok');}},'btn primary hg-text')));
+      },'btn ghost hg-text'));
+      if(own&&!m.poll&&(snap.server_time||Date.now()/1000)-m.at<=900)add(body,btn(say("Editar mensaje","Edit message"),"edit",()=>{editing=m;reply=null;input.value=m.text;closeSheet();modal=false;renderContext();input.focus();},"btn ghost hg-text"));
+      if(snap.staff||snap.admin)add(body,btn(say(snap.pinned===m.id?"Desfijar mensaje":"Fijar mensaje",snap.pinned===m.id?"Unpin message":"Pin message"),"pin",async()=>{if(await act({do:"pin",id:m.id})){closeSheet();modal=false;}},"btn ghost hg-text"));
+      if(own||snap.staff||snap.admin)add(body,btn(say("Borrar mensaje","Delete message"),"trash",async()=>{
         closeSheet();modal=false;
         if(await confirmBox(t("delete"),say("Se borrará para todos los miembros.","It will be removed for all members."),t("delete")))await act({do:"delete",id:m.id});
       },"btn ghost hg-text hg-danger"));sheet(m.author.alias,body);
     }
     function renderContext(){
       if(!context)return;
-      context.hidden=!reply&&!editing;
+      context.hidden=!reply&&!editing&&!pendingAttachment;
       fill(context);
       if(reply||editing){const m=reply||editing;add(context,h("div",{},h("b",{},editing?say("Editando mensaje","Editing message"):say("Respuesta a ","Reply to ")+m.author.alias),h("small",{},m.text.slice(0,120))),btn(say("Cancelar","Cancel"),"close",()=>{if(editing)input.value=draft;reply=null;editing=null;renderContext();}));}
+      if(pendingAttachment)add(context,h('div',{},h('b',{},say('Adjunto listo','Attachment ready')),h('small',{},pendingAttachment.name)),btn(say('Quitar adjunto','Remove attachment'),'close',()=>{pendingAttachment=null;renderContext();}));
       counter.textContent=`${input.value.length} / 2000`;counter.hidden=input.value.length<1600;
-      send.disabled=sending||!input.value.trim();
+      send.disabled=sending||(!input.value.trim()&&(!pendingAttachment||!!editing))||!!(snap.me?.muted_until&&!snap.staff&&!snap.admin);
     }
     function makeComposer(){
       context=h("div",{class:"hg-compose-context",hidden:true});counter=h("small",{class:"hg-counter",hidden:true});
@@ -110,17 +215,17 @@ window.CommunityApp = (() => {
       input.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();composer.requestSubmit();}});
       send=btn(say("Enviar","Send"),"send",()=>{},"hg-send");send.type="submit";
       composer=h("form",{class:"hg-compose",onsubmit:async e=>{
-        e.preventDefault();if(sending||!input.value.trim())return;
+        e.preventDefault();if(sending||(!input.value.trim()&&(!pendingAttachment||!!editing)))return;
         sending=true;input.disabled=true;renderContext();
         nonce||=globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
-        const args=editing?{do:"edit",id:editing.id,text:input.value}:{do:"send",text:input.value,nonce,reply_to:reply?.id||""};
+        const args=editing?{do:"edit",id:editing.id,text:input.value}:{do:"send",text:input.value,nonce,reply_to:reply?.id||"",...(pendingAttachment?{attachment:pendingAttachment}:{})};
         const wasEditing=!!editing;
         try{const version=++requestVersion,data=await bridge.call("community",args);if(!shell.isConnected)return;
           if(version===requestVersion)snap=data;
-          if(!wasEditing){draft="";store.set(draftKey,"");}input.value=wasEditing?draft:"";reply=null;editing=null;nonce="";paint(true,true);resize();
+          if(!wasEditing){draft="";store.set(draftKey,"");}input.value=wasEditing?draft:"";reply=null;editing=null;if(!wasEditing)pendingAttachment=null;nonce="";paint(true,true);resize();
         }catch(err){toast(err.message||say("No enviado. Puedes reintentar.","Not sent. You can retry."),"bad");}
         finally{sending=false;input.disabled=false;renderContext();}
-      }},input,send);
+      }},btn(say("Adjuntar","Attach"),"plus",attachmentMenu),input,send);
       fill(footer,context,composer,counter);renderContext();
     }
     function messageText(text){
@@ -150,23 +255,23 @@ window.CommunityApp = (() => {
         btn(say("Buscar mensajes","Search messages"),"search",()=>{tools.hidden=!tools.hidden;if(!tools.hidden)tools.querySelector("input").focus();}),btn(say("Miembros","Members"),"users",members),btn(say("Mi perfil","My profile"),"user",()=>profileEditor()),btn(say("Opciones","Options"),"more",groupMenu));
       if(!tools.firstChild){const search=field({type:"search",placeholder:say("Buscar en la conversación","Search conversation"),"aria-label":say("Buscar en la conversación","Search conversation")});search.addEventListener("input",()=>{query=search.value;paint(true);});add(tools,search,btn(say("Cerrar búsqueda","Close search"),"close",()=>{search.value="";query="";tools.hidden=true;paint(true);}));}
       const pin=(snap.messages||[]).find(m=>m.id===snap.pinned);pinned.hidden=!pin;
-      if(pin)fill(pinned,btn(say("Mensaje fijado","Pinned message"),"pin",()=>focusMessage(pin.id),"hg-pin-target hg-text"),h("span",{},pin.text.slice(0,120)));
+      if(pin)fill(pinned,btn(say("Mensaje fijado","Pinned message"),"pin",()=>focusMessage(pin.id),"hg-pin-target hg-text"),h("span",{},(pin.text||pin.poll?.question||pin.attachment?.name||"").slice(0,120)));
       const fingerprint=JSON.stringify([snap.seq,snap.members,snap.messages,query]);if(!force&&fingerprint===last)return;
       const initial=!last,atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<90,position=list.scrollTop;last=fingerprint;
-      const filtered=(snap.messages||[]).filter(m=>`${m.author.alias} ${m.text}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+      const filtered=(snap.messages||[]).filter(m=>`${m.author.alias} ${m.text} ${m.poll?.question||""} ${m.attachment?.name||""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
       const nodes=[];let previousDay="",previous=null;
       for(const m of filtered){const day=dateLabel(m.at),own=m.uid===snap.me.uid,grouped=previous&&previous.uid===m.uid&&m.at-previous.at<300&&day===previousDay;
         if(day!==previousDay)nodes.push(h("div",{class:"hg-date"},h("span",{},day)));
         const quoted=(snap.messages||[]).find(v=>v.id===m.reply_to);
-        const quote=m.reply_to?h("button",{class:"hg-quote",type:"button",onclick:()=>focusMessage(m.reply_to)},h("b",{},quoted?.author.alias||say("Mensaje eliminado","Deleted message")),h("span",{},quoted?.text.slice(0,140)||"—")):null;
-        nodes.push(h("article",{class:"hg-message"+(own?" is-mine":"")+(grouped?" is-grouped":""),"data-id":m.id},avatar(m.author),h("div",{class:"hg-bubble"},!grouped?h("b",{class:"hg-author","data-color":m.author.color},own?say("Tú","You"):m.author.alias):null,quote,messageText(m.text),h("div",{class:"hg-message-meta"},m.edited_at?h("small",{},say("editado","edited")):null,h("time",{datetime:new Date(m.at*1000).toISOString()},fmtTime(m.at)),btn(say("Acciones del mensaje","Message actions"),"more",()=>messageMenu(m))))));previous=m;previousDay=day;
+        const quote=m.reply_to?h("button",{class:"hg-quote",type:"button",onclick:()=>focusMessage(m.reply_to)},h("b",{},quoted?.author.alias||say("Mensaje eliminado","Deleted message")),h("span",{},(quoted?.text||quoted?.poll?.question||quoted?.attachment?.name||"—").slice(0,140))):null;
+        nodes.push(h("article",{class:"hg-message"+(own?" is-mine":"")+(grouped?" is-grouped":""),"data-id":m.id},avatar(m.author),h("div",{class:"hg-bubble"},!grouped?h("div",{class:"hg-author-line"},h("b",{class:"hg-author","data-color":m.author.color},own?say("Tú","You"):m.author.alias),roleBadge(m.author)):null,quote,m.text?messageText(m.text):null,m.poll?pollNode(m):null,m.attachment?attachmentNode(m.attachment):null,reactionsNode(m),h("div",{class:"hg-message-meta"},own&&m.read_count?h("small",{class:"hg-read",title:say("Leído por ","Read by ")+m.read_count},icon("check"),String(m.read_count)):null,m.edited_at?h("small",{},say("editado","edited")):null,h("time",{datetime:new Date(m.at*1000).toISOString()},fmtTime(m.at)),btn(say("Acciones del mensaje","Message actions"),"more",()=>messageMenu(m))))));previous=m;previousDay=day;
       }
       if(!nodes.length)nodes.push(h("div",{class:"hg-empty"},icon(query?"search":"chatDots"),h("b",{},query?say("Sin resultados","No results"):say("Empieza la conversación","Start the conversation")),h("p",{},query?say("Prueba otras palabras.","Try other words."):say("Un saludo puede ser el comienzo de una buena ayuda.","A hello can be the start of something helpful."))));
       fill(list,...nodes);
       if(initial||scrollBottom||atBottom)list.scrollTop=list.scrollHeight;else{list.scrollTop=position;if(!query)jump.hidden=false;}
-      renderContext();
+      renderContext();setTimeout(markRead,400);
     }
-    list.addEventListener("scroll",()=>{if(list.scrollHeight-list.scrollTop-list.clientHeight<90)jump.hidden=true;},{passive:true});
+    list.addEventListener("scroll",()=>{if(list.scrollHeight-list.scrollTop-list.clientHeight<90)jump.hidden=true;markRead();},{passive:true});
     async function sync(){
       if(busy||!shell.isConnected||document.visibilityState==="hidden"||sending||modal)return;
       busy=true;const version=requestVersion;

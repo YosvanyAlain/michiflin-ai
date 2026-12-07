@@ -62,7 +62,7 @@ def test_history_compact_versions_and_storage_excluded_forever(width):
         page.locator('.cl-versions-strip').evaluate("async e=>{await Promise.all(e.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})));}")
         pills=page.locator('.cl-ver-pill')
         assert pills.count()==2
-        assert abs(pills.nth(0).bounding_box()['y']-pills.nth(1).bounding_box()['y'])<2
+        assert page.locator('.cl-versions-strip').evaluate("e=>{const p=[...e.querySelectorAll('.cl-ver-pill')];return Math.abs(p[0].getBoundingClientRect().y-p[1].getBoundingClientRect().y)<2;}")
         assert page.locator('.cl-versions-strip').bounding_box()['height']<48
         result=page.evaluate('''()=>publicChangelogReleases([{scope:'miniapp',audience:'public',headline:{es:'Mejoras'},items:[{audience:'public',es:'Implementación de S3'},{audience:'public',en:'toDus storage update'},{audience:'public',es:'Grupo de Ayuda renovado'}]}])''')
         assert len(result[0]['items'])==1

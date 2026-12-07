@@ -32,7 +32,7 @@ def test_single_help_group_join_profile_send_and_members(width,engine):
         page.get_by_role('button',name='Mi perfil',exact=True).click()
         page.get_by_role('textbox',name='Nombre',exact=True).fill('Nombre nuevo')
         page.get_by_role('combobox',name='Color',exact=True).select_option('rose')
-        page.get_by_role('button',name='Cambiar avatar geométrico',exact=True).click()
+        page.get_by_role('button',name='Generar otro avatar',exact=True).click()
         page.get_by_role('button',name='Guardar',exact=True).click()
         page.get_by_role('button',name='Miembros',exact=True).click()
         assert page.locator('.hg-member b').inner_text()=='Nombre nuevo'
