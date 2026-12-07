@@ -854,3 +854,5 @@
 .hg-skeleton-message>div{padding:14px 12px;background:var(--surface);border:1px solid var(--line);border-radius:13px;flex:1;display:grid;gap:9px}.hg-skeleton-message i{display:block;height:7px;background:var(--line);border-radius:5px;opacity:.5}.hg-skeleton-message i:last-child{width:65%}
 .hg-opening-compose{border:1px solid var(--line);background:var(--surface-2);border-radius:16px;padding:13px;font-size:12px;color:var(--muted);pointer-events:none}
 @media(prefers-reduced-motion:reduce){.hg-opening-spinner{animation:none;border-top-color:var(--accent);border-right-color:var(--accent)}}
+.hg-pro.hg-opening .hg-messages{flex:1 1 auto;min-height:0}
+.hg-pro.hg-opening .hg-footer{margin-top:auto}

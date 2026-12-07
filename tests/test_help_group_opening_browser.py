@@ -13,6 +13,7 @@ def test_opening_is_clear_during_script_and_network_load(engine,width):
         assert page.locator('.hg-skeleton-message').count()==3
         assert 'Cargando mensajes del grupo' in page.locator('.hg-opening-status').inner_text()
         assert page.locator('.hg-compose').count()==0
+        assert page.locator('.hg-opening').evaluate("e=>Math.abs(e.getBoundingClientRect().bottom-e.querySelector('.hg-footer').getBoundingClientRect().bottom)<3")
         page.locator('script[src="views/community.js"]').wait_for(state='attached')
         assert len(scripts)==1
         scripts[0].continue_()
