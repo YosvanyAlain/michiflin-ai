@@ -46,7 +46,7 @@ window.CommunityApp = (() => {
       const words=String(p.alias||"").normalize('NFC').match(/[\p{L}\p{N}]+/gu)||[];
       const initials=(words.length>1?Array.from(words[0])[0]+Array.from(words.at(-1))[0]:Array.from(words[0]||'').slice(0,2).join('')).toLocaleUpperCase(es?'es':'en')||'·';
       const box=h("span",{class:"hg-avatar hg-avatar-monogram"+(large?" hg-avatar-lg":""),"data-color":p.color||"teal","aria-hidden":"true"});
-      const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 100 100');
+      const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('width','100');svg.setAttribute('height','100');
       const rect=document.createElementNS(NS,'rect');for(const [k,v]of Object.entries({width:100,height:100,rx:28,fill:bg}))rect.setAttribute(k,v);
       // The subtle inset outline differentiates identities without decorative artwork.
       const ring=document.createElementNS(NS,'rect');for(const [k,v]of Object.entries({x:3,y:3,width:94,height:94,rx:25,fill:'none',stroke:ink,'stroke-opacity':.08+(parseInt(seed.slice(0,2),16)%10)/100,'stroke-width':1}))ring.setAttribute(k,v);
@@ -118,7 +118,7 @@ window.CommunityApp = (() => {
     }
     function reactionsNode(m){const row=h('div',{class:'hg-reactions'});for(const r of m.reactions||[])add(row,h('button',{type:'button',class:'hg-reaction'+(r.mine?' is-mine':''),'aria-pressed':r.mine,'aria-label':`${r.emoji} · ${r.count}`,onclick:()=>act({do:'react',id:m.id,emoji:r.emoji})},r.emoji,h('span',{},String(r.count))));return row;}
     function memberActions(p){
-      const body=h('div',{class:'hg-menu'},h('div',{class:'hg-profile-preview'},avatar(p,true),h('div',{},h('b',{},p.alias),roleBadge(p))));
+      const body=h('div',{class:'hg-menu'},h('div',{class:'hg-profile-preview'},avatar(p,true),h('div',{},h('b',{'data-color':p.color,class:'hg-author'},p.alias),roleBadge(p))));
       const moderate=(label,action)=>btn(label,'shield',async()=>{if(await confirmBox(label,p.alias,label)){await act({do:'moderate',uid:p.uid,action});closeSheet();modal=false;}},'btn ghost hg-text');
       if((snap.staff||snap.admin)&&p.uid!==snap.me.uid&&p.role!=='admin'&&(snap.admin||p.role!=='moderator')){
         add(body,moderate(p.muted_until?say('Quitar silencio','Unmute'):say('Silenciar una hora','Mute for one hour'),p.muted_until?'unmute':'mute'),moderate(say('Expulsar del grupo','Remove from group'),'ban'));
@@ -131,7 +131,7 @@ window.CommunityApp = (() => {
       if(!data.reports.length)add(body,h('p',{class:'muted small'},say('Sin reportes pendientes.','No pending reports.')));
       for(const r of data.reports){const m=snap.messages.find(v=>v.id===r.id);add(body,h('div',{class:'card'},h('p',{},m?.text||say('Mensaje eliminado','Deleted message')),h('small',{},r.reason),btn(say('Revisado','Reviewed'),'check',async()=>{await act({do:'dismiss_report',id:r.id});moderationPanel();},'btn ghost hg-text')));}
       add(body,h('h3',{},say('Miembros restringidos','Restricted members')));
-      for(const p of data.restricted)add(body,h('div',{class:'hg-member'},avatar(p),h('b',{},p.alias),btn(p.banned?say('Permitir regresar','Allow rejoining'):say('Quitar silencio','Unmute'),'check',async()=>{await act({do:'moderate',uid:p.uid,action:p.banned?'unban':'unmute'});moderationPanel();},'btn ghost hg-text')));
+      for(const p of data.restricted)add(body,h('div',{class:'hg-member'},avatar(p),h('b',{'data-color':p.color,class:'hg-author'},p.alias),btn(p.banned?say('Permitir regresar','Allow rejoining'):say('Quitar silencio','Unmute'),'check',async()=>{await act({do:'moderate',uid:p.uid,action:p.banned?'unban':'unmute'});moderationPanel();},'btn ghost hg-text')));
       sheet(say('Moderación','Moderation'),body);
     }
     async function markRead(){
@@ -145,7 +145,7 @@ window.CommunityApp = (() => {
       const color=h("select",{"aria-label":say("Color","Color")},...(snap.colors||[]).map(c=>h("option",{value:c,selected:c===(me.color||"teal")},colorNames[c]||c)));
       const preview=h('div',{class:'hg-avatar-preview'}),draw=()=>fill(preview,avatar({...me,alias:name.value,color:color.value},true));
       name.addEventListener('input',draw);color.addEventListener('change',draw);draw();
-      const body=h('div',{class:'hg-profile'},h('div',{class:'hg-profile-preview'},preview,h('div',{},h('b',{},say('Tus iniciales. Sin adornos.','Your initials. Nothing extra.')),h('p',{class:'muted small'},say('El avatar se actualiza con tu nombre y tu color.','Your avatar follows your name and color.')))),h('label',{},say('Nombre','Name'),name),h('label',{},say('Color del perfil','Profile color'),color));
+      const body=h('div',{class:'hg-profile'},h('div',{class:'hg-profile-preview'},preview,h('div',{},h('b',{},say('Tu identidad en el grupo','Your group identity')),h('p',{class:'muted small'},say('Personaliza tu nombre y color. Tus iniciales identificarán tus mensajes.','Choose your name and color. Your initials will identify your messages.')))),h('label',{},say('Nombre','Name'),name),h('label',{},say('Color del perfil','Profile color'),color));
       const save=btn(say(join?'Unirme':'Guardar',join?'Join':'Save'),'check',async()=>{
         if(!name.value.trim()){name.focus();return;}save.disabled=true;
         const ok=await act({do:join?'join':'set_profile',alias:name.value,color:color.value});save.disabled=false;
@@ -156,7 +156,7 @@ window.CommunityApp = (() => {
     function members(){
       const body=h("div",{class:"hg-member-list"});
       const search=field({type:"search",placeholder:say("Buscar miembro","Find a member"),"aria-label":say("Buscar miembro","Find a member")});
-      const rows=h("div",{});const draw=()=>fill(rows,...snap.members.filter(p=>p.alias.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).map(p=>h("div",{class:"hg-member"},avatar(p),h("div",{},h("b",{},p.alias),roleBadge(p),h("small",{class:"muted"},p.uid===snap.me.uid?say("Tú","You"):say("Miembro del grupo","Group member")),btn(say('Ver perfil','View profile'),'more',()=>memberActions(p))))));
+      const rows=h("div",{});const draw=()=>fill(rows,...snap.members.filter(p=>p.alias.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).map(p=>h("div",{class:"hg-member"},avatar(p),h("div",{},h("b",{"data-color":p.color,class:"hg-author"},p.alias),roleBadge(p),h("small",{class:"muted"},p.uid===snap.me.uid?say("Tú","You"):say("Miembro del grupo","Group member")),btn(say('Ver perfil','View profile'),'more',()=>memberActions(p))))));
       search.addEventListener("input",draw);add(body,search,rows);draw();sheet(say("Miembros","Members")+` · ${snap.members.length}`,body);
     }
     function groupMenu(){
@@ -255,7 +255,7 @@ window.CommunityApp = (() => {
         if(day!==previousDay)nodes.push(h("div",{class:"hg-date"},h("span",{},day)));
         const quoted=(snap.messages||[]).find(v=>v.id===m.reply_to);
         const quote=m.reply_to?h("button",{class:"hg-quote",type:"button",onclick:()=>focusMessage(m.reply_to)},h("b",{},quoted?.author.alias||say("Mensaje eliminado","Deleted message")),h("span",{},(quoted?.text||quoted?.poll?.question||quoted?.attachment?.name||"—").slice(0,140))):null;
-        nodes.push(h("article",{class:"hg-message"+(own?" is-mine":"")+(grouped?" is-grouped":""),"data-id":m.id},avatar(m.author),h("div",{class:"hg-bubble"},!grouped?h("div",{class:"hg-author-line"},h("b",{class:"hg-author","data-color":m.author.color},own?say("Tú","You"):m.author.alias),roleBadge(m.author)):null,quote,m.text?messageText(m.text):null,m.poll?pollNode(m):null,m.attachment?attachmentNode(m.attachment):null,reactionsNode(m),h("div",{class:"hg-message-meta"},own&&m.read_count?h("small",{class:"hg-read",title:say("Leído por ","Read by ")+m.read_count},icon("check"),String(m.read_count)):null,m.edited_at?h("small",{},say("editado","edited")):null,h("time",{datetime:new Date(m.at*1000).toISOString()},fmtTime(m.at)),btn(say("Acciones del mensaje","Message actions"),"more",()=>messageMenu(m))))));previous=m;previousDay=day;
+        nodes.push(h("article",{class:"hg-message"+(own?" is-mine":"")+(grouped?" is-grouped":""),"data-id":m.id},avatar(m.author),h("div",{class:"hg-bubble"},!grouped?h("div",{class:"hg-author-line"},h("b",{class:"hg-author","data-color":m.author.color},m.author.alias),roleBadge(m.author)):null,quote,m.text?messageText(m.text):null,m.poll?pollNode(m):null,m.attachment?attachmentNode(m.attachment):null,reactionsNode(m),h("div",{class:"hg-message-meta"},own&&m.read_count?h("small",{class:"hg-read",title:say("Leído por ","Read by ")+m.read_count},icon("check"),String(m.read_count)):null,m.edited_at?h("small",{},say("editado","edited")):null,h("time",{datetime:new Date(m.at*1000).toISOString()},fmtTime(m.at)),btn(say("Acciones del mensaje","Message actions"),"more",()=>messageMenu(m))))));previous=m;previousDay=day;
       }
       if(!nodes.length)nodes.push(h("div",{class:"hg-empty"},icon(query?"search":"chatDots"),h("b",{},query?say("Sin resultados","No results"):say("Empieza la conversación","Start the conversation")),h("p",{},query?say("Prueba otras palabras.","Try other words."):say("Un saludo puede ser el comienzo de una buena ayuda.","A hello can be the start of something helpful."))));
       fill(list,...nodes);

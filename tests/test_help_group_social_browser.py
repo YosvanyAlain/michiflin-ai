@@ -9,8 +9,8 @@ from michiflin import state
 
 @pytest.mark.parametrize('engine,width',[('chromium',320),('webkit',390),('chromium',1280)])
 def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
-    group('owner@x.org','join',alias='Alex',avatar_style='portrait',avatar_seed='014578abcdef234567890123')
-    group('reader@x.org','join',alias='Sam',avatar_style='orbit',avatar_seed='cab456789012345678901234')
+    group('owner@x.org','join',alias='Alex',color='blue',avatar_style='portrait',avatar_seed='014578abcdef234567890123')
+    group('reader@x.org','join',alias='Sam',color='rose',avatar_style='orbit',avatar_seed='cab456789012345678901234')
     group('owner@x.org','send',text='Bienvenidos. Compartamos ideas y soluciones.')
     image=io.BytesIO();Image.new('RGB',(320,180),'#568e9b').save(image,format='PNG')
     group('reader@x.org','send',attachment={'name':'foto.png','mime':'image/png','data':base64.b64encode(image.getvalue()).decode()})
@@ -28,6 +28,13 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
           };go('community');
         }''')
         page.locator('.hg-poll').wait_for()
+        for color,expected in [('blue','rgb(51, 123, 196)'),('rose','rgb(196, 82, 123)')]:
+            author=page.locator(f'.hg-author[data-color="{color}"]').first
+            assert author.evaluate('e=>getComputedStyle(e).color')==expected
+            avatar=page.locator(f'.hg-message:not(.is-grouped) .hg-avatar[data-color="{color}"]')
+            assert avatar.evaluate('e=>e.getBoundingClientRect().width>=30 && e.getBoundingClientRect().height>=30 && getComputedStyle(e).visibility==="visible"')
+            assert avatar.locator('svg').evaluate('e=>e.getBoundingClientRect().width>=30 && e.getBoundingClientRect().height>=30')
+        assert page.locator('.hg-message.is-mine .hg-author').inner_text()=='Alex' 
         assert page.locator('.hg-role-admin').inner_text()=='Administrador'
         assert page.locator('.hg-avatar-monogram svg').first.locator('text').count()==1
         page.locator('.hg-message').first.get_by_role('button',name='Acciones del mensaje').click()
@@ -42,6 +49,8 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         assert page.locator('.hg-attachment img').evaluate('e=>e.complete && e.naturalWidth===320')
         page.get_by_role('button',name='Mi perfil',exact=True).click()
         assert page.locator('.hg-avatar-choice').count()==0
+        assert page.get_by_text('Tu identidad en el grupo',exact=True).is_visible()
+        page.wait_for_function("document.querySelector('.hg-avatar-preview').getBoundingClientRect().width>=71")
         page.get_by_role('textbox',name='Nombre',exact=True).fill('Alex Rivera')
         assert page.locator('.hg-avatar-preview svg text').text_content()=='AR'
         page.screenshot(path=f'/home/user/.michiflin-agent/group-simple-avatar-{engine}-{width}.png')

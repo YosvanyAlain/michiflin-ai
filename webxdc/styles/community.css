@@ -856,3 +856,15 @@
 @media(prefers-reduced-motion:reduce){.hg-opening-spinner{animation:none;border-top-color:var(--accent);border-right-color:var(--accent)}}
 .hg-pro.hg-opening .hg-messages{flex:1 1 auto;min-height:0}
 .hg-pro.hg-opening .hg-footer{margin-top:auto}
+
+/* Keep identities legible in message rows and profile sheets alike. */
+.hg-avatar-monogram{display:inline-block;width:34px;height:34px;min-width:34px;min-height:34px;vertical-align:middle}
+.hg-avatar-monogram svg{max-width:none;max-height:none}
+.hg-author[data-color="teal"],.hg-member b[data-color="teal"]{color:#17877f}
+.hg-author[data-color="blue"],.hg-member b[data-color="blue"]{color:#337bc4}
+.hg-author[data-color="violet"],.hg-member b[data-color="violet"]{color:#8c62c4}
+.hg-author[data-color="rose"],.hg-member b[data-color="rose"]{color:#c4527b}
+.hg-author[data-color="amber"],.hg-member b[data-color="amber"]{color:#a57918}
+.hg-author[data-color="emerald"],.hg-member b[data-color="emerald"]{color:#26835b}
+.hg-author[data-color="indigo"],.hg-member b[data-color="indigo"]{color:#6b6bc0}
+.hg-author[data-color="slate"],.hg-member b[data-color="slate"]{color:#6b7c87}
