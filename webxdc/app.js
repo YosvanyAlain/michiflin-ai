@@ -20,6 +20,16 @@ cache.jobs = Array.isArray(cache.jobs) ? cache.jobs.filter(job => job && typeof 
 const memo = new Map();
 const VIEWS = {};
 
+// A stable opening state is shared by the lazy loader and the group itself.
+function createHelpGroupLoading() {
+  const es=lang()!=="en";
+  return h("section",{class:"help-group hg-pro hg-opening","aria-busy":"true","aria-label":es?"Abriendo Grupo de Ayuda":"Opening Help Group"},
+    h("header",{class:"hg-header"},h("span",{class:"hg-group-mark"},icon("chatDots")),h("div",{class:"hg-heading"},h("b",{},es?"Grupo de Ayuda":"Help Group"),h("small",{},es?"Abriendo conversación…":"Opening conversation…"))),
+    h("div",{class:"hg-messages"},h("div",{class:"hg-opening-status",role:"status","aria-live":"polite"},h("span",{class:"hg-opening-spinner","aria-hidden":"true"}),h("b",{},es?"Cargando mensajes del grupo…":"Loading group messages…"),h("p",{class:"muted"},es?"La conversación aparecerá aquí en cuanto llegue la respuesta.":"The conversation will appear here when the response arrives.")),
+      h("div",{class:"hg-skeleton","aria-hidden":"true"},...[0,1,2].map(i=>h("div",{class:"hg-skeleton-message"+(i===1?" is-mine":"")},h("span",{}),h("div",{},h("i",{}),h("i",{})))))),
+    h("footer",{class:"hg-footer"},h("div",{class:"hg-opening-compose","aria-hidden":"true"},es?"Esperando la conversación…":"Waiting for the conversation…")));
+}
+
 // Heavy panels load their scripts on first open (smaller first paint in WebView).
 function installLazyView(name, scripts, tab, titleKey) {
   VIEWS[name] = {
@@ -27,7 +37,8 @@ function installLazyView(name, scripts, tab, titleKey) {
     title: () => t(titleKey),
     __lazyScripts: scripts,
     render(main, params) {
-      fill(main, h("p", { class: "empty small" }, t("loading")));
+      if(name==="community")fill(main,createHelpGroupLoading());
+      else fill(main, h("p", { class: "empty small" }, t("loading")));
       const view = name;
       Promise.all(scripts.map((src) => ensureScript(src))).then(() => {
         if (current.view !== view) return;

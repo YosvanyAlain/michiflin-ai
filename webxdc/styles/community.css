@@ -839,3 +839,18 @@
 .hg-attachment{margin:8px 0;display:grid;gap:4px;max-width:260px}.hg-attachment>.btn{font-size:11px;overflow-wrap:anywhere;justify-content:flex-start;white-space:normal;text-align:left;padding:8px;min-width:0}.hg-attachment>small{font-size:10px}.hg-attachment img{display:block;max-width:100%;max-height:280px;border-radius:10px;cursor:zoom-in;object-fit:contain}.hg-attachment audio{max-width:100%;width:230px;height:38px}.hg-lightbox{display:block;max-width:100%;max-height:70dvh;object-fit:contain;margin:auto}
 .hg-pro .hg-read{color:var(--accent);display:inline-flex;align-items:center;gap:2px}.hg-read svg{width:12px;height:12px}.hg-pro .hg-compose>.hg-icon{align-self:flex-end;margin-bottom:1px;width:30px}.hg-pro .hg-compose-context{flex-wrap:wrap}
 @media(max-width:380px){.hg-poll{min-width:150px}.hg-reaction-picker button{width:33px;height:35px;font-size:20px}.hg-role{font-size:8px}.hg-pro .hg-bubble{max-width:calc(100vw - 100px)}}
+/* Calm typographic SVG identities, with no illustrated objects or animals. */
+.hg-avatar-monogram,.hg-pro .hg-avatar-monogram{padding:0!important;background:none!important;border-radius:11px;overflow:hidden;flex:0 0 auto;box-shadow:none}
+.hg-avatar-monogram svg,.hg-pro .hg-avatar-monogram svg{display:block;width:100%;height:100%;aspect-ratio:1}
+.hg-avatar-preview{flex:0 0 auto}.hg-avatar-preview .hg-avatar-lg{display:block;width:72px!important;height:72px!important;border-radius:20px!important}
+.hg-pro.hg-opening{height:min(780px,calc(100dvh - 168px));min-height:310px}
+.hg-opening .hg-header,.hg-opening .hg-footer{flex-shrink:0}.hg-opening .hg-messages{display:flex;flex-direction:column;gap:22px;overflow:hidden}
+.hg-opening-status{max-width:300px;margin:10px auto 0;text-align:center;display:grid;justify-items:center;gap:10px;flex-shrink:0}.hg-opening-status b{font-size:13px;font-weight:600;color:var(--text)}.hg-opening-status p{font-size:12px;line-height:1.6;margin:0}
+.hg-opening-spinner{display:block;width:22px;height:22px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:hg-opening-turn .9s linear infinite}
+@keyframes hg-opening-turn{to{transform:rotate(360deg)}}
+.hg-skeleton{display:flex;flex-direction:column;gap:18px;width:100%;opacity:.65;pointer-events:none}
+.hg-skeleton-message{display:flex;gap:8px;align-items:flex-end;width:78%}.hg-skeleton-message.is-mine{align-self:flex-end;width:66%;flex-direction:row-reverse}
+.hg-skeleton-message>span{width:30px;height:30px;border-radius:10px;background:var(--line);flex-shrink:0;opacity:.55}
+.hg-skeleton-message>div{padding:14px 12px;background:var(--surface);border:1px solid var(--line);border-radius:13px;flex:1;display:grid;gap:9px}.hg-skeleton-message i{display:block;height:7px;background:var(--line);border-radius:5px;opacity:.5}.hg-skeleton-message i:last-child{width:65%}
+.hg-opening-compose{border:1px solid var(--line);background:var(--surface-2);border-radius:16px;padding:13px;font-size:12px;color:var(--muted);pointer-events:none}
+@media(prefers-reduced-motion:reduce){.hg-opening-spinner{animation:none;border-top-color:var(--accent);border-right-color:var(--accent)}}

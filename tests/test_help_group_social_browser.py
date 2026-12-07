@@ -29,7 +29,7 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         }''')
         page.locator('.hg-poll').wait_for()
         assert page.locator('.hg-role-admin').inner_text()=='Administrador'
-        assert page.locator('.hg-avatar-premium svg').first.locator('rect').count()==1
+        assert page.locator('.hg-avatar-monogram svg').first.locator('text').count()==1
         page.locator('.hg-message').first.get_by_role('button',name='Acciones del mensaje').click()
         page.get_by_role('button',name='Reaccionar con 👍',exact=True).click()
         page.locator('.hg-reaction.is-mine').wait_for()
@@ -41,12 +41,10 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         page.locator('.hg-attachment img').wait_for()
         assert page.locator('.hg-attachment img').evaluate('e=>e.complete && e.naturalWidth===320')
         page.get_by_role('button',name='Mi perfil',exact=True).click()
-        assert page.locator('.hg-avatar-choice').count()==3
-        page.get_by_role('button',name='Prisma',exact=True).click()
-        page.screenshot(path=f'/home/user/.michiflin-agent/group-premium-avatar-{engine}-{width}.png')
-        before=page.locator('.hg-avatar-preview').inner_html()
-        page.get_by_role('button',name='Generar otro avatar',exact=True).click()
-        assert page.locator('.hg-avatar-preview').inner_html()!=before
+        assert page.locator('.hg-avatar-choice').count()==0
+        page.get_by_role('textbox',name='Nombre',exact=True).fill('Alex Rivera')
+        assert page.locator('.hg-avatar-preview svg text').text_content()=='AR'
+        page.screenshot(path=f'/home/user/.michiflin-agent/group-simple-avatar-{engine}-{width}.png')
         page.get_by_role('button',name='Guardar',exact=True).click()
         page.get_by_role('button',name='Adjuntar',exact=True).click()
         page.get_by_role('button',name='Encuesta',exact=True).click()
