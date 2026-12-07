@@ -51,9 +51,9 @@ def test_community_summary_bell_outside_room_and_feedback_route():
           const original = bridge.call.bind(bridge);
           window.testRoomSeq=10;
           bridge.call=(op,args,options)=>op==='community' && args.do==='summary'
-            ? Promise.resolve({subscribed:true,rooms:[{id:'general',seq:window.testRoomSeq}]}) : original(op,args,options);
-          store.set('community.joined',true);
-          store.set('community.summary',{general:9});
+            ? Promise.resolve({subscribed:true,seq:window.testRoomSeq}) : original(op,args,options);
+          store.set('help-group.joined',true);
+          store.set('help-group.summary',9);
         }''')
         page.evaluate('checkCommunitySummary()')
         page.wait_for_function("store.get('notices',[]).some(n=>n.category==='community'&&n.unread)")

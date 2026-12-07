@@ -45,22 +45,18 @@ def test_verified_limit_still_wins(isolated):
     assert mail_profiles.part_limit_bytes('x@example.org',raw)==8*config.MIB
 
 
-def test_summary_private_metadata_only_and_two_rooms(isolated):
+def test_summary_private_metadata_only_single_group(isolated):
     def call(address, **args): return community_chat.handle_community(address,args)
-    assert call('never@example.org',do='summary')=={'subscribed':False,'rooms':[]}
-    call('owner@example.org',do='set_profile',alias='Owner')
-    call('user@example.org',do='set_profile',alias='Reader')
+    assert call('never@example.org',do='summary')=={'subscribed':False,'seq':0}
+    call('owner@example.org',do='join',alias='Owner')
+    call('user@example.org',do='join',alias='Reader')
     initial=call('user@example.org',do='summary')
-    assert [r['id'] for r in initial['rooms']]==['anuncios','general']
-    call('owner@example.org',do='send',room='anuncios',text='Synthetic notice')
+    call('owner@example.org',do='send',text='Synthetic notice')
     latest=call('user@example.org',do='summary')
-    assert latest['rooms'][0]['seq']>initial['rooms'][0]['seq']
+    assert latest['seq']>initial['seq']
     assert 'Synthetic notice' not in json.dumps(latest)
     assert '@' not in json.dumps(latest)
-    with pytest.raises(community_chat.CommunityError):
-        call('user@example.org',do='send',room='anuncios',text='Forbidden')
-    with pytest.raises(community_chat.CommunityError):
-        call('owner@example.org',do='send',room='ayuda',text='Retired room')
+    assert 'rooms' not in latest
 
 
 def test_maintenance_epoch_and_access_controls_survive(isolated, monkeypatch):

@@ -730,7 +730,7 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
             info = os.fstat(handle.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size != size:
                 raise delivery_adapter.DeliveryError("delivery_source_changed")
-            result = delivery_adapter.transfer(handle, size=size, sha256=digest, cancelled=interrupted, progress=progress)
+            result = delivery_adapter.transfer(handle, size=size, sha256=digest, cancelled=interrupted, progress=progress, filename=str(job.get("name") or source.name))
         _checkpoint(interrupted)
         with state.lock:
             _checkpoint(interrupted)

@@ -189,5 +189,5 @@ def stable_v19_build(epoch: str, app_dir: str, files: tuple[str, ...]) -> str:
     """Reviewed baseline, independent of future backend/release labels."""
     source = Path(__file__).resolve().parent / "compat" / "stable-v19"
     return _pinned_build(epoch, app_dir, files, source,
-                         {"app.js", "app.css", "views/community.js", "components/changelog.js", "notifications.js", "books.js", "views/help.js", "utilities.js", "live.js", "core.js"},
+                         {"i18n/es.js", "i18n/en.js", "styles/community.css", "app.js", "app.css", "views/community.js", "components/changelog.js", "notifications.js", "books.js", "views/help.js", "utilities.js", "live.js", "core.js"},
                          "international-v19")

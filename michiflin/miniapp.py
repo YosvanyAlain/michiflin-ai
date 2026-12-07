@@ -2968,7 +2968,17 @@ def op_public_groups(chat_id: int, args: dict[str, Any], locale: str) -> Any:
 def op_community(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     from . import community_chat
     try:
-        return community_chat.handle_community(chat.sender(), args if isinstance(args, dict) else {}, locale)
+        display_name = ""
+        try:
+            rpc, account = chat.rpc(), chat.account()
+            for cid in rpc.get_chat_contacts(account, chat_id):
+                contact = rpc.get_contact(account, int(cid))
+                if community_chat._canonical_identity(str(contact.address))[0] == community_chat._canonical_identity(chat.sender())[0]:
+                    display_name = str(getattr(contact, "display_name", "") or getattr(contact, "name", "") or "")
+                    break
+        except Exception:
+            pass
+        return community_chat.handle_community(chat.sender(), args if isinstance(args, dict) else {}, locale, display_name)
     except community_chat.CommunityError as exc:
         raise AppError(str(exc)) from None
 

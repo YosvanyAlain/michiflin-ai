@@ -321,7 +321,7 @@ def test_stable_baseline_rejects_tampered_archived_and_shared_bytes(app_state, t
     shutil.copytree(original, old)
     current = tmp_path / 'webxdc'
     shutil.copytree(miniapp.APP_DIR, current)
-    replaced = {'app.js', 'app.css', 'views/community.js', 'components/changelog.js',
+    replaced = {'i18n/es.js', 'i18n/en.js', 'styles/community.css', 'app.js', 'app.css', 'views/community.js', 'components/changelog.js',
                 'notifications.js', 'books.js', 'views/help.js', 'utilities.js', 'live.js', 'core.js'}
     def fingerprint():
         return app_compat._uncached_pinned_build('test-epoch', str(current), miniapp.APP_FILES,

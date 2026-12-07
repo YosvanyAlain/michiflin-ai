@@ -54,7 +54,7 @@ def select(method: Any = 'chat'):
 
 
 def transfer(source: BinaryIO, *, size: int, sha256: str, cancelled: Callable[[], bool],
-             progress: Callable[[str, int, int], None]) -> dict[str, Any]:
+             progress: Callable[[str, int, int], None], filename: str = "download.bin") -> dict[str, Any]:
     with _lock:
         handler, maximum = _handler, _limit
     if handler is None:
@@ -63,8 +63,10 @@ def transfer(source: BinaryIO, *, size: int, sha256: str, cancelled: Callable[[]
         raise DeliveryError('delivery_limit')
     if cancelled():
         raise DeliveryError('delivery_interrupted')
+    from .util import clean_filename
+    filename = clean_filename(str(filename).replace("\\", "/").split("/")[-1])[:180] or "download.bin"
     try:
-        result = handler(source, size=size, sha256=sha256, cancelled=cancelled, progress=progress)
+        result = handler(source, size=size, sha256=sha256, cancelled=cancelled, progress=progress, filename=filename)
         if not isinstance(result, dict):
             raise ValueError()
         url = result.get('url')

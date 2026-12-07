@@ -36,7 +36,11 @@ def test_unavailable_never_falls_back_to_attachment(adapter_environment,monkeypa
 
 @pytest.mark.parametrize('address',['owner@example.org','reader@example.org'])
 def test_whole_file_bypasses_split_and_is_not_mailed(adapter_environment,monkeypatch,address):
-    chat.set_sender(address);delivery.configure(verified,10*1024*1024)
+    chat.set_sender(address)
+    def named(stream, **kw):
+        assert kw['filename']=='sample.bin'
+        return verified(stream, **kw)
+    delivery.configure(named,10*1024*1024)
     data=b'x'*(2*1024*1024+7)
     with delivery.select('link'):
         job,error=queue.enqueue_local(11,io.BytesIO(data),'sample.bin',len(data),'application/octet-stream','es',part_mb=1)

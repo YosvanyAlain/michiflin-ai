@@ -39,7 +39,7 @@ def test_archived_bytes_match_pinned_baseline_manifest(tmp_path):
     assert hashlib.sha256((directory / 'app.js').read_bytes()).hexdigest() == manifest['app.js']
     copied = tmp_path / 'stable-v19'
     shutil.copytree(directory, copied)
-    replaced = {'app.js', 'app.css', 'views/community.js', 'components/changelog.js', 'notifications.js', 'books.js', 'views/help.js', 'utilities.js', 'live.js', 'core.js'}
+    replaced = {'i18n/es.js', 'i18n/en.js', 'styles/community.css', 'app.js', 'app.css', 'views/community.js', 'components/changelog.js', 'notifications.js', 'books.js', 'views/help.js', 'utilities.js', 'live.js', 'core.js'}
     arguments = ('synthetic-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES, copied, replaced, 'international-v19')
     assert len(app_compat._uncached_pinned_build(*arguments)) == 10
     (copied / 'app.js').write_text('tampered')

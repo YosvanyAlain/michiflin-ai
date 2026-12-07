@@ -1578,11 +1578,11 @@ var I18N_ES = {
     estado_ok: "Sesión OK",
 
     // Wave 8 & 9: Comunidad & Feedback
-    op_community: "Comunidad",
+    op_community: "Grupo de Ayuda",
     op_feedback: "Feedback",
-    tile_community: "Comunidad",
-    community_title: "Comunidad",
-    community_home_sub: "Salas privadas por alias y feedback",
+    tile_community: "Grupo de Ayuda",
+    community_title: "Grupo de Ayuda",
+    community_home_sub: "Un grupo para conversar y ayudarnos",
     feedback_title: "Feedback",
     feedback_send: "Enviar feedback",
     groups_private_only: "Modo privado: el bot no responde en grupos públicos y sale automáticamente si lo agregan.",

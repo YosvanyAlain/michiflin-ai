@@ -3162,7 +3162,7 @@ const deliveryPending = new Set();
 function linkDeliveryAvailable() { return cache.delivery?.link === true; }
 function linkDeliveryButton(url, kind = "download", quality = 0, format = "") {
   return linkDeliveryAvailable() ? h("button", { class: "chip action delivery-link", onclick: () => runAction(kind, url, quality, format, "link") },
-    icon("link"), lang() === "en" ? "Link" : "Enlace") : null;
+    icon("link"), lang() === "en" ? "Upload to s3" : "Subir a s3") : null;
 }
 async function runAction(kind, url, quality = 0, outputFormat = "", delivery = "chat") {
   const pendingKey = JSON.stringify([kind, url, quality, outputFormat, delivery]);
@@ -3207,7 +3207,7 @@ function qualitySheet(kind, url) {
     h("button", { class: "btn primary wide", onclick: () => { closeSheet(); runAction(kind, url, chosen, format); } },
       icon("downloads"), t("start_download")),
     linkDeliveryAvailable() ? h("button", { class: "btn small delivery-link", onclick: () => { closeSheet(); runAction(kind, url, chosen, format, "link"); } },
-      icon("link"), lang() === "en" ? "Link" : "Enlace") : null,
+      icon("link"), lang() === "en" ? "Upload to s3" : "Subir a s3") : null,
   ]);
 }
 
@@ -4425,7 +4425,7 @@ function downloadPanel(main) {
       card(h("div", { class: "search-field" }, icon("link"), input),
         h("div", { class: "chips" },
           h("button", { class: "chip action", onclick: start("download") }, icon("file"), t("dl_file")),
-          linkDeliveryAvailable() ? h("button", { class: "chip action delivery-link", onclick: () => { const value = url(); if (value) runAction("download", value, 0, "", "link"); } }, icon("link"), lang() === "en" ? "Link" : "Enlace") : null,
+          linkDeliveryAvailable() ? h("button", { class: "chip action delivery-link", onclick: () => { const value = url(); if (value) runAction("download", value, 0, "", "link"); } }, icon("link"), lang() === "en" ? "Upload to s3" : "Subir a s3") : null,
           h("button", { class: "chip action", onclick: start("video") }, icon("video"), t("act_video")),
           h("button", { class: "chip action", onclick: start("audio") }, icon("audio"), t("act_audio")),
           h("button", { class: "chip action", onclick: start("info") }, icon("info"), t("act_info")))),
@@ -4537,8 +4537,8 @@ function mountGroupSettings(main) {
         h("b", {}, es ? "Solo chats privados" : "Private chats only"),
         h("p", { class: "muted small" }, t("groups_private_only")))),
     h("p", { class: "small" }, es
-      ? "Para conversar con otros usuarios sin exponer correos ni saturar tu chat, usa la app privada Comunidad dentro de la miniapp (sin notificaciones si no entras)."
-      : "To chat with other users without exposing emails or flooding your chat, use the private Community app inside the miniapp (zero notifications unless opened)."),
+      ? "Conversa y comparte ayuda con otros miembros en el Grupo de Ayuda."
+      : "Talk and share help with other members in Help Group."),
     h("div", { class: "row wrap tight" },
       h("button", { class: "btn primary small", onclick: () => go("community") }, icon("chatDots"), " ", t("tile_community")),
       h("button", { class: "btn ghost small", onclick: () => go("feedback") }, icon("info"), " ", t("feedback_send")))));
@@ -5650,25 +5650,15 @@ boot();
 
 let communitySummaryBusy = false;
 async function checkCommunitySummary() {
-  if (!store.get("community.joined", false) || document.visibilityState === "hidden" || communitySummaryBusy || current.view === "community") return;
+  if (!store.get("help-group.joined", false) || document.visibilityState === "hidden" || communitySummaryBusy || current.view === "community") return;
   communitySummaryBusy = true;
   try {
     const data = await bridge.call("community", { do: "summary" }, { quiet: true });
     if (!data.subscribed) return;
-    const cursors = store.get("community.summary", {});
-    for (const room of data.rooms || []) {
-      const seq = Number(room.seq || 0), old = cursors[room.id];
-      if (old !== undefined && seq > Number(old)) {
-        const records = store.get("notices", []);
-        // One unread summary per room, not a new card for every polling cycle.
-        if (!records.some(n => n.unread && n.category === "community" && n.target?.params?.room === room.id)) {
-          notice(lang() === "en" ? "New community messages" : "Nuevos mensajes en Comunidad", "info",
-            { category: "community", target: { view: "community", params: { room: room.id } } });
-        }
-      }
-      cursors[room.id] = seq;
-    }
-    store.set("community.summary", cursors);
+    const old=store.get("help-group.summary", null), seq=Number(data.seq||0);
+    if(old!==null && seq>Number(old) && !store.get("notices",[]).some(n=>n.unread&&n.category==="community"))
+      notice(lang()==="en"?"New messages in Help Group":"Nuevos mensajes en Grupo de Ayuda","info",{category:"community",target:{view:"community"}});
+    store.set("help-group.summary",seq);
   } catch (_) { /* A failed summary does not discard unread state. */ }
   finally { communitySummaryBusy = false; }
 }
