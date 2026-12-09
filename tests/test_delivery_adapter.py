@@ -168,3 +168,59 @@ def test_media_action_preserves_selected_external_delivery(adapter_environment,m
     assert job['delivery_method']=='link' and job['kind']==kind and actual_quality==quality
     assert formats==((fmt,) if kind=='audio' else ('',fmt))
     assert delivery.current()=='chat'
+
+@pytest.mark.parametrize('code', sorted(delivery.REJECTED_CODES))
+def test_explicit_rejection_retains_original_and_waits_for_manual_resume(adapter_environment,code):
+    chat.set_sender('owner@example.org')
+    callback=mock.Mock(return_value={'error':code})
+    delivery.configure(callback,1024)
+    with delivery.select('link'):
+        job,_=queue.enqueue_local(11,io.BytesIO(b'data'),'original.bin',4,'application/octet-stream','es')
+    with mock.patch.object(chat,'send') as send:
+        queue._prepare(job)
+        assert job['hold'] and job['status']=='queued'
+        assert job['delivery_phase']=='rejected' and job['error']==code
+        assert not job['result_link'] and job['delivery_progress']==0
+        view=miniapp.job_view(job,'es')
+        assert view['can_resume'] and view['done']==0 and view['size']==4
+        assert 'se conservó' in view['error']
+        if code=='delivery_capacity':assert '507' in view['error']
+        assert callback.call_count==1
+        unchanged=dict(job);queue._prepare(job)
+        assert job==unchanged and callback.call_count==1
+        assert (queue.folder(job)/'src/download.bin').read_bytes()==b'data'
+        assert 'continúa' in queue.hold(job['id'],False,'es')
+        assert callback.call_count==1  # waking the worker is not a synchronous PUT
+        callback.side_effect=verified
+        queue._prepare(job)
+        assert job['status']=='done' and callback.call_count==2
+        send.assert_not_called()
+
+
+@pytest.mark.parametrize('value',[
+    {'error':'https://secret.invalid/token'},
+    {'error':'delivery_capacity','url':'https://example.test/maybe-committed'},
+    {'error':[]}, {'error':'delivery_unknown'},
+])
+def test_only_exact_trusted_rejection_contract_can_enable_retry(adapter_environment,value):
+    delivery.configure(lambda *a,**k:value,1024)
+    with pytest.raises(delivery.DeliveryError,match='^delivery_uncertain$'):
+        delivery.transfer(io.BytesIO(b'data'),size=4,sha256=hashlib.sha256(b'data').hexdigest(),cancelled=lambda:False,progress=lambda *a:None)
+
+
+def test_adapter_exception_text_cannot_leak_credentials_or_claim_safe_retry(adapter_environment):
+    def fail(*a,**k):raise delivery.DeliveryError('https://private.invalid/?token=secret')
+    delivery.configure(fail,1024)
+    with pytest.raises(delivery.DeliveryError,match='^delivery_uncertain$'):
+        delivery.transfer(io.BytesIO(b'data'),size=4,sha256=hashlib.sha256(b'data').hexdigest(),cancelled=lambda:False,progress=lambda *a:None)
+
+
+def test_rejected_job_remains_held_after_recovery(adapter_environment):
+    chat.set_sender('owner@example.org')
+    callback=mock.Mock(return_value={'error':'delivery_capacity'})
+    delivery.configure(callback,1024)
+    with delivery.select('link'):
+        job,_=queue.enqueue_local(11,io.BytesIO(b'data'),'original.bin',4,'application/octet-stream','es')
+    queue._prepare(job);queue.recover()
+    assert job['hold'] and job['delivery_phase']=='rejected'
+    assert callback.call_count==1

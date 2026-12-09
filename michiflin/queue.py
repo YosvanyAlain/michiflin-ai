@@ -761,6 +761,13 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
             update(job, result_link=result["url"], delivery_phase="complete", delivery_progress=size,
                    status="done", done_at=time.time(), hold=False, error="", todo=[], parts=0)
         _status(job, tr(job.get("locale", "es"), "Enlace listo", "Link ready"), timer=False)
+    except delivery_adapter.RejectedDelivery as exc:
+        # A definite rejection is not an ambiguous handoff. Retain the source,
+        # but do not retry until the person explicitly resumes this job.
+        if job.get("status") != "cancelled":
+            update(job, delivery_phase="rejected", delivery_stage="rejected", delivery_progress=0,
+                   result_link="", status="queued", hold=True, error=str(exc))
+            _status(job, _error_text(str(exc), job.get("locale", "es")), timer=False)
     except Exception:
         # Never log provider errors or URLs, and never silently fall back to mail.
         if job.get("status") == "cancelled":
@@ -771,6 +778,8 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
 
 
 def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
+    if job.get("delivery_method") == "link" and job.get("delivery_phase") == "rejected" and job.get("hold"):
+        return  # only an explicit resume may re-admit a definite rejection
     stop = _stop_flags.setdefault(job["id"], threading.Event())
     owner = usage.job_owner(job)
     admitted = state.work_generation(owner) if generation is None else generation
@@ -1013,6 +1022,15 @@ def _interrupted_preparation(job: dict[str, Any]) -> None:
 
 
 def _error_text(code: str, locale: str) -> str:
+    if code == "delivery_capacity":
+        return tr(locale, "El servicio de subida no tiene espacio disponible (507). La subida fue rechazada y el archivo se conservó. Puedes reanudarlo manualmente cuando vuelva a haber capacidad.",
+                  "The upload service has no storage capacity (507). The upload was rejected and the file was retained. You can resume manually when capacity is available.")
+    if code == "delivery_preflight":
+        return tr(locale, "No se pudo preparar la conexión con el servicio. La subida no comenzó y el archivo se conservó. Puedes reanudarlo manualmente.",
+                  "The service connection could not be prepared. The upload did not start and the file was retained. You can resume manually.")
+    if code == "delivery_denied":
+        return tr(locale, "El servicio rechazó la autorización de subida. El archivo se conservó. Puedes reanudarlo manualmente para solicitar una autorización nueva.",
+                  "The service rejected upload authorization. The file was retained. You can resume manually to request fresh authorization.")
     if code == "delivery_verification":
         return tr(locale, "No se pudo verificar el archivo subido. Se conservó el original; no se repetirá la subida automáticamente.",
                   "The uploaded file could not be verified. The original was retained; the upload will not be repeated automatically.")

@@ -1676,7 +1676,7 @@ def job_view(job: dict[str, Any], locale: str) -> dict[str, Any]:
     delivered = parts - len(job.get("todo") or []) if job["status"] in {"sending", "done", "ready"} else int(job.get("sent") or 0)
     size = int(job.get("size") or job.get("size_est") or 0)
     done = (int(job.get("delivery_progress") or 0)
-            if job.get("delivery_method") == "link" and job.get("delivery_phase") in {"started", "uncertain", "complete"}
+            if job.get("delivery_method") == "link" and job.get("delivery_phase") in {"started", "uncertain", "complete", "rejected"}
             else int(job.get("progress") or 0))
     if size > 0 and (job["status"] in {"packing", "ready", "sending", "done"} or
                      (job.get("delivery_method") == "link" and job.get("delivery_phase"))):

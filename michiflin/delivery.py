@@ -22,6 +22,15 @@ class DeliveryError(ValueError):
     """A non-sensitive, stable error code."""
 
 
+# Only trusted adapters can report these exact, definitive no-upload outcomes.
+# Unknown failures remain uncertain: never infer safety from arbitrary text.
+REJECTED_CODES = frozenset({'delivery_capacity', 'delivery_preflight', 'delivery_denied'})
+
+
+class RejectedDelivery(DeliveryError):
+    """The adapter confirmed no successful PUT; only explicit retry is allowed."""
+
+
 def configure(handler: Callable[..., dict[str, Any]] | None, maximum: int = 0) -> None:
     """Internal startup hook, not an RPC operation."""
     if handler is not None and (not callable(handler) or type(maximum) is not int or maximum <= 0):
@@ -69,14 +78,19 @@ def transfer(source: BinaryIO, *, size: int, sha256: str, cancelled: Callable[[]
         result = handler(source, size=size, sha256=sha256, cancelled=cancelled, progress=progress, filename=filename)
         if not isinstance(result, dict):
             raise ValueError()
+        if set(result) == {'error'} and isinstance(result['error'], str) and result['error'] in REJECTED_CODES:
+            raise RejectedDelivery(result['error'])
         url = result.get('url')
         parsed = urlsplit(url)
         if (not isinstance(url, str) or len(url) > 16384 or any(ord(c) <= 32 or ord(c) == 127 for c in url) or
                 parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or
                 result.get('size') != size or result.get('sha256') != sha256):
             raise ValueError()
-    except DeliveryError:
-        raise
+    except DeliveryError as exc:
+        if isinstance(exc, RejectedDelivery) and str(exc) in REJECTED_CODES:
+            raise
+        # An adapter exception is not a trusted diagnostic channel.
+        raise DeliveryError('delivery_uncertain') from None
     except Exception:
         # The adapter may wrap HTTP exceptions that contain credentials/URLs.
         raise DeliveryError('delivery_uncertain') from None

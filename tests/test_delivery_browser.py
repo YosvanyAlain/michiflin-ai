@@ -44,3 +44,19 @@ def test_copy_open_result_and_capability_gate(admin):
         assert page.evaluate('window.deliveryCopied').startswith('https://files.example.test/')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert errors==[]
+
+@pytest.mark.parametrize('locale',['es','en'])
+def test_known_capacity_rejection_is_held_without_false_complete_progress(locale):
+    from michiflin import miniapp
+    data=miniapp.job_view({'id':'123','title':'original.bin','kind':'file','status':'queued','hold':True,
+        'size':511036,'progress':511036,'delivery_method':'link','delivery_phase':'rejected',
+        'delivery_progress':0,'error':'delivery_capacity'},locale)
+    with browser_fixture(locale,{'width':320,'height':844}) as (page,errors):
+        page.evaluate('''job=>{go('downloads');document.querySelector('#view').appendChild(jobCard(job));window.capacityQueueCalls=[];
+          const original=bridge.call.bind(bridge);bridge.call=(op,args,opts)=>{if(op==='queue'){capacityQueueCalls.push(args);return Promise.resolve({jobs:[]});}return original(op,args,opts);};}''',data)
+        card=page.locator('[data-job-id="123"]')
+        assert '507' in card.inner_text()
+        assert card.get_by_role('link',name='Abrir' if locale=='es' else 'Open',exact=True).count()==0
+        assert page.evaluate('capacityQueueCalls.length')==0
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        assert errors==[]
