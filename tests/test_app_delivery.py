@@ -303,73 +303,29 @@ def test_sweeper_reads_pending_updates_without_broadcasting_on_startup(app_state
     push.assert_not_called()
 
 
-def test_stable_baseline_is_exact_and_epoch_bound(app_state, monkeypatch):
-    baseline = app_compat.stable_v19_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert baseline == "3fdb13b2ed"
-    assert miniapp.compatible_build({"build": baseline, "epoch": "test-epoch"})
-    assert not miniapp.compatible_build({"build": baseline})
-    assert not miniapp.compatible_build({"build": "c7544a8050", "epoch": "test-epoch"})
-    monkeypatch.setattr(config, "BOT_EPOCH", "other-epoch")
-    assert not miniapp.compatible_build({"build": baseline, "epoch": "test-epoch"})
-    assert app_compat.stable_v19_build("other-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == "ede5bd2390"
+def test_reader_baseline_is_not_accepted_by_lite_package(app_state):
+    assert app_compat.stable_v19_build("test-epoch", str(miniapp.APP_DIR), miniapp.APP_FILES) == ""
+    assert not miniapp.compatible_build({"build":"3fdb13b2ed","epoch":"test-epoch"})
+    assert miniapp.compatible_build({"build":miniapp.app_build(),"epoch":config.BOT_EPOCH})
 
 
-def test_stable_baseline_rejects_tampered_archived_and_shared_bytes(app_state, tmp_path):
+def test_removed_baseline_fails_closed_even_with_tampered_snapshot(app_state, tmp_path):
     import shutil
-    original = Path(app_compat.__file__).parent / 'compat' / 'stable-v19'
-    old = tmp_path / 'stable-v19'
-    shutil.copytree(original, old)
-    current = tmp_path / 'webxdc'
-    shutil.copytree(miniapp.APP_DIR, current)
-    replaced = {'i18n/es.js', 'i18n/en.js', 'styles/community.css', 'app.js', 'app.css', 'views/community.js', 'components/changelog.js',
-                'notifications.js', 'books.js', 'views/help.js', 'utilities.js', 'live.js', 'core.js'}
-    def fingerprint():
-        return app_compat._uncached_pinned_build('test-epoch', str(current), miniapp.APP_FILES,
-                                                old, replaced, 'international-v19')
-    assert fingerprint() == '3fdb13b2ed'
-    (old / 'app.js').write_bytes(b'tampered')
-    assert fingerprint() == ''
-    shutil.copy2(original / 'app.js', old / 'app.js')
-    assert fingerprint() == '3fdb13b2ed'
-    (current / 'mp4.js').write_bytes(b'tampered')
-    assert fingerprint() == ''
+    old=tmp_path/'stable-v19'
+    shutil.copytree(Path(app_compat.__file__).parent/'compat/stable-v19',old)
+    (old/'app.js').write_bytes(b'tampered')
+    assert app_compat._uncached_pinned_build('test-epoch',str(miniapp.APP_DIR),miniapp.APP_FILES,old,{'app.js'},'international-v19')==''
 
 
-def test_files_added_later_do_not_change_stable_fingerprint(app_state, tmp_path):
+def test_adding_unrelated_file_does_not_revive_retired_reader_package(app_state, tmp_path):
     import shutil
-    current = tmp_path / 'webxdc'
-    shutil.copytree(miniapp.APP_DIR, current)
-    (current / 'synthetic-new.js').write_bytes(b'new asset')
-    extended = (*miniapp.APP_FILES, 'synthetic-new.js')
-    assert app_compat.stable_v19_build('test-epoch', str(current), extended) == '3fdb13b2ed'
-    shrunk = tuple(name for name in miniapp.APP_FILES if name != 'live.js')
-    assert app_compat.stable_v19_build('test-epoch', str(current), shrunk) == ''
+    current=tmp_path/'webxdc';shutil.copytree(miniapp.APP_DIR,current)
+    (current/'synthetic-new.js').write_bytes(b'new asset')
+    assert app_compat.stable_v19_build('test-epoch',str(current),(*miniapp.APP_FILES,'synthetic-new.js'))==''
 
 
-def test_stable_app_keeps_normal_work_without_sending_new_copy(app_state, monkeypatch):
-    from concurrent.futures import Future
-    class Immediate:
-        def submit(self, function, *args):
-            future = Future()
-            try:
-                future.set_result(function(*args))
-            except Exception as exc:
-                future.set_exception(exc)
-            return future
-    app_state['build'] = app_compat.stable_v19_build('test-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES)
-    monkeypatch.setattr(miniapp, '_workers', Immediate())
-    monkeypatch.setattr(miniapp, 'respond', mock.Mock())
-    monkeypatch.setattr(state, 'maintenance_active', lambda: False)
-    monkeypatch.setattr(state, 'maintenance_interrupted', lambda _generation: False)
-    operation, send, replace = mock.Mock(return_value={'ok':True}), mock.Mock(), mock.Mock()
-    monkeypatch.setitem(miniapp.OPS, 'fixture_compatible', operation)
-    monkeypatch.setattr(chat, 'send', send)
-    monkeypatch.setattr(miniapp, 'replace_app', replace)
-    miniapp.handle(100, dict(app_state), {'id':'work','op':'fixture_compatible','lang':'es','args':{}})
-    operation.assert_called_once()
-    send.assert_not_called()
-    replace.assert_not_called()
-    assert set(state.data['apps']) == {'100'}
+def test_removed_reader_baseline_cannot_run_work_on_lite_server(app_state):
+    assert not miniapp.compatible_build({'build':'3fdb13b2ed','epoch':'test-epoch'})
 
 
 def test_hello_from_old_app_does_not_create_a_new_instance(app_state, monkeypatch):

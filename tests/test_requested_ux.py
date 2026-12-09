@@ -60,105 +60,10 @@ def install_book_fixture(page):
     }''')
 
 
-@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
-def test_library_badge_retained_until_open_and_no_internal_reader(engine):
-    with browser_fixture('es', {'width': 320, 'height': 740}, engine=engine) as (page, errors):
-        install_book_fixture(page)
-        page.get_by_role('heading', name='Un libro', exact=True).wait_for()
-        page.get_by_role('button', name='Descargar', exact=True).click()
-        page.get_by_role('button', name='Guardado', exact=True).wait_for()
-        badge = page.locator('[data-key=saved] .book-new-count')
-        assert badge.inner_text() == '1'
-        assert '1 libro(s) nuevo(s)' in page.locator('[data-key=saved]').get_attribute('aria-label')
-        assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
-        page.evaluate("goTab('home');go('books')")
-        assert page.locator('[data-key=saved] .book-new-count').inner_text() == '1'
-        page.locator('[data-key=saved]').click()
-        assert page.locator('[data-key=saved] .book-new-count').count() == 0
-        assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
-        assert page.locator('.book-reader, .book-reading').count() == 0
-        assert page.get_by_role('button', name='Exportar original', include_hidden=True).count() == 1
-        assert page.evaluate('(async()=> (await BookShelf.all())[0].original.size)()') > 0
-        page.reload()
-        page.wait_for_function('cache.at > 0 && !syncing')
-        page.evaluate("go('books',{tab:'saved'})")
-        page.get_by_role('heading', name='Un libro', exact=True).wait_for()
-        assert page.get_by_role('heading', name='Un libro', exact=True).count() == 1
-        assert page.locator('[data-key=saved] .book-new-count').count() == 0
-        assert errors == []
 
 
-def test_download_completed_after_navigation_updates_new_library_view():
-    with browser_fixture('es', {'width': 390, 'height': 740}) as (page, errors):
-        page.evaluate('''() => {
-          const original=bridge.call.bind(bridge);bridge.call=async(op,args)=>{
-            if(op!=='books')return original(op,args);
-            if(args.do==='search')return {books:[{id:'fixture:later',source:'Fixture',title:'Llegó después',authors:[],
-              url:'https://example.invalid/book',downloads:[{format:'txt',url:'https://example.invalid/book.txt'}]}],more:false};
-            if(args.do==='original_start')return new Promise(resolve=>{window.__finishDownload=async()=>{
-              const blob=new Blob(['prueba'],{type:'text/plain'});resolve({transfer:'fixture',format:'txt',size:blob.size,
-                index:0,count:1,sha256:await FileKitCrypto.hashBlob(blob),data:await blobToBase64(blob)});};});
-            return {};
-          };go('books',{q:'libro'});
-        }''')
-        page.get_by_role('heading', name='Llegó después').wait_for()
-        page.get_by_role('button', name='Descargar', exact=True).click()
-        page.wait_for_function('window.__finishDownload')
-        page.evaluate("goTab('home');go('books')")
-        page.evaluate('window.__finishDownload()')
-        page.locator('[data-key=saved] .book-new-count').get_by_text('1').wait_for()
-        page.locator('[data-key=saved]').click()
-        page.get_by_role('heading', name='Llegó después').wait_for()
-        assert page.locator('.book-new-count').count() == 0 and errors == []
 
 
-@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
-def test_late_download_not_hidden_by_older_initial_shelf_snapshot(engine):
-    with browser_fixture('es', {'width': 390, 'height': 740}, engine=engine) as (page, errors):
-        page.evaluate('''() => {
-          const original=bridge.call.bind(bridge);bridge.call=async(op,args)=>{
-            if(op!=='books')return original(op,args);
-            if(args.do==='search')return {books:[{id:'fixture:race',source:'Fixture',title:'Llegada tardía',authors:[],
-              url:'https://example.invalid/book',downloads:[{format:'txt',url:'https://example.invalid/book.txt'}]}],more:false};
-            if(args.do==='original_start')return new Promise(resolve=>{window.__finishDownload=async()=>{
-              const blob=new Blob(['prueba'],{type:'text/plain'});resolve({transfer:'fixture',format:'txt',size:blob.size,
-                index:0,count:1,sha256:await FileKitCrypto.hashBlob(blob),data:await blobToBase64(blob)});};});
-            return {};
-          };go('books',{q:'libro'});
-        }''')
-        page.get_by_role('button', name='Descargar', exact=True).click()
-        page.wait_for_function('window.__finishDownload')
-        # The initial read returns an empty snapshot, but its oncomplete is held
-        # until after a new book commits in the old view.
-        page.evaluate('''() => {
-          const original = IDBDatabase.prototype.transaction; let held = false;
-          IDBDatabase.prototype.transaction = function(store, mode, ...rest) {
-            const tx = original.call(this, store, mode, ...rest);
-            if (held || store !== 'books' || mode !== 'readonly') return tx;
-            held = true;
-            return new Proxy(tx, {
-              get(target, property) {
-                const value = Reflect.get(target, property, target);
-                return typeof value === 'function' ? value.bind(target) : value;
-              },
-              set(target, property, value) {
-                if (property === 'oncomplete') {
-                  target.oncomplete = event => { window.__releaseOldShelf = () => value.call(target, event); };
-                  return true;
-                }
-                return Reflect.set(target, property, value, target);
-              }
-            });
-          };
-          goTab('home');go('books',{tab:'saved'});
-        }''')
-        page.wait_for_function('typeof window.__releaseOldShelf === "function"')
-        page.evaluate('window.__finishDownload()')
-        page.wait_for_function('async () => (await BookShelf.all()).length === 1')
-        page.wait_for_timeout(200)
-        page.evaluate('window.__releaseOldShelf()')
-        page.get_by_role('heading', name='Llegada tardía').wait_for(timeout=30000)
-        assert page.locator('.book-new-count').count() == 0 and errors == []
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'webkit'])
@@ -209,38 +114,4 @@ def test_live_is_compact_with_accessible_privacy_and_no_device_link(engine):
         assert not page.locator('.live-extra-controls').evaluate('el=>el.open')
         page.locator('.live-extra-controls > summary').click()
         assert page.get_by_role('button', name='Guardar sesión', exact=False).count() == 1
-        assert errors == []
-
-
-@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
-def test_early_invalid_import_is_not_overwritten_by_initial_shelf_load(engine):
-    # Hold the first IndexedDB open callback, select an invalid file, then let
-    # the initial shelf load finish. A late redraw must not hide the error.
-    with browser_fixture('es', {'width': 390, 'height': 740}, engine=engine) as (page, errors):
-        page.evaluate('''() => {
-          const original = indexedDB.open.bind(indexedDB);
-          let intercept = true;
-          indexedDB.open = (...args) => {
-            const request = original(...args);
-            if (!intercept || args[0] !== 'michiflin-reading-library-v1') return request;
-            intercept = false;
-            return new Proxy(request, {
-              get(target, property) { return Reflect.get(target, property, target); },
-              set(target, property, value) {
-                if (property === 'onsuccess') {
-                  target.onsuccess = event => { window.__releaseShelf = () => value.call(target, event); };
-                  return true;
-                }
-                return Reflect.set(target, property, value, target);
-              }
-            });
-          };
-          go('books', {tab:'saved'});
-        }''')
-        page.wait_for_function('typeof window.__releaseShelf === "function"')
-        page.locator('.book-file-input').set_input_files({'name': 'invalid.txt', 'mimeType': 'text/plain', 'buffer': b'\x00'})
-        page.wait_for_function("document.querySelector('.book-saved-actions button').disabled")
-        page.evaluate('window.__releaseShelf()')
-        page.get_by_role('status').get_by_text('No se importó nada', exact=False).wait_for(timeout=30000)
-        assert page.evaluate('(async()=> (await BookShelf.all()).length)()') == 0
         assert errors == []

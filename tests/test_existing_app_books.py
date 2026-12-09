@@ -26,7 +26,6 @@ def isolate_book_runtime(monkeypatch):
     monkeypatch.setattr(books, '_source_pause', {})
     monkeypatch.setattr(books, '_source_pause_reason', {})
     monkeypatch.setattr(book_legacy, '_sessions', {})
-    monkeypatch.setattr(book_legacy, '_alternatives', {})
 
 
 def _book(source, number, *, identifier=None, archive_id=''):
@@ -35,33 +34,6 @@ def _book(source, number, *, identifier=None, archive_id=''):
             'downloads': [{'format': 'txt', 'url': f'https://example.org/{source}{number}.txt'}]}
 
 
-def test_updated_package_keeps_strict_release_fencing(monkeypatch):
-    # The current package uses split translations and explicit offline engines.
-    # Historical file-delta expectations must not reactivate retired packages.
-    names = {name for name, _ in app_package.entries(miniapp.APP_FILES)}
-    required = {'book-epub-worker.js', 'book-original.js',
-        'vendor/books/fflate.min.js', 'vendor/books/jszip.min.js', 'vendor/books/epub.min.js',
-        'vendor/books/purify.min.js', 'vendor/books/pdf.min.mjs', 'vendor/books/pdf.worker.min.mjs',
-        'vendor/books/NOTICE.txt', 'vendor/books/LICENSE-fflate.txt', 'vendor/books/LICENSE-jszip.txt',
-        'vendor/books/LICENSE-epubjs.txt', 'vendor/books/LICENSE-dompurify.txt', 'vendor/books/LICENSE-pdfjs.txt',
-        'i18n/es.js', 'i18n/en.js', 'i18n/index.js'}
-    assert required <= names
-    assert 'i18n.js' not in names
-    monkeypatch.setattr(config, 'BOT_EPOCH', 'test-epoch')
-    monkeypatch.setattr(config, 'MINIAPP_RELEASE', 'fixture-release')
-    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', True)
-    monkeypatch.setattr(config, 'REVOKE_LEGACY_MINIAPPS', True)
-    current = miniapp.app_build()
-    assert current != 'd7437b1b88'
-    assert miniapp.compatible_build({'epoch': 'test-epoch', 'build': current})
-    assert not miniapp.compatible_build({'epoch': 'test-epoch', 'build': 'd7437b1b88'})
-    assert not miniapp.compatible_build({'epoch': 'another-epoch', 'build': current})
-    assert not miniapp.compatible_build({'epoch': 'test-epoch', 'build': 'retired000'})
-    monkeypatch.setattr(config, 'MINIAPP_RELEASE', 'public-private-20261119-v1')
-    release = miniapp.app_build()
-    assert release != '8cab451a13'
-    assert miniapp.compatible_build({'epoch': 'test-epoch', 'build': release})
-    assert not miniapp.compatible_build({'epoch': 'test-epoch', 'build': '8cab451a13'})
 
 
 def test_legacy_combined_page_click_retries_failed_source_without_skipping(monkeypatch):
@@ -159,29 +131,6 @@ def test_legacy_hides_unverified_links_and_html_instead_of_calling_them_complete
     assert not blocked['books'] and 'formato verificable' in blocked['unavailable'][0]
 
 
-def test_download_fallback_is_bounded_same_record_same_scope_and_never_bypasses_403_or_drm(monkeypatch):
-    scope, other = '2' * 64, '3' * 64
-    row = _book('archive', 1)
-    row['downloads'] = [{'format': 'txt', 'url': 'https://example.org/a.txt'},
-                        {'format': 'epub', 'url': 'https://example.org/a.epub'},
-                        {'format': 'pdf', 'url': 'https://example.org/a.pdf'}]
-    monkeypatch.setattr(books, '_search', lambda *_args: ([row], False))
-    book_legacy.search(scope, 'archive', 'fixture', 1)
-    missing = requests.Response(); missing.status_code = 404
-    forbidden = requests.Response(); forbidden.status_code = 403
-    read = mock.Mock(side_effect=[requests.HTTPError(response=missing), {'text': 'Contenido', 'complete': True}])
-    monkeypatch.setattr(books, 'reading_copy', read)
-    result = book_legacy.reading_copy(scope, row['downloads'][0]['url'], 'txt')
-    assert result['text'] == 'Contenido' and [c.args[1] for c in read.call_args_list] == ['txt', 'epub']
-    read.reset_mock(side_effect=True); read.side_effect = requests.HTTPError(response=forbidden)
-    with pytest.raises(requests.HTTPError): book_legacy.reading_copy(scope, row['downloads'][0]['url'], 'txt')
-    assert read.call_count == 1
-    read.reset_mock(side_effect=True); read.side_effect = books.BookError('protected_book')
-    with pytest.raises(books.BookError, match='protected_book'): book_legacy.reading_copy(scope, row['downloads'][0]['url'], 'txt')
-    assert read.call_count == 1
-    read.reset_mock(side_effect=True); read.side_effect = requests.HTTPError(response=missing)
-    with pytest.raises(requests.HTTPError): book_legacy.reading_copy(other, row['downloads'][0]['url'], 'txt')
-    assert read.call_count == 1  # another instance's alternatives never apply
 
 
 def test_internal_book_scope_comes_from_verified_binding_not_client_payload(monkeypatch):
@@ -211,20 +160,6 @@ def test_internal_book_scope_comes_from_verified_binding_not_client_payload(monk
     assert observed[1]['_book_scope'] != first
 
 
-def test_ambiguous_shared_file_never_falls_back_to_an_unrelated_record(monkeypatch):
-    scope = '4' * 64
-    first = {'downloads': [{'format': 'txt', 'url': 'https://example.org/shared.txt'},
-                           {'format': 'epub', 'url': 'https://example.org/shared.epub'}]}
-    second = {'downloads': [{'format': 'txt', 'url': 'https://example.org/shared.txt'},
-                            {'format': 'epub', 'url': 'https://example.org/SHARED.epub'}]}
-    book_legacy._remember_formats(scope, first)
-    book_legacy._remember_formats(scope, second)
-    response = requests.Response(); response.status_code = 404
-    read = mock.Mock(side_effect=requests.HTTPError(response=response))
-    monkeypatch.setattr(books, 'reading_copy', read)
-    with pytest.raises(requests.HTTPError):
-        book_legacy.reading_copy(scope, 'https://example.org/shared.txt', 'txt')
-    read.assert_called_once()
 
 
 def test_slow_combined_source_does_not_block_others_or_launch_an_automatic_retry(monkeypatch):
@@ -329,17 +264,6 @@ def test_saturated_catalogue_pool_fails_closed_without_queueing_more_work(monkey
         slots.release()
 
 
-def test_fallback_never_switches_to_a_different_file_family_in_the_same_record(monkeypatch):
-    scope = '8' * 64
-    row = {'downloads': [{'format': 'txt', 'url': 'https://example.org/volume-one.txt'},
-                         {'format': 'epub', 'url': 'https://example.org/volume-two.epub'}]}
-    book_legacy._remember_formats(scope, row)
-    response = requests.Response(); response.status_code = 404
-    read = mock.Mock(side_effect=requests.HTTPError(response=response))
-    monkeypatch.setattr(books, 'reading_copy', read)
-    with pytest.raises(requests.HTTPError):
-        book_legacy.reading_copy(scope, row['downloads'][0]['url'], 'txt')
-    read.assert_called_once()
 
 
 def test_file_family_requires_same_directory_host_and_unambiguous_variant():

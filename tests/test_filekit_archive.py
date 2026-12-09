@@ -107,7 +107,7 @@ class FileKitArchiveTests(unittest.TestCase):
             self.assertFalse(result["broken"]["ok"], result)
 
     def test_missing_listing_and_writes_outside_output_fail_closed(self):
-        script = (Path(__file__).resolve().parents[1] / "webxdc/filekit-worker.js").read_text()
+        script = (Path(__file__).resolve().parents[1] / "michiflin/host_archive/filekit-worker.js").read_text()
         script = script.replace('    const execute = (args) => {', '''
     if (job.first === "outside.zip") {
       const node = fs.lookupPath("/in/outside.zip").node;

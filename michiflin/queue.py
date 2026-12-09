@@ -223,7 +223,7 @@ def _release_admission(token: str) -> None:
 def _register_job(job: dict[str, Any]) -> dict[str, Any]:
     with state.lock:
         state.check_work_allowed()
-        fields = ("addr", "chat", "url", "kind", "quality", "audio_format", "ext", "delivery_method")
+        fields = ("addr", "chat", "url", "kind", "quality", "audio_format", "ext", "delivery_method", "book_download")
         for existing in jobs().values():
             if (existing.get("status") not in FINAL and access.job_allowed(existing) and
                     all(existing.get(key, "chat" if key == "delivery_method" else None) == job.get(key, "chat" if key == "delivery_method" else None) for key in fields)):
@@ -243,13 +243,35 @@ def _register_job(job: dict[str, Any]) -> dict[str, Any]:
     return job
 
 
-def enqueue_file(chat_id: int, info: files.FileInfo, locale: str) -> tuple[dict[str, Any] | None, str]:
+def book_filename(title: str, format: str) -> str:
+    """Human-readable basename, with byte headroom for .ext.001 on common filesystems."""
+    if not isinstance(title, str) or not title.strip() or format not in {"pdf", "epub", "txt"}:
+        raise ValueError("invalid_book")
+    stem = re.sub(r"[\x00-\x1f\x7f]", " ", title)
+    stem = clean_filename(stem, "Libro")
+    stem = re.sub(r"\.(?:pdf|epub|txt)$", "", stem, flags=re.I).rstrip(" .") or "Libro"
+    # Limit UTF-8 bytes, not characters; no hashes or queue IDs in exported names.
+    stem = stem.encode("utf-8")[:160].decode("utf-8", errors="ignore").rstrip(" .") or "Libro"
+    if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", stem.split(".", 1)[0], re.I):
+        stem = "Libro " + stem
+    return f"{stem}.{format}"
+
+
+def enqueue_file(chat_id: int, info: files.FileInfo, locale: str, *,
+                 book_title: str = "", book_format: str = "") -> tuple[dict[str, Any] | None, str]:
     token, problem = _reserve_admission(info.size, locale)
     if problem:
         return None, problem
     try:
-        job = _new_job(chat_id, "file", info.final_url, info.name, info.size, name=info.name, ext=info.ext, mime=info.mime,
-                       label=files.describe(info.kind, locale), resumable=info.resumable, source_url=info.url, locale=locale)
+        extra: dict[str, Any] = {}
+        filename, ext, mime = info.name, info.ext, info.mime
+        if book_title:
+            filename = book_filename(book_title, book_format)
+            ext, mime = book_format, files.KINDS[book_format][0]
+            extra = {"book_download": True, "part_format": "raw", "send_requested": True}
+        job = _new_job(chat_id, "file", info.final_url, filename, info.size, name=filename, ext=ext, mime=mime,
+                       label=files.describe(ext if book_title else info.kind, locale), resumable=info.resumable,
+                       source_url=info.url, locale=locale, **extra)
         job = _register_job(job)
         return job, ""
     finally:
@@ -634,14 +656,14 @@ def _split(source: Path, job: dict[str, Any], stop: Callable[[], bool] | None = 
         return [final]
     # A kit export is an exact copy, not a request to remux it as media.
     # Ordinary video/audio downloads retain their existing playable segments.
-    if not job.get("filekit_local") and (job["kind"] in {"video", "audio"} or named.suffix.lstrip(".").lower() in SEGMENT_FORMATS):
+    if not job.get("filekit_local") and not job.get("book_download") and (job["kind"] in {"video", "audio"} or named.suffix.lstrip(".").lower() in SEGMENT_FORMATS):
         pieces = _segments(named, out, job, part_bytes, stop)
         if pieces:
             job["part_format"] = "segments"
             named.unlink(missing_ok=True)
             return pieces
         job["part_format"] = "raw"
-    stem = short_stem(job["name"])
+    stem = job["name"].rsplit(".", 1)[0] if job.get("book_download") else short_stem(job["name"])
     ext = job["name"].rsplit(".", 1)[-1][:8] if "." in job["name"] else "bin"
     method = job["part_format"]
     seven = shutil.which("7z") or shutil.which("7zz")
@@ -718,12 +740,14 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
     def progress(phase: str, done: int, total: int) -> None:
         _checkpoint(interrupted)
         job["delivery_progress"] = max(0, min(int(done), size))
+        job["delivery_stage"] = "verifying" if phase == "verifying" else "uploading"
         locale = job.get("locale", "es")
         label = tr(locale, "Verificando", "Verifying") if phase == "verifying" else tr(locale, "Transfiriendo", "Transferring")
         _status(job, label + " · " + human_size(job["delivery_progress"]))
 
     # Persist intent BEFORE contacting the adapter. A crash cannot cause replay.
-    update(job, delivery_phase="started", status="packing", size=size, sha=digest, todo=[], parts=0)
+    update(job, delivery_phase="started", delivery_stage="connecting", delivery_progress=0,
+           status="packing", size=size, sha=digest, todo=[], parts=0)
     try:
         fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, "rb") as handle:
@@ -742,7 +766,8 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
         if job.get("status") == "cancelled":
             update(job, delivery_phase="uncertain", error="delivery_review")
         else:
-            update(job, delivery_phase="uncertain", status="queued", hold=True, error="delivery_review")
+            code = "delivery_verification" if job.get("delivery_stage") == "verifying" else "delivery_review"
+            update(job, delivery_phase="uncertain", status="queued", hold=True, error=code)
 
 
 def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
@@ -988,8 +1013,12 @@ def _interrupted_preparation(job: dict[str, Any]) -> None:
 
 
 def _error_text(code: str, locale: str) -> str:
+    if code == "delivery_verification":
+        return tr(locale, "No se pudo verificar el archivo subido. Se conservó el original; no se repetirá la subida automáticamente.",
+                  "The uploaded file could not be verified. The original was retained; the upload will not be repeated automatically.")
     if code == "delivery_review":
-        return tr(locale, "Entrega pendiente de revisión; no se repetirá automáticamente.", "Delivery needs review; it will not be repeated automatically.")
+        return tr(locale, "No se confirmó la subida o su verificación. Se conservó el archivo; requiere revisión antes de repetirla.",
+                  "The upload or its verification was not confirmed. The file was retained; review is needed before uploading again.")
     if code.startswith("delivery_"):
         return tr(locale, "Entrega no disponible; se conservó el archivo.", "Delivery unavailable; the file was retained.")
     if code in {"bot_check", "private", "unavailable", "geo", "media_error", "too_large", "disk_full", "vault", "isolation_unavailable", "proxy_unavailable", "proxy_invalid", "http_forbidden", "rate_limited", "format_unavailable", "ffmpeg_missing", "javascript_missing"}:
@@ -1050,10 +1079,9 @@ def _caption(job: dict[str, Any], index: int) -> str:
         return "\n".join(lines)
     lines = [f"📦 {job['name']} · {index + 1}/{total}"]
     if index == 0:
-        joiner = names.cmd(locale, "app")
         if method == "raw":
-            how = tr(locale, f"Para unir: abre la .001 con 7-Zip o ZArchiver, o usa la herramienta Unir de {joiner}.",
-                     f"To join: open the .001 with 7-Zip or ZArchiver, or use the Join tool in {joiner}.")
+            how = tr(locale, "Exporta todas las partes a la misma carpeta conservando sus nombres y numeración (.001, .002…). Abre la .001 con 7-Zip o ZArchiver para unirlas.",
+                     "Export all parts to the same folder, keeping their names and numbering (.001, .002…). Open .001 with 7-Zip or ZArchiver to join them.")
         else:
             how = tr(locale, f"Guarda todas las partes juntas y abre la .{method}.001 con ZArchiver o 7-Zip.",
                      f"Keep all parts together and open the .{method}.001 with ZArchiver or 7-Zip.")
@@ -1618,6 +1646,9 @@ def hold(job_id: str, value: bool, locale: str) -> str:
     if not job or job["status"] in FINAL:
         return tr(locale, "⚠️ Trabajo no encontrado o terminado.", "⚠️ Job not found or finished.")
     if not value:
+        if job.get("delivery_method") == "link" and job.get("delivery_phase") in {"started", "uncertain"}:
+            return tr(locale, "⚠️ Esta subida requiere revisión. Reanudar no la repetirá ni la enviará como adjunto; se conserva el archivo.",
+                      "⚠️ This upload needs review. Resume will not repeat it or send it as an attachment; the file is retained.")
         if job.get("error") == "source_preservation":
             return tr(locale, "⚠️ El archivo anterior está protegido. No se reanudará hasta que lo revise el administrador.",
                       "⚠️ The previous source is protected. It will not resume until an administrator reviews it.")

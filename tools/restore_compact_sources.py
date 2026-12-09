@@ -41,7 +41,7 @@ def _valid_file(path: Path, expected: str) -> bool:
 
 
 def restore(root: Path = ROOT) -> int:
-    folder = root / "webxdc" / "vendor" / "7zip"
+    folder = root / "michiflin" / "host_archive" / "vendor" / "7zip"
     made = 0
     for stem, gzip_hash, tar_hash, xz_hash in SOURCES:
         source, target = folder / f"{stem}.tar.gz", folder / f"{stem}.tar.xz"

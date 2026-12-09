@@ -41,16 +41,11 @@ APP_FILES = (
     "index.html", "manifest.toml", "icon.png", "avatar.png",
     "app.css", "styles/wave7.css", "styles/community.css",
     "i18n/es.js", "i18n/en.js", "i18n/index.js",
-    "core.js", "qr.js", "mp4.js", "brands.js",
+    "core.js", "qr.js", "brands.js",
     "components/changelog.js", "components/onboarding.js", "views/help.js", "views/community.js",
     "app.js", "live.js", "coder.js",
-    "utilities.js", "book-original.js", "book-epub-worker.js", "books.js", "notifications.js",
-    "filekit-store.js", "filekit-worker.js", "filekit-join.js", "filekit.js",
-    "vendor/books/fflate.min.js", "vendor/books/jszip.min.js", "vendor/books/epub.min.js", "vendor/books/purify.min.js",
-    "vendor/books/pdf.min.mjs", "vendor/books/pdf.worker.min.mjs", "vendor/books/NOTICE.txt", "vendor/books/LICENSE-fflate.txt",
-    "vendor/books/LICENSE-jszip.txt", "vendor/books/LICENSE-epubjs.txt", "vendor/books/LICENSE-dompurify.txt", "vendor/books/LICENSE-pdfjs.txt",
-    "vendor/7zip/sevenzip-wasm.js", "vendor/7zip/sevenzip-wasm.wasm", "vendor/7zip/LICENSE", "vendor/7zip/NOTICE.txt",
-    "vendor/7zip/source-7zip-26.05.tar.gz", "vendor/7zip/source-wrapper-26.5.0.tar.gz",
+    "utilities.js", "books.js", "notifications.js",
+    "filekit-path.js", "filekit.js",
     "vendor/noble/filekit-crypto.js", "vendor/noble/LICENSE-ciphers.txt", "vendor/noble/LICENSE-curves.txt",
     "vendor/noble/LICENSE-hashes.txt", "vendor/noble/NOTICE.txt",
 )
@@ -125,11 +120,11 @@ def compatible_build(entry: dict[str, Any]) -> bool:
         return False
     if value == app_build():
         return True
+    if config.MINIAPP_CURRENT_ONLY:
+        return False
     baseline = app_compat.stable_v19_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
     if baseline and value == baseline:
         return True
-    if config.MINIAPP_CURRENT_ONLY:
-        return False
     previous = app_compat.previous_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
     return bool(previous and value == previous)
 
@@ -714,7 +709,7 @@ def _notify_retired_instance(msg_id: int) -> bool:
                 or tuple(current.get(key) for key in identity_fields) != identity)
 
     payload = {"t": "push", "kind": "notice", "data": {"kind": "warn",
-        "es": f"Esta miniapp quedó desactivada por seguridad al actualizar a Michiflin AI v{__version__}. Tus datos locales siguen intactos. Escribe /app en este chat privado para instalar la versión nueva.",
+        "es": f"Esta miniapp quedó desactivada al actualizar a Michiflin AI v{__version__}. Tus datos locales siguen intactos. Escribe /app en este chat privado para instalar la versión nueva.",
         "en": f"This miniapp has been disabled after upgrading to Michiflin AI v{__version__}. Your local data is kept. Type /app in this private chat to install the new version."}}
     return chat.send_update(msg_id, payload, interrupted=interrupted)
 
@@ -1679,11 +1674,19 @@ def run_captured(function: Callable[[], Any], locale: str) -> dict[str, Any]:
 def job_view(job: dict[str, Any], locale: str) -> dict[str, Any]:
     parts = int(job.get("parts") or 0)
     delivered = parts - len(job.get("todo") or []) if job["status"] in {"sending", "done", "ready"} else int(job.get("sent") or 0)
+    size = int(job.get("size") or job.get("size_est") or 0)
+    done = (int(job.get("delivery_progress") or 0)
+            if job.get("delivery_method") == "link" and job.get("delivery_phase") in {"started", "uncertain", "complete"}
+            else int(job.get("progress") or 0))
+    if size > 0 and (job["status"] in {"packing", "ready", "sending", "done"} or
+                     (job.get("delivery_method") == "link" and job.get("delivery_phase"))):
+        done = min(done, size)
     return {
         "id": job["id"], "title": job.get("name") or job["title"], "kind": job["kind"], "status": job["status"],
         "delivery_method": job.get("delivery_method", "chat"),
+        "can_resume": not (job.get("delivery_method") == "link" and job.get("delivery_phase") in {"started", "uncertain"}),
         "result_link": job.get("result_link", "") if job.get("status") == "done" and job.get("delivery_phase") == "complete" else "",
-        "hold": bool(job.get("hold")), "size": int(job.get("size") or job.get("size_est") or 0), "done": int(job.get("delivery_progress") or 0) if job.get("delivery_method") == "link" and job.get("delivery_phase") == "started" else int(job.get("progress") or 0),
+        "hold": bool(job.get("hold")), "size": size, "done": done,
         "parts": parts, "delivered": max(0, delivered), "format": job.get("part_format", ""),
         "error": (queue._error_text(job["error"], locale)
                   if (job["status"] == "failed" or job.get("error") == "source_preservation" or str(job.get("error") or "").startswith("delivery_")) and job.get("error") else ""),
@@ -2274,9 +2277,30 @@ def op_image(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         fallback = tr(locale, f"{name} no respondió. Prueba otra vez u otro modelo.", f"{name} did not answer. Try again or another model.") if model else \
             tr(locale, "Los generadores no respondieron.", "The generators did not answer.")
         raise AppError(reason.get(result.error, fallback))
-    preview = images.compress(result.data, max_side=1024, quality=80)
-    return {"b64": base64.b64encode(preview).decode(), "mime": "image/jpeg", "source": result.source, "model": model, "prompt": prompt,
-            "size": len(preview), "models": models_view()}
+    # The generated file travels as an ordinary DeltaChat attachment, never a
+    # base64 WebXDC result. The normal recipient and interruption guards apply.
+    state.check_work_allowed()
+    from . import files
+    from .util import clean_filename
+    ext = files.sniff(result.data[:65536], "jpg")
+    if ext not in {"jpg", "png", "webp", "gif"}:
+        ext = "jpg"
+    stem = clean_filename(images.clean_prompt(prompt)[:80], "Imagen")
+    stem = stem.encode("utf-8")[:160].decode("utf-8", errors="ignore").rstrip(" .") or "Imagen"
+    if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", stem.split(".", 1)[0], re.I):
+        stem = "Imagen " + stem
+    filename = stem + "." + ext
+    models = models_view()
+    config.TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="generated-image-", dir=config.TEMP_ROOT) as temporary:
+        target = Path(temporary) / filename
+        target.write_bytes(result.data)
+        message_id = chat.send(chat_id, f"🎨 {prompt[:350]}\n— {result.source}", file=target,
+                               filename=filename, viewtype="Image")
+    if not message_id:
+        raise AppError(tr(locale, "No se pudo enviar la imagen al chat.", "The image could not be sent to the chat."))
+    return {"sent": True, "message_id": message_id, "source": result.source, "model": model,
+            "models": models}
 
 
 ENGINES = {
@@ -2479,7 +2503,14 @@ def op_action(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     if ((audio_format and (kind != "audio" or audio_format not in {"mp3", "m4a", "opus"})) or
             (video_format and (kind != "video" or video_format not in {"mp4", "mkv", "webm"}))):
         raise AppError(tr(locale, "Formato no válido.", "Invalid format."))
-    if kind == "audio" and audio_format:
+    book_title, book_format = args.get("book_title"), args.get("book_format")
+    is_book = book_title is not None or book_format is not None
+    if is_book and (kind != "download" or not isinstance(book_title, str) or
+                    not book_title.strip() or len(book_title) > 2000 or not isinstance(book_format, str) or book_format not in {"pdf", "epub", "txt"}):
+        raise AppError(tr(locale, "Libro no válido.", "Invalid book."))
+    if is_book:
+        operation = lambda: web.enqueue_download(chat_id, url, locale, book_title=book_title, book_format=book_format)
+    elif kind == "audio" and audio_format:
         operation = lambda: web.enqueue_media(chat_id, url, kind, quality or int(state.setting("audio_kbps")), locale, audio_format)
     elif kind == "video" and video_format:
         operation = lambda: web.enqueue_media(chat_id, url, kind, quality or int(state.setting("video_height")), locale, "", video_format)
@@ -2903,7 +2934,7 @@ def op_youtube_thumbs(chat_id: int, args: dict[str, Any], locale: str) -> Any:
 
 @op("books")
 def op_books(chat_id: int, args: dict[str, Any], locale: str) -> Any:
-    from . import book_legacy, book_library, book_original, public_media
+    from . import book_legacy, book_library, public_media
     action = str(args.get("do") or "search")
     scope = str(args.get("_book_scope") or "")
     try:
@@ -2915,19 +2946,6 @@ def op_books(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             return book_library.search(source, query, page, language, locale=locale)
         if action == "archive_files":
             return {"downloads": book_library.archive_download(str(args.get("id") or ""))}
-        if action == "download":
-            url, format = str(args.get("url") or ""), str(args.get("format") or "")
-            visual = args.get("visual") is True
-            if scope:
-                return (book_legacy.reading_copy(scope, url, format, visual=True) if visual
-                        else book_legacy.reading_copy(scope, url, format))
-            return book_library.reading_copy(url, format, visual=True) if visual else book_library.reading_copy(url, format)
-        if action == "original_start":
-            return book_original.start(scope, str(args.get("url") or ""), str(args.get("format") or ""))
-        if action == "original_part":
-            return book_original.part(scope, str(args.get("transfer") or ""), args.get("index"))
-        if action == "original_close":
-            return book_original.close(scope, str(args.get("transfer") or ""))
         if action == "cover":
             return {"data": public_media.image_data(str(args.get("url") or ""), "low", cover=True)}
         raise ValueError("action")

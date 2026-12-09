@@ -1,4 +1,4 @@
-"""Public book catalogues and bounded, non-DRM reading copies.
+"""Public book catalogues and downloadable file metadata.
 
 Catalogue availability never implies download rights. No login, loan bypass,
 API key, user file path or executable document content is accepted here.
@@ -6,14 +6,9 @@ API key, user file path or executable document content is accepted here.
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import re
 import time
-import subprocess
-import sys
-import os
-import tempfile
 import threading
 import zipfile
 from concurrent.futures import Future, ThreadPoolExecutor, wait
@@ -966,162 +961,3 @@ def _guard_archive_url(url: str, checked: dict[tuple[str, str], str], *, anonymo
     canonical = checked[key]
     actual = _archive_reference(canonical)
     return canonical if actual and actual[1] != filename else url
-
-
-def reading_copy(url: str, format: str, *, visual: bool = False) -> dict:
-    if format not in {'txt', 'epub', 'pdf', 'html', 'htm', 'auto'}:
-        raise BookError('format')
-    raw, content_type = _fetch(url, MAX_DOCUMENT, True)
-    looks_html = ('html' in content_type or raw.lstrip().lower().startswith((b'<!doctype html', b'<html', b'<head', b'<body')))
-    html_soup = BeautifulSoup(raw, 'html.parser') if looks_html else None
-    if html_soup:
-        password_form = any(str(field.get('type', '')).lower() == 'password' for field in html_soup.find_all('input'))
-        page_words = html_soup.get_text(' ', strip=True)[:2000].casefold()
-        if password_form or any(phrase in page_words for phrase in ('sign in to read', 'log in to read', 'inicia sesión para leer')):
-            raise BookError('source_auth_required')
-    if format == 'auto':
-        if b'%PDF-' in raw[:1024]:
-            format = 'pdf'
-        elif zipfile.is_zipfile(io.BytesIO(raw)):
-            format = 'epub'
-        elif looks_html:
-            format = 'html'
-        elif 'text/plain' in content_type and b'\x00' not in raw[:4096]:
-            format = 'txt'
-        else:
-            raise BookError('unrecognized_format')
-    presentation = None
-    presentation_warning = ''
-    if format == 'txt':
-        if looks_html or b'\x00' in raw[:4096] or 'application/json' in content_type:
-            raise BookError('not_a_book_text')
-        text = raw.decode('utf-8-sig', errors='replace')
-    elif format == 'epub':
-        if not zipfile.is_zipfile(io.BytesIO(raw)):
-            raise BookError('not_a_book_epub')
-        try:
-            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                infos = archive.infolist()
-                if len(infos) > 3000 or sum(item.file_size for item in infos) > 24_000_000:
-                    raise BookError('book_too_large')
-                if any('encryption.xml' in item.filename.lower() or item.flag_bits & 1 for item in infos):
-                    raise BookError('protected_book')
-                container = ET.fromstring(archive.read('META-INF/container.xml'))
-                package = next((element.get('full-path') for element in container.iter()
-                                if element.tag.rpartition('}')[2] == 'rootfile'), None)
-                if not package or package.startswith('/') or '..' in package.split('/') or '\\' in package:
-                    raise BookError('epub_structure')
-                root = ET.fromstring(archive.read(package))
-                manifest = {element.get('id'): element.get('href') for element in root.iter() if element.tag.endswith('}item')}
-                names = [manifest.get(element.get('idref')) for element in root.iter() if element.tag.endswith('}itemref')]
-                if not names:
-                    raise BookError('epub_structure')
-                prefix = package.rpartition('/')[0]
-                parts = []
-                visual_parts = [] if visual else None
-                image_budget = {'count': 0, 'bytes': 0, 'omitted': 0}
-                visual_run_count = 0
-                for name in names:
-                    if not isinstance(name, str):
-                        raise BookError('epub_structure')
-                    parsed = urlsplit(name)
-                    name = unquote(parsed.path)
-                    if (not name or parsed.scheme or parsed.netloc or name.startswith('/') or '\\' in name
-                            or '..' in name.split('/') or '\x00' in name):
-                        raise BookError('epub_structure')  # never claim an incomplete spine is complete
-                    path = prefix + '/' + name if prefix else name
-                    soup = BeautifulSoup(archive.read(path), 'html.parser')
-                    for tag in soup(['script', 'style', 'iframe', 'object', 'svg']):
-                        tag.decompose()
-                    parts.append(soup.get_text('\n', strip=True))
-                    if visual_parts is not None:
-                        try:
-                            from . import book_epub_view
-                            chapter_view = book_epub_view.chapter(archive, path, soup, image_budget)
-                            visual_parts.extend(chapter_view)
-                            visual_run_count += sum(len(block.get('runs', [])) for block in chapter_view)
-                            if len(visual_parts) > book_epub_view._MAX_BLOCKS or visual_run_count > 20_000:
-                                raise ValueError('too many blocks or inline runs')
-                        except (ValueError, RecursionError, MemoryError, OSError):
-                            # Complete text is still available even if a complex
-                            # book exceeds the safe presentation budget.
-                            visual_parts = None
-                            presentation_warning = 'layout_unavailable'
-                text = '\n\n'.join(parts)
-                if visual_parts:
-                    visual_text, visual_view = book_epub_view.compose(visual_parts)
-                    # Keep messages and retry caches bounded; no partial text or
-                    # raw HTML is ever substituted for the full reading copy.
-                    visual_size = len(json.dumps({'text': visual_text, 'view': visual_view}, ensure_ascii=False).encode())
-                    if visual_text.strip() and len(visual_text.encode()) <= MAX_TEXT and visual_size <= 2_750_000:
-                        text, presentation = visual_text, visual_view
-                        if image_budget['omitted']:
-                            presentation_warning = 'some_images_omitted'
-                    else:
-                        presentation_warning = 'layout_unavailable'
-
-        except (zipfile.BadZipFile, KeyError, ET.ParseError, DefusedXmlException, UnicodeError, RuntimeError):
-            raise BookError('epub_structure') from None
-    elif format == 'pdf':
-        if b'%PDF-' not in raw[:1024]:
-            raise BookError('not_a_book_pdf')
-        # Isolated bounded child: no bot credentials, PDF actions or JavaScript.
-        # A page with no extractable text could be a scan; do not claim a
-        # complete reading copy when text from any page is missing.
-        script = """import io,sys,resource
-resource.setrlimit(resource.RLIMIT_AS,(512*1024*1024,512*1024*1024))
-resource.setrlimit(resource.RLIMIT_CPU,(12,12))
-try:
- from pypdf import PdfReader
-except ImportError:
- raise SystemExit(22)
-try:
- reader=PdfReader(io.BytesIO(sys.stdin.buffer.read(8000001)))
- if reader.is_encrypted: raise SystemExit(20)
- if len(reader.pages)>600: raise SystemExit(21)
- parts=[];size=0
- for page in reader.pages:
-  text=page.extract_text() or ''
-  if not text.strip(): raise SystemExit(24)
-  size+=len(text.encode('utf-8'))+2
-  if size>3000000: raise SystemExit(21)
-  parts.append(text)
- sys.stdout.buffer.write(('\\n\\n'.join(parts)).encode('utf-8'))
-except Exception:
- raise SystemExit(23)
-"""
-        try:
-            with tempfile.TemporaryDirectory(prefix='michiflin-book-pdf-') as directory:
-                result = subprocess.run([sys.executable, '-I', '-c', script], input=raw,
-                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=directory,
-                    env={'PATH': os.defpath, 'HOME': directory, 'LANG': 'C.UTF-8'}, timeout=18, check=False)
-            if result.returncode or len(result.stdout) > MAX_TEXT:
-                reason = {20: 'protected_book', 21: 'book_too_large', 24: 'pdf_unreadable_pages'}.get(result.returncode, 'pdf_unavailable_or_limit')
-                raise BookError(reason)
-            text = result.stdout.decode('utf-8')
-        except (subprocess.TimeoutExpired, OSError, UnicodeError):
-            raise BookError('pdf_unavailable_or_limit') from None
-    else:
-        if not html_soup:
-            raise BookError('not_a_book_html')
-        for tag in html_soup(['script', 'style', 'nav', 'footer', 'iframe', 'object', 'svg']):
-            tag.decompose()
-        text = (html_soup.select_one('.mw-parser-output') or html_soup.find('main') or html_soup.find('article') or html_soup.body or html_soup).get_text('\n', strip=True)
-    text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', text)
-    # Presentation offsets are computed over the same UTF-16 string the app
-    # renders. Do not strip leading indentation from a preformatted block.
-    if presentation is None:
-        text = text.strip()
-    if not text.strip():
-        raise BookError('no_readable_text')
-    if len(text.encode()) > MAX_TEXT:
-        raise BookError('book_too_large')
-    is_page = format in {'html', 'htm'}
-    result = {'text': text, 'format': 'reading_text', 'source_format': format, 'url': url,
-              'sha256': hashlib.sha256(text.encode()).hexdigest(), 'complete': not is_page,
-              'scope': 'page' if is_page else 'document'}
-    if presentation is not None:
-        result['presentation'] = presentation
-    if presentation_warning:
-        result['presentation_warning'] = presentation_warning
-    return result

@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.3";
+var APP_VERSION = "6.2.4";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,6 +14,43 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
+{
+  "scope": "bot",
+  "version": "6.2.4",
+  "miniapp": "v19",
+  "date": "2026-12-03",
+  "audience": "public",
+  "headline": {
+    "es": "Miniapp más ligera y conversaciones más cómodas",
+    "en": "A lighter miniapp and smoother conversations"
+  },
+  "items": [
+    {
+      "kind": "improved",
+      "audience": "public",
+      "es": "Grupo de Ayuda con nombres completos, paleta de 24 colores y color personalizado con contraste adaptado.",
+      "en": "Help Group with full names, a 24-color palette and custom colors with adaptive contrast."
+    },
+    {
+      "kind": "new",
+      "audience": "public",
+      "es": "Desliza un mensaje de otra persona para responder; toca una cita o el mensaje fijado para volver al original.",
+      "en": "Swipe another person’s message to reply; tap a quote or pinned message to return to the original."
+    },
+    {
+      "kind": "improved",
+      "audience": "public",
+      "es": "Imágenes y libros solicitados se entregan en el chat. Biblioteca de archivos conservada, sin lector de libros ni herramientas de archivos locales.",
+      "en": "Requested images and books are delivered in chat. The file library is preserved, without the ebook reader or on-device file toolkit."
+    },
+    {
+      "kind": "fixed",
+      "audience": "public",
+      "es": "Inicio más estable, mejor ajuste en pantallas pequeñas y sin resaltados táctiles persistentes. Las versiones anteriores avisan para actualizar sin borrar los datos locales.",
+      "en": "A steadier home screen, better small-screen layout and no persistent tap highlights. Previous versions prompt an update without deleting local data."
+    }
+  ]
+},
   {
     "scope": "bot",
     "version": "6.2.3",
@@ -256,7 +293,7 @@ var MINIAPP_CHANGELOG = [
         "en": "Cleaner home, visual library and integrated community."
       }
     ],
-    "bot": "6.2.3"
+    "bot": "6.2.4"
   },
   {
     "scope": "miniapp",

@@ -153,9 +153,10 @@ class OwnerDeliveryTests(unittest.TestCase):
             self.assertFalse(any(".michiflin-state" in name or ".enc" in name for name in names))
             self.assertIn("tools/restore_compact_sources.py", names)
             stems = ('source-7zip-26.05', 'source-wrapper-26.5.0')
+            archive_prefix = 'michiflin/host_archive/vendor/7zip' if any(n.startswith('michiflin/host_archive/') for n in names) else 'webxdc/vendor/7zip'
             for stem in stems:
-                self.assertIn(f'webxdc/vendor/7zip/{stem}.tar.gz', names)
-                self.assertNotIn(f'webxdc/vendor/7zip/{stem}.tar.xz', names)
+                self.assertIn(f'{archive_prefix}/{stem}.tar.gz', names)
+                self.assertNotIn(f'{archive_prefix}/{stem}.tar.xz', names)
             self.assertIn('restore_compact_sources.py', archive.read('LEEME_ENTREGA.txt').decode())
             rows = archive.read("SHA256SUMS.txt").decode().splitlines()
             for row in rows:
@@ -174,9 +175,9 @@ class OwnerDeliveryTests(unittest.TestCase):
         subprocess.run([sys.executable, 'tools/restore_compact_sources.py'], cwd=extracted,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, check=True)
         for stem in stems:
-            path = Path('webxdc/vendor/7zip') / f'{stem}.tar.xz'
+            path = Path(archive_prefix) / f'{stem}.tar.xz'
             self.assertEqual(hashlib.sha256((extracted/path).read_bytes()).digest(),
-                             hashlib.sha256((ROOT/path).read_bytes()).digest())
+                             hashlib.sha256(subprocess.check_output(['git','show',f'{revision}:{path.as_posix()}'],cwd=ROOT)).digest())
 
 
 if __name__ == "__main__":

@@ -225,13 +225,13 @@ def file_card(chat_id: int, info: files.FileInfo, locale: str) -> None:
     chat.text(chat_id, "\n".join(lines))
 
 
-def enqueue_download(chat_id: int, url: str, locale: str) -> None:
+def enqueue_download(chat_id: int, url: str, locale: str, *, book_title: str = "", book_format: str = "") -> None:
     try:
         net.validate_public_url(url)
     except ValueError as exc:
         chat.text(chat_id, url_error(exc, locale))
         return
-    if _is_media_host(url) and media.available():
+    if not book_title and _is_media_host(url) and media.available():
         enqueue_media(chat_id, url, "video", int(state.setting("video_height")), locale)
         return
     try:
@@ -240,13 +240,14 @@ def enqueue_download(chat_id: int, url: str, locale: str) -> None:
         chat.text(chat_id, url_error(exc, locale))
         return
     if info.kind == "html":
-        if media.available() and media.supported(url):
+        if not book_title and media.available() and media.supported(url):
             enqueue_media(chat_id, url, "video", int(state.setting("video_height")), locale)
             return
         chat.text(chat_id, tr(locale, f"ℹ️ Ese enlace es una página web, no un archivo. Ábrela con {links.command('v', url)} o guárdala con {links.command('pdf', url)}.",
                               f"ℹ️ That link is a web page, not a file. Open it with {links.command('v', url)} or save it with {links.command('pdf', url)}."))
         return
-    job, problem = queue.enqueue_file(chat_id, info, locale)
+    job, problem = (queue.enqueue_file(chat_id, info, locale, book_title=book_title, book_format=book_format)
+                    if book_title else queue.enqueue_file(chat_id, info, locale))
     if problem:
         chat.text(chat_id, problem)
         return
@@ -292,7 +293,7 @@ def _ack(chat_id: int, job: dict, locale: str) -> None:
     ahead = sum(1 for item in queue.jobs().values() if item["status"] in {"queued", "downloading", "packing"} and int(item["id"]) < int(job["id"]))
     if ahead:
         lines.append(tr(locale, f"{ahead} trabajo(s) antes en la cola.", f"{ahead} job(s) ahead in the queue."))
-    if not state.setting("auto_send"):
+    if not state.setting("auto_send") and not job.get("send_requested"):
         lines.append(tr(locale, f"Cuando esté listo: /enviar_{job['id']}", f"When ready: /send_{job['id']}"))
     head = "\n".join(lines[:2])
     lines.append(f"{names.cmd(locale, 'cancel', job['id'])} · {names.cmd(locale, 'queue')}")

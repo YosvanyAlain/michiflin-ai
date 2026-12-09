@@ -1,6 +1,6 @@
 """Networkless, unprivileged archive worker for the temporary file workspace.
 
-The engine is the same separately-licensed WASM module used offline. Untrusted
+The host-only engine is a separately-licensed WASM module. Untrusted
 archives are decoded inside its virtual filesystem, itself inside a chroot and
 fresh network/mount/PID namespaces. Failure to create the isolation fails closed.
 """
@@ -21,7 +21,7 @@ from typing import Any, Iterator
 
 from . import filekit, state
 
-APP = Path(__file__).resolve().parent.parent / "webxdc"
+APP = Path(__file__).resolve().parent / "host_archive"
 RUNNER = r'''#!/bin/sh
 set -eu
 umask 022

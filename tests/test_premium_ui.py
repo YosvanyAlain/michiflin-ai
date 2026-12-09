@@ -169,29 +169,20 @@ def test_disclosure_marker_survives_restart_retries_only_failed_hand_off(monkeyp
     miniapp._local_ai_disclosed.clear()
 
 
-def test_both_exact_legacy_packages_and_infobar_disclosure(monkeypatch, tmp_path):
-    import shutil
-
+def test_removed_legacy_packages_fail_closed_and_current_discloses_infobars(monkeypatch):
     epoch = "premium-test"
     monkeypatch.setattr(config, "BOT_EPOCH", epoch)
-    # Retired asset sets cannot become usable merely by retaining an old hash.
-    assert not app_compat.previous_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert not app_compat.recent_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    baseline = app_compat.stable_v19_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert baseline and miniapp.compatible_build({"build": baseline, "epoch": epoch})
-    assert not miniapp.compatible_build({"build": baseline})
     monkeypatch.setattr(config, "MINIAPP_CURRENT_ONLY", True)
-    assert miniapp.discloses_infobars({"build": baseline, "epoch": epoch})
+    for build in (app_compat.previous_build, app_compat.recent_build, app_compat.stable_v19_build):
+        assert not build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
+    entry={"build":miniapp.app_build(),"epoch":epoch}
+    assert miniapp.compatible_build(entry)
+    assert miniapp.discloses_infobars(entry)
+    assert not miniapp.compatible_build({"build":"retired-v19","epoch":epoch})
+    assert not miniapp.discloses_infobars({"build":"retired-v19","epoch":epoch})
     session = live_web.Session(10, "a" * 32, "owner@example.invalid", "host:example.org", "https://example.org/", browser="human")
-    with mock.patch.object(live_web, "_authorized", return_value=({"build": baseline, "epoch": epoch}, "owner@example.invalid")):
+    with mock.patch.object(live_web, "_authorized", return_value=(entry, "owner@example.invalid")):
         assert session._hide_infobars()
-    old_dir = tmp_path / "stable"
-    shutil.copytree(Path(app_compat.__file__).parent / "compat" / "stable-v19", old_dir)
-    arguments = (epoch, str(miniapp.APP_DIR), miniapp.APP_FILES, old_dir,
-                 {str(p.relative_to(old_dir)) for p in old_dir.rglob('*') if p.is_file()}, 'international-v19')
-    assert app_compat._uncached_pinned_build(*arguments) == baseline
-    (old_dir / 'app.js').write_text('tampered')
-    assert not app_compat._uncached_pinned_build(*arguments)
 
 
 @pytest.mark.parametrize("feature", ["translate", "weather", "tools"])
@@ -236,89 +227,20 @@ def test_new_app_discards_duplicate_disclosure_after_notice_is_cleared():
         assert errors == []
 
 
-def test_recent_58a_package_requests_exactly_one_new_app_only_after_confirmation(tmp_path):
-    """Synthetic handler and WebKit; no real bot/account or production messages."""
-    import time
-    from concurrent.futures import Future
-    from contextlib import ExitStack, nullcontext
-
-    from michiflin import access, admin, chat, maintenance, perf
-
-    class Immediate:
-        def submit(self, function, *args):
-            future = Future()
-            try:
-                future.set_result(function(*args))
-            except Exception as error:
-                future.set_exception(error)
-            return future
-
-    owner, epoch = "owner@example.org", "fixture-epoch"
-    prior = app_compat.stable_v19_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert prior
-    entry = {"chat": 7, "addr": owner, "build": prior, "epoch": epoch,
-             "locale": "es", "sent": time.time(), "serial": 0, "access_session": ""}
-    unchanged = copy.deepcopy(entry)
-    synthetic_state = copy.deepcopy(state.data)
-    synthetic_state["apps"] = {"100": entry}
-    sent, replies = [], []
-
-    def fake_send(chat_id, text, **kwargs):
-        assert chat_id == 7 and kwargs.get("viewtype") == "Webxdc"
-        assert not kwargs.get("interrupted", lambda: False)()
-        sent.append((text, kwargs))
-        return 201
-
-    def record_response(instance, request_id, data, error="", **_kwargs):
-        assert instance == 100
-        replies.append((request_id, data, error))
-
-    def delivery_handler(request):
-        assert request.get("op") == "reinstall"
-        before = len(replies)
-        miniapp.handle(100, dict(entry), request)
-        if len(replies) != before + 1 or replies[-1][2]:
-            raise ValueError("synthetic delivery refused")
-        return replies[-1][1]
-
-    with ExitStack() as stack:
-        for obj, name, value in (
-            (state, "data", synthetic_state), (state, "save", lambda: None),
-            (state, "maintenance_active", lambda: False), (state, "maintenance_interrupted", lambda _generation: False),
-            (state, "work_interrupted", lambda _address, _generation: False), (state, "guard_work", lambda *_args: nullcontext()),
-            (config, "BOT_EPOCH", epoch), (config, "BOT_EPOCH_STRICT", True), (config, "TEMP_ROOT", tmp_path),
-            (config, "service_access_allowed", lambda address: address == owner),
-            (access, "bound_allowed", lambda item: item.get("addr") == owner),
-            (admin, "is_allowed", lambda address: address == owner), (admin, "seen", lambda _address: None),
-            (miniapp, "_verified_binding", lambda _entry: True), (miniapp, "_workers", Immediate()),
-            (miniapp, "_upgraded", {}), (miniapp, "respond", record_response),
-            (live_web, "_identity", lambda instance: (entry, owner) if instance == 100 else None),
-            (chat, "sender", lambda: owner), (chat, "send", fake_send),
-            (maintenance, "text", lambda _locale: ""), (perf, "note_op", lambda *_args: None),
-        ):
-            stack.enter_context(mock.patch.object(obj, name, value))
-        with browser_fixture("es", {"width": 390, "height": 844}, engine="webkit", touch=True,
-                             legacy_package="stable", delivery_handler=delivery_handler) as (page, errors):
-            assert sent == []
-            page.evaluate("go('settings',{section:'support'})")
-            request = page.get_by_role("button", name="Pedir app nueva", exact=True)
-            request.tap()
-            page.get_by_text(page.evaluate("t('reinstall_body')"), exact=False).wait_for()
-            assert sent == []
-            page.get_by_role("button", name="Cancelar", exact=True).tap()
-            assert sent == []
-            request.tap()
-            page.get_by_role("button", name="Enviar app nueva", exact=True).tap()
-            page.get_by_text(page.evaluate("t('reinstall_sent')"), exact=False).wait_for()
-            assert len(sent) == 1
-            assert set(synthetic_state["apps"]) == {"100", "201"}
-            assert synthetic_state["apps"]["100"] == unchanged
-            assert synthetic_state["apps"]["201"]["build"] == miniapp.app_build()
-            request.tap()
-            page.get_by_role("button", name="Enviar app nueva", exact=True).tap()
-            page.wait_for_function("window.__fixtureResponses.filter(op => op === 'reinstall').length === 2")
-            assert len(sent) == 1 and replies[-1][1].get("already")
-            assert errors == []
+def test_retired_package_cannot_request_reinstall_or_send_attachments(monkeypatch):
+    epoch="fixture-epoch"
+    monkeypatch.setattr(config,"BOT_EPOCH",epoch)
+    monkeypatch.setattr(config,"MINIAPP_CURRENT_ONLY",True)
+    assert not app_compat.stable_v19_build(epoch,str(miniapp.APP_DIR),miniapp.APP_FILES)
+    entry={"chat":7,"addr":"owner@example.org","build":"retired-v19","epoch":epoch}
+    apps={"100":entry}
+    monkeypatch.setattr(miniapp,"_apps",lambda:apps)
+    send=mock.Mock();monkeypatch.setattr(miniapp.chat,"send",send)
+    response=mock.Mock();monkeypatch.setattr(miniapp,"respond",response)
+    original=copy.deepcopy(apps)
+    miniapp.handle(100,dict(entry),{"id":"retired-reinstall","op":"reinstall","args":{},"lang":"es"})
+    send.assert_not_called();response.assert_not_called()
+    assert apps==original
 
 
 def test_concurrent_disclosure_handoff_preserves_changed_revision(monkeypatch, tmp_path):
@@ -542,7 +464,9 @@ def test_coder_and_images_have_navigable_pending_and_unread_cards(feature):
         if feature == "coder":
             page.get_by_text("synthetic.txt", exact=True).wait_for(state="visible")
         else:
-            page.locator('img[alt="Contenido sintético"]').wait_for(state="visible")
+            page.locator('[data-image-id]').wait_for(state="visible")
+            assert page.locator('img[alt="Contenido sintético"]').count()==0
+            assert page.get_by_text(page.evaluate("t('image_sent_chat')"),exact=False).first.is_visible()
         assert page.evaluate("op => window.__sentUpdates.filter(x=>x.payload?.op===op).length", op) == 1
         page.wait_for_function("feature=>!store.get('notices',[]).some(n=>n.unread && n.target?.view===feature)", arg=feature)
         assert errors == []
@@ -563,9 +487,9 @@ def test_agent_shortcut_does_not_open_an_unread_different_model_chat():
         assert errors == []
 
 
-def test_legacy_hash_is_not_admitted_under_a_different_epoch(monkeypatch):
+def test_current_hash_is_not_admitted_under_a_different_epoch(monkeypatch):
     monkeypatch.setattr(config, "BOT_EPOCH", "first-epoch")
-    old = app_compat.stable_v19_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
+    old = miniapp.app_build()
     assert old and miniapp.compatible_build({"build": old, "epoch": "first-epoch"})
     monkeypatch.setattr(config, "BOT_EPOCH", "different-epoch")
     assert not miniapp.compatible_build({"build": old, "epoch": "first-epoch"})

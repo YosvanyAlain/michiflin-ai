@@ -188,7 +188,7 @@ def test_two_same_destination_responses_under_sheet_show_the_selected_snapshot(e
 
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 @pytest.mark.parametrize("failed", [False, True])
-def test_gallery_result_waits_for_sheet_and_async_gallery(engine, failed):
+def test_image_delivery_receipt_waits_for_sheet(engine, failed):
     with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
         page.wait_for_function("cache.at > 0 && !syncing")
         page.locator("#splash").wait_for(state="detached", timeout=8000)
@@ -196,7 +196,7 @@ def test_gallery_result_waits_for_sheet_and_async_gallery(engine, failed):
           openSheet('Panel sintético',[h('p',{},'Cubierto')]);}""")
         rid = page.evaluate("Object.entries(bridge.pending()).find(([,m])=>m.op==='image')[0]")
         data = {"prompt": "Imagen cubierta", "source": "Fixture", "mime": "image/png",
-                "b64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}
+                "sent": True, "message_id": 123}
         deliver(page, rid, data, "Fallo de imagen cubierto" if failed else "")
         page.wait_for_function("id=>store.get('notices',[]).some(n=>n.unread&&n.imageId===id)", arg=rid)
         page.wait_for_function("imagesReadyToAcknowledge")
@@ -206,7 +206,7 @@ def test_gallery_result_waits_for_sheet_and_async_gallery(engine, failed):
         if failed:
             page.locator(".image-failure").get_by_text("Fallo de imagen cubierto", exact=False).wait_for(state="visible")
         else:
-            page.locator('.thumb img[alt="Imagen cubierta"]').wait_for(state="visible")
+            page.get_by_text("Imagen enviada al chat de DeltaChat.",exact=True).wait_for(state="visible")
         assert sent_count(page, "image") == 1
         assert errors == []
 

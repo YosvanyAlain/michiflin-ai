@@ -1,3 +1,4 @@
+from tests.group_contrast import CONTRAST
 import base64
 import io
 import pytest
@@ -30,7 +31,7 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         page.locator('.hg-poll').wait_for()
         for color,expected in [('blue','rgb(51, 123, 196)'),('rose','rgb(196, 82, 123)')]:
             author=page.locator(f'.hg-author[data-color="{color}"]').first
-            assert author.evaluate('e=>getComputedStyle(e).color')==expected
+            assert author.evaluate(CONTRAST)>=4.5
             avatar=page.locator(f'.hg-message:not(.is-grouped) .hg-avatar[data-color="{color}"]')
             assert avatar.evaluate('e=>e.getBoundingClientRect().width>=30 && e.getBoundingClientRect().height>=30 && getComputedStyle(e).visibility==="visible"')
             assert avatar.locator('svg').evaluate('e=>e.getBoundingClientRect().width>=30 && e.getBoundingClientRect().height>=30')
@@ -49,7 +50,7 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         assert page.locator('.hg-attachment img').evaluate('e=>e.complete && e.naturalWidth===320')
         page.get_by_role('button',name='Mi perfil',exact=True).click()
         assert page.locator('.hg-avatar-choice').count()==0
-        assert page.get_by_text('Tu identidad en el grupo',exact=True).is_visible()
+        assert page.get_by_text('Vista previa del nombre y las iniciales. El contraste se ajusta para facilitar la lectura.',exact=True).is_visible()
         page.wait_for_function("document.querySelector('.hg-avatar-preview').getBoundingClientRect().width>=71")
         page.get_by_role('textbox',name='Nombre',exact=True).fill('Alex Rivera')
         assert page.locator('.hg-avatar-preview svg text').text_content()=='AR'

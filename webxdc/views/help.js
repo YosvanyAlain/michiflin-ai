@@ -26,10 +26,10 @@ function registerHelpView() {
         {
           id: "books",
           glyph: "book",
-          title: es ? "Biblioteca y lector integrado" : "Library & built-in reader",
+          title: es ? "Biblioteca de archivos" : "Book file library",
           body: es
-            ? "Busca libros y artículos libres en **8 catálogos** (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books y Wikisource). Prioriza **PDF por defecto**, y puedes cambiar a **EPUB**, **TXT** o **Todos**.\n\nAl guardar un libro en **Mi biblioteca**, toca **Leer** para abrirlo sin conexión dentro de la miniapp: PDF con zoom, tonos Claro/Sepia/Noche y búsqueda; EPUB paginado y seguro; TXT con tipografía, tamaño, marcadores y lectura en voz alta local."
-            : "Search free books and papers across **8 catalogues** (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books and Wikisource). **PDF is default**, and you can switch to **EPUB**, **TXT** or **All**.\n\nAfter saving a book to **My library**, tap **Read** to open it offline inside the miniapp: PDF with zoom, Light/Sepia/Night tones and search; safe paginated EPUB; TXT with font, size, bookmarks and local read-aloud.",
+            ? "Busca libros y artículos libres en **8 catálogos** (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books y Wikisource). Elige entre los formatos disponibles: **PDF**, **EPUB** o **TXT**.\n\nElige el formato disponible para recibir el archivo. Ábrelo después con una aplicación compatible en tu dispositivo."
+            : "Search free books and papers across **8 catalogues** (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books and Wikisource). Choose an available **PDF**, **EPUB** or **TXT** file.\n\nChoose an available format to receive the file. Then open it in a compatible application on your device.",
           action: [es ? "Abrir Biblioteca" : "Open Library", () => go("books")],
         },
         {

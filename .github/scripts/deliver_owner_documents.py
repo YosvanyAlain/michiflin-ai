@@ -55,14 +55,17 @@ def source_zip(repo: Path, revision: str, destination: Path) -> str:
         raise DeliveryError("archive_failed")
     included: list[tuple[str, bytes, int]] = []
     omitted_compact: list[str] = []
-    compact_duplicates = {"webxdc/vendor/7zip/source-7zip-26.05.tar.xz",
-                          "webxdc/vendor/7zip/source-wrapper-26.5.0.tar.xz"}
+    compact_duplicates = {"michiflin/host_archive/vendor/7zip/source-7zip-26.05.tar.xz",
+                          "michiflin/host_archive/vendor/7zip/source-wrapper-26.5.0.tar.xz"}
     try:
         with tarfile.open(fileobj=io.BytesIO(result.stdout), mode="r:") as archive:
             members = archive.getmembers()
             # Older revisions may not have a reconstruction tool. In that
             # case include their XZ files rather than producing an incomplete ZIP.
             available = {m.name for m in members if m.isfile()}
+            # Source delivery is revision-specific; also support pre-lite layouts.
+            if not compact_duplicates <= available:
+                compact_duplicates = {name.replace("michiflin/host_archive/", "webxdc/") for name in compact_duplicates}
             can_restore = ("tools/restore_compact_sources.py" in available and compact_duplicates <= available
                            and {name[:-3] + ".gz" for name in compact_duplicates} <= available)
             for member in members:

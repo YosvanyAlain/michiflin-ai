@@ -100,3 +100,13 @@ def test_unchanged_sync_is_small_and_profile_changes_invalidate_cursor(group):
     group('b@x.org','leave')
     assert len(group('a@x.org','sync',since_seq=latest['seq'])['members'])==1
     assert not group('never@x.org','sync',since_seq=state.data['help_group']['seq']).get('unchanged')
+
+
+def test_advanced_palette_custom_hex_and_invalid_input(group):
+    result=group('a@x.org','join',color='#AABBCC')
+    assert len(result['colors'])==24
+    assert result['me']['color']=='#aabbcc'
+    for color in result['colors']:
+        assert group('a@x.org','set_profile',color=color)['me']['color']==color
+    for color in ['#fff','#1234567','red;position:fixed','url(x)',None,[],{}]:
+        with pytest.raises(c.CommunityError):group('a@x.org','set_profile',color=color)

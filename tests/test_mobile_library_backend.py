@@ -34,25 +34,8 @@ def test_archive_never_offers_restricted_loan(monkeypatch):
     assert books.archive_download('fixture-book') == []
 
 
-def test_full_epub_reading_order_and_script_removal(monkeypatch):
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, 'w') as archive:
-        archive.writestr('META-INF/container.xml', '<container><rootfile full-path="OEBPS/book.opf"/></container>')
-        archive.writestr('OEBPS/book.opf', '<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>')
-        archive.writestr('OEBPS/a.xhtml', '<p>Last chapter</p><script>stealSecret()</script>')
-        archive.writestr('OEBPS/b.xhtml', '<p>First chapter</p>')
-    monkeypatch.setattr(books, '_fetch', lambda *args: (buffer.getvalue(), 'application/epub+zip'))
-    result = books.reading_copy('https://example.org/book.epub', 'epub')
-    assert result['complete'] and result['text'].index('First') < result['text'].index('Last')
-    assert 'stealSecret' not in result['text']
 
 
-def test_books_never_silently_truncate_or_treat_login_html_as_text(monkeypatch):
-    monkeypatch.setattr(books, '_fetch', lambda *args: (b'<html>Login required</html>', 'text/html'))
-    with pytest.raises(books.BookError): books.reading_copy('https://example.org/book.txt', 'txt')
-    monkeypatch.setattr(books, '_fetch', lambda *args: (b'123456789', 'text/plain'))
-    monkeypatch.setattr(books, 'MAX_TEXT', 4)
-    with pytest.raises(books.BookError): books.reading_copy('https://example.org/book.txt', 'txt')
 
 
 @pytest.mark.parametrize('url', ['http://example.org/book.txt', 'https://user:password@example.org/book.txt', 'https://example.org/?api_key=x'])
@@ -203,16 +186,6 @@ def test_incomplete_reasoning_is_not_leaked_as_answer_or_code():
     assert 'Michiflin' in smart_agent._prompt('es')
 
 
-def test_book_pdf_parser_has_no_bot_secrets_and_is_time_memory_limited(monkeypatch):
-    monkeypatch.setenv('GITHUB_TOKEN', 'NEVER-INHERIT-THIS')
-    monkeypatch.setattr(books, '_fetch', lambda *args: (b'%PDF-1.7 fixture', 'application/pdf'))
-    run = mock.Mock(return_value=SimpleNamespace(returncode=0, stdout=b'Extracted complete reading text'))
-    monkeypatch.setattr(books.subprocess, 'run', run)
-    assert books.reading_copy('https://example.org/book.pdf', 'pdf')['complete']
-    assert 'GITHUB_TOKEN' not in run.call_args.kwargs['env']
-    assert run.call_args.kwargs['timeout'] == 18
-    script = run.call_args.args[0][-1]
-    assert 'RLIMIT_CPU' in script and 'RLIMIT_AS' in script
 
 
 def test_old_experimental_command_is_not_registered():
@@ -234,33 +207,8 @@ def test_plaintext_group_message_cannot_activate_or_trigger_tools(monkeypatch):
     rpc.send_msg.assert_not_called()
 
 
-def test_pdf_reading_copy_extracts_all_pages_with_actual_bounded_child(monkeypatch):
-    from pypdf import PdfWriter
-    from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
-    writer = PdfWriter()
-    for text in ['First page', 'Last page']:
-        page = writer.add_blank_page(300, 300)
-        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})
-        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): writer._add_object(font)})})
-        stream = DecodedStreamObject()
-        stream.set_data(('BT /F1 12 Tf 20 250 Td (' + text + ') Tj ET').encode())
-        page[NameObject('/Contents')] = writer._add_object(stream)
-    raw = io.BytesIO(); writer.write(raw)
-    monkeypatch.setattr(books, '_fetch', lambda *args: (raw.getvalue(), 'application/pdf'))
-    result = books.reading_copy('https://example.org/book.pdf', 'pdf')
-    assert result['complete'] and 'First page' in result['text'] and 'Last page' in result['text']
-    assert '\\n' not in result['text']
 
 
-def test_epub_missing_spine_cannot_be_reported_as_complete(monkeypatch):
-    data = io.BytesIO()
-    with zipfile.ZipFile(data, 'w') as archive:
-        archive.writestr('META-INF/container.xml', '<container><rootfile full-path="book.opf"/></container>')
-        archive.writestr('book.opf', '<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="a" href="ok.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="missing"/></spine></package>')
-        archive.writestr('ok.xhtml', '<p>Only one chapter</p>')
-    monkeypatch.setattr(books, '_fetch', lambda *args: (data.getvalue(), 'application/epub+zip'))
-    with pytest.raises(books.BookError, match='epub_structure'):
-        books.reading_copy('https://example.org/book.epub', 'epub')
 
 
 def test_group_weather_never_uses_personal_home_or_saves_a_user_city(monkeypatch):

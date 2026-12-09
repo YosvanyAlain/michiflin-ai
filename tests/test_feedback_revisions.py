@@ -29,10 +29,9 @@ def test_explicit_revision_read_and_isolation(monkeypatch, tmp_path):
     assert call('user@x.org', 'summary')['unread_count'] == 0
 
 
-def test_stable_baseline_exact_and_epoch_bound(monkeypatch):
-    monkeypatch.setattr(config, 'BOT_EPOCH', 'stable-test')
-    build = app_compat.stable_v19_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
-    assert build
-    assert build != app_compat.stable_v19_build('different', str(miniapp.APP_DIR), miniapp.APP_FILES)
-    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', True)
-    assert miniapp.compatible_build({'build': build, 'epoch': config.BOT_EPOCH})
+def test_feedback_current_build_is_epoch_bound_without_retired_reader(monkeypatch):
+    monkeypatch.setattr(config,'BOT_EPOCH','stable-test')
+    build=miniapp.app_build()
+    assert miniapp.compatible_build({'build':build,'epoch':config.BOT_EPOCH})
+    assert not miniapp.compatible_build({'build':build,'epoch':'different'})
+    assert app_compat.stable_v19_build(config.BOT_EPOCH,str(miniapp.APP_DIR),miniapp.APP_FILES)==''

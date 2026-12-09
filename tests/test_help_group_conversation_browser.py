@@ -1,3 +1,4 @@
+from tests.group_contrast import CONTRAST
 """Two isolated browser clients sharing the real group handler (no canned snapshots)."""
 from michiflin import __version__
 from tests.test_help_group import group
@@ -40,7 +41,7 @@ def test_two_clients_converse_reply_react_and_keep_identity(group):
             a.get_by_role('button',name='Reaccionar con 👍',exact=True).click()
             b.locator('.hg-reaction').wait_for(timeout=20000)
             assert b.locator('.hg-reaction').inner_text().replace('\n','')=='👍1'
-            assert a.locator('.hg-author[data-color="rose"]').evaluate('e=>getComputedStyle(e).color')=='rgb(196, 82, 123)'
+            assert a.locator('.hg-author[data-color="rose"]').evaluate(CONTRAST)>=4.5
             for page in (a,b):
                 page.locator('.hg-messages').evaluate('e=>e.scrollTop=0')
             a.screenshot(path='/home/user/.michiflin-agent/group-conversation-owner.png',animations='disabled')

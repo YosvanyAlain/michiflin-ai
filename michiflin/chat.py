@@ -213,14 +213,15 @@ def message_error(msg_id: int) -> str:
         return ""
 
 
-def state_of(msg_id: int) -> int:
+def state_of(msg_id: int) -> int | None:
+    """None means an unavailable RPC, not a missing outgoing message."""
     try:
         with _lock:
             message = _bot.rpc.get_message(_accid, msg_id)
         value = getattr(message, "state", 0)
         return int(getattr(value, "value", value) or 0)
     except Exception:
-        return 0
+        return None
 
 
 def wait_delivery(msg_id: int, timeout: int = 1200, stop: threading.Event | None = None) -> str:

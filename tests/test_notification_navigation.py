@@ -211,7 +211,7 @@ def test_section_tabs_open_other_notified_outcomes(feature, fail):
         assert errors == []
 
 
-def test_image_success_gallery_and_failure_survive_reopen():
+def test_image_receipt_and_failure_survive_reopen():
     with browser_fixture('es', {'width': 1280, 'height': 800}) as (page, errors):
         page.wait_for_function('cache.at > 0')
         page.evaluate("window.__delay=500;go('images');createImage('Imagen que funciona');goTab('home')")
@@ -220,7 +220,7 @@ def test_image_success_gallery_and_failure_survive_reopen():
         page.wait_for_function('window.__listener && cache.at > 0')
         page.locator('#splash').wait_for(state='detached', timeout=8000)
         page.locator('.tab[data-tab="ai"]:visible').click()
-        page.locator('.gallery img[alt="Imagen que funciona"]').wait_for(state='visible')
+        page.get_by_text("Imagen enviada al chat de DeltaChat.",exact=True).first.wait_for(state="visible")
         page.wait_for_function("!store.get('notices',[]).some(n=>n.unread&&n.target?.view==='images')")
         assert sent_count(page, 'image') == 0
         page.evaluate("window.__delay=500;window.__failNext.image=1;createImage('Imagen que falla');goTab('home')")
@@ -241,9 +241,9 @@ def test_missing_image_and_chat_results_are_explained_not_reissued():
         page.wait_for_function('cache.at > 0')
         page.evaluate("window.__delay=500;go('images');createImage('Imagen perdida');goTab('home')")
         page.wait_for_function("store.get('notices',[]).some(n=>n.unread&&n.target?.view==='images')")
-        page.evaluate('media.clear()')
+        page.evaluate("store.del('img.delivery')")
         page.locator('.tab[data-tab="ai"]:visible').click()
-        page.get_by_text('El resultado guardado ya no está disponible', exact=False).first.wait_for(state='visible')
+        page.get_by_text('Las imágenes generadas se envían directamente al chat de DeltaChat.',exact=False).first.wait_for(state='visible')
         assert sent_count(page, 'image') == 1
         page.evaluate("window.__delay=500;go('chat',{space:'agent'});ask('agent','Pregunta perdida');goTab('home')")
         page.wait_for_function("store.get('notices',[]).some(n=>n.unread&&n.target?.view==='chat')")

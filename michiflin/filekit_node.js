@@ -1,8 +1,7 @@
 "use strict";
 
 // This adapter runs only inside a short-lived, networkless Linux sandbox. It
-// exposes a virtual Worker environment to the same WebAssembly worker used on
-// the phone. Passwords arrive on stdin, never in argv, environment or logs.
+// exposes a virtual Worker environment to the host-only WebAssembly archive worker. Passwords arrive on stdin, never in argv, environment or logs.
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");

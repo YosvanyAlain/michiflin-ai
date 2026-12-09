@@ -1,0 +1,70 @@
+import pytest
+from tests.test_help_group import group
+from tests.test_webxdc_browser import browser_fixture
+from tests.group_contrast import CONTRAST
+
+OPEN = '''()=>{
+ const original=bridge.call.bind(bridge);bridge.call=async(op,args,opts)=>{
+ if(op!=='community')return original(op,args,opts);
+ const v=await(await fetch('/api/delivery',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,args})})).json();
+ if(v.error)throw Error(v.error);return v.data;};go('community');
+}'''
+
+@pytest.mark.parametrize('engine,width,theme',[('chromium',320,'light'),('webkit',390,'dark'),('chromium',1280,'dark')])
+def test_full_names_custom_palette_and_filtered_navigation(group,engine,width,theme):
+    name='María Fernanda Rodríguez de la Concepción López'[:48]
+    group('owner@x.org','join',alias='Alex',color='#ffffee')
+    group('reader@x.org','join',alias=name,color='#000011')
+    first=group('reader@x.org','send',text='Mensaje original de referencia')['messages'][0]
+    group('owner@x.org','send',text='Respuesta visible',reply_to=first['id'])
+    group('owner@x.org','pin',id=first['id'])
+    with browser_fixture('es',{'width':width,'height':844},engine=engine,delivery_handler=lambda r:group('owner@x.org',**r['args'])) as (page,errors):
+        page.evaluate("theme=>{prefs.theme=theme;applyLook()}",theme)
+        page.evaluate(OPEN)
+        page.locator('.hg-quote').wait_for()
+        author=page.locator('.hg-message:not(.is-mine) .hg-author')
+        assert author.inner_text()==name
+        assert author.evaluate('e=>e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1')
+        for a in page.locator('.hg-message .hg-author').all():assert a.evaluate(CONTRAST)>=4.5
+        page.get_by_role('button',name='Buscar mensajes',exact=True).click()
+        search=page.get_by_role('searchbox',name='Buscar en la conversación',exact=True)
+        search.fill('Respuesta visible')
+        assert page.locator('.hg-message').count()==1
+        page.locator('.hg-quote').click()
+        assert page.locator('.hg-message').count()==2
+        assert page.locator('.hg-highlight').get_attribute('data-id')==first['id']
+        search.fill('Respuesta visible')
+        page.locator('.hg-pin-target').click()
+        assert search.input_value()==''
+        assert page.locator('.hg-message').count()==2
+        page.get_by_role('button',name='Mi perfil',exact=True).click()
+        assert page.locator('.hg-color-swatch').count()==24
+        page.get_by_role('textbox',name='Código hexadecimal').fill('#eeff00')
+        page.get_by_role('button',name='Guardar',exact=True).click()
+        page.wait_for_function("document.querySelector('#sheet').hidden")
+        assert group('owner@x.org')['me']['color']=='#eeff00'
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        page.screenshot(path=f'/home/user/.michiflin-agent/final-audit/group-{engine}-{width}-{theme}.png')
+        assert errors==[]
+
+
+def test_real_touch_swipe_and_vertical_cancel(group):
+    group('owner@x.org','join',alias='Alex');group('reader@x.org','join',alias='Sam')
+    group('reader@x.org','send',text='Desliza este mensaje para responder')
+    with browser_fixture('es',{'width':390,'height':844},touch=True,delivery_handler=lambda r:group('owner@x.org',**r['args'])) as (page,errors):
+        page.evaluate(OPEN);message=page.locator('.hg-message:not(.is-mine) p');message.wait_for()
+        rect=message.bounding_box();x=rect['x']+15;y=rect['y']+rect['height']/2
+        cdp=page.context.new_cdp_session(page)
+        def gesture(dx,dy,cancel=False):
+            cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y,'id':0}]})
+            for step in (.2,.4,.6,.8,1):cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+dx*step,'y':y+dy*step,'id':0}]})
+            cdp.send('Input.dispatchTouchEvent',{'type':'touchCancel' if cancel else 'touchEnd','touchPoints':[]})
+        gesture(8,65)
+        assert not page.locator('.hg-compose-context').is_visible()
+        gesture(70,0,True)
+        assert not page.locator('.hg-compose-context').is_visible()
+        gesture(75,1)
+        page.locator('.hg-compose-context:visible').wait_for()
+        assert 'Sam' in page.locator('.hg-compose-context').inner_text()
+        assert page.get_by_role('textbox',name='Mensaje',exact=True).evaluate('e=>e===document.activeElement')
+        assert errors==[]

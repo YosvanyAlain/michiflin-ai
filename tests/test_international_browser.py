@@ -25,13 +25,13 @@ def test_home_settings_history_and_empty_shelf(admin,width):
         page.wait_for_function('window.BookShelf !== undefined')
         page.wait_for_timeout(350)
         text=page.locator('#view').inner_text()
-        assert 'No hay libros' in text
+        assert '0 archivos guardados.' in text
         assert 'La copia' not in text
-        assert page.locator('#view input[placeholder="Buscar"]').count()==1
+        assert page.locator('#view input[type="search"]').count()==1
         page.locator('#view input[type="file"]').set_input_files({
             'name':'Libro de prueba.txt','mimeType':'text/plain','buffer':('Texto de prueba. '*80).encode()})
-        page.wait_for_function("document.querySelectorAll('.bookcase .book-card').length===1")
-        assert page.locator('.bookcase').evaluate("n=>getComputedStyle(n).display")=='grid'
+        page.wait_for_function("document.querySelectorAll('.book-shelf .book-card').length===1")
+        assert page.locator('.book-shelf').last.evaluate("n=>getComputedStyle(n).display")=='grid'
         folder=Path('/home/user/renovacion-pruebas');folder.mkdir(exist_ok=True)
         page.screenshot(path=str(folder/f'biblioteca-{width}-{admin}.png'))
         if admin:

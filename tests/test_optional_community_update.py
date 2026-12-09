@@ -10,40 +10,22 @@ def previous():
     return app_compat.stable_v19_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
 
 
-def test_exact_previous_package_remains_usable_even_with_strict_release(monkeypatch):
-    # Optional compatibility is a separate mode from the deployed current-only policy.
-    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', False)
-    monkeypatch.setattr(config, 'REVOKE_LEGACY_MINIAPPS', True)
-    monkeypatch.setattr(config, 'BOT_EPOCH', 'synthetic-epoch')
-    monkeypatch.setattr(config, 'MINIAPP_RELEASE', 'synthetic-release')
-    old = previous()
-    assert len(old) == 10 and old != miniapp.app_build()
-    assert miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': old})
-    assert not miniapp.compatible_build({'epoch': 'foreign', 'build': old})
-    assert not miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': 'retired0000'})
-    # The actual chosen production policy must reject even this exact old build.
-    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', True)
-    assert miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': old})
-    assert miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': miniapp.app_build()})
-    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', False)
-    monkeypatch.setattr(config, 'MINIAPP_RELEASE', 'another-release')
-    assert miniapp.compatible_build({'epoch': config.BOT_EPOCH, 'build': old})
+def test_lite_package_does_not_admit_removed_reader_in_either_policy(monkeypatch):
+    monkeypatch.setattr(config,'BOT_EPOCH','synthetic-epoch')
+    for strict in (True,False):
+        monkeypatch.setattr(config,'MINIAPP_CURRENT_ONLY',strict)
+        assert previous()==''
+        assert miniapp.compatible_build({'epoch':config.BOT_EPOCH,'build':miniapp.app_build()})
+        assert not miniapp.compatible_build({'epoch':config.BOT_EPOCH,'build':'retired0000'})
 
 
-def test_archived_bytes_match_pinned_baseline_manifest(tmp_path):
-    import hashlib
-    import json
-    import shutil
-    directory = Path('michiflin/compat/stable-v19')
-    manifest = json.loads((directory / 'manifest.json').read_text())
-    assert hashlib.sha256((directory / 'app.js').read_bytes()).hexdigest() == manifest['app.js']
-    copied = tmp_path / 'stable-v19'
-    shutil.copytree(directory, copied)
-    replaced = {'i18n/es.js', 'i18n/en.js', 'styles/community.css', 'app.js', 'app.css', 'views/community.js', 'components/changelog.js', 'notifications.js', 'books.js', 'views/help.js', 'utilities.js', 'live.js', 'core.js'}
-    arguments = ('synthetic-epoch', str(miniapp.APP_DIR), miniapp.APP_FILES, copied, replaced, 'international-v19')
-    assert len(app_compat._uncached_pinned_build(*arguments)) == 10
-    (copied / 'app.js').write_text('tampered')
-    assert app_compat._uncached_pinned_build(*arguments) == ''
+def test_historical_manifest_cannot_restore_removed_current_resources():
+    import hashlib,json
+    directory=Path('michiflin/compat/stable-v19')
+    manifest=json.loads((directory/'manifest.json').read_text())
+    assert hashlib.sha256((directory/'app.js').read_bytes()).hexdigest()==manifest['app.js']
+    assert not set(manifest)<=set(miniapp.APP_FILES)
+    assert previous()==''
 
 
 def test_announce_once_inside_existing_instance_under_concurrent_hello(monkeypatch):
@@ -87,3 +69,11 @@ def test_workflow_no_longer_has_automatic_owner_refresh():
     assert 'deliver_owner_refresh' not in source
     assert 'OWNER_UI_REFRESH_REVISION' not in source
     assert "cancel-in-progress: false" in source
+
+
+def test_current_only_rejects_even_a_valid_historical_baseline(monkeypatch):
+    monkeypatch.setattr(config,'MINIAPP_CURRENT_ONLY',True)
+    monkeypatch.setattr(miniapp,'app_build',lambda:'current')
+    monkeypatch.setattr(app_compat,'stable_v19_build',lambda *a:'historical')
+    assert not miniapp.compatible_build({'epoch':config.BOT_EPOCH,'build':'historical'})
+    assert miniapp.compatible_build({'epoch':config.BOT_EPOCH,'build':'current'})

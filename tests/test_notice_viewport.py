@@ -10,7 +10,7 @@ IMAGE = {
     "prompt": "Imagen fuera del encuadre",
     "source": "Fixture",
     "mime": "image/png",
-    "b64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "sent": True, "message_id": 123,
 }
 
 
@@ -59,7 +59,7 @@ def test_image_outside_viewport_keeps_badge_until_seen(engine, failed):
         # Results intentionally moved next to the prompt and no longer sit
         # below ten expanded model rows. Make this fixture genuinely offscreen
         # without reverting the compact UI or changing notification assertions.
-        page.add_style_tag(content="#view .image-gallery-top, #view .image-failure { margin-top: 1400px; }")
+        page.add_style_tag(content="#view [data-image-id], #view .image-failure { margin-top: 1400px; }")
         rid = page.evaluate("""()=>{document.querySelector('#view').scrollTop=0;
           createImage('Imagen fuera del encuadre');
           return Object.entries(bridge.pending()).find(([,x])=>x.op==='image')[0];}""")

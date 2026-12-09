@@ -53,7 +53,8 @@ def test_image_results_stay_near_prompt_and_models_have_real_marks():
         page.evaluate('''()=>{cache.models.images=[{key:'cf:flux-1-schnell',label:'FLUX.1 schnell',used:0,daily:10}];go('images')}''')
         picker = page.locator('.image-model-picker')
         assert not picker.evaluate('n=>n.open')
-        assert page.locator('.gallery').bounding_box()['y'] < 740
+        assert page.locator('.gallery,.thumb').count()==0
+        assert page.get_by_text('Las imágenes generadas se envían directamente al chat de DeltaChat.',exact=True).is_visible()
         picker.locator(':scope > summary').click()
         page.locator('.image-provider > summary').click()
         page.locator('.image-family > summary').click()
@@ -63,35 +64,6 @@ def test_image_results_stay_near_prompt_and_models_have_real_marks():
         assert errors == []
 
 
-def test_library_download_persists_and_exports_without_internal_reader():
-    with browser_fixture('es', {'width': 390, 'height': 844}) as (page, errors):
-        page.wait_for_function('cache.at > 0')
-        page.evaluate('''()=>{const original=bridge.call.bind(bridge);bridge.call=async(op,args)=>{
-          if(op!=='books')return original(op,args);
-          if(args.do==='search')return {books:[{id:'fixture:1',source:'Fixture',title:'Un libro completo',authors:['Autor'],url:'https://example.org/book',downloads:[{format:'txt',url:'https://example.org/book.txt'}]}],more:false};
-          if(args.do==='original_start') {const blob=new Blob(['Primera página.\\n\\nContenido completo del libro.'],{type:'text/plain'});
-            return {transfer:'fixture',format:'txt',size:blob.size,index:0,count:1,sha256:await FileKitCrypto.hashBlob(blob),data:await blobToBase64(blob)};}
-          return {};
-        };go('books',{q:'libro'})}''')
-        page.get_by_role('heading', name='Un libro completo', exact=True).wait_for(state='visible')
-        page.get_by_role('button', name='Descargar', exact=True).click()
-        page.get_by_role('button', name='Guardado', exact=True).wait_for(state='visible')
-        assert page.evaluate('(async()=> (await BookShelf.all()).length)()') == 1
-        assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
-        page.locator('[data-key=saved]').click()
-        page.evaluate("() => { window.exportSheet=async(blob,name)=>{window.__fixtureExport={name,text:await blob.text()}}; }")
-        page.locator('.book-options > summary').click()
-        page.get_by_role('button', name='Exportar original', exact=True).click()
-        page.wait_for_function('window.__fixtureExport')
-        assert page.evaluate('window.__fixtureExport.text').startswith('Primera página.')
-        assert page.locator('.book-reading').count() == 0
-        page.reload()
-        page.wait_for_function('cache.at > 0')
-        page.evaluate("go('books',{tab:'saved'})")
-        page.locator('.book-options > summary').click()
-        page.get_by_role('button', name='Exportar original', exact=True).wait_for(state='visible')
-        assert page.locator('.book-card').count() == 1
-        assert errors == []
 
 
 def test_local_utilities_never_send_text_to_server():

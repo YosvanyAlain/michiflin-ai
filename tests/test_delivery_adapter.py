@@ -113,3 +113,58 @@ def test_active_admission_is_deduplicated(adapter_environment):
     assert set(state.data['jobs'])=={'1'}
     other=dict(original,id='3',delivery_method='link')
     assert queue._register_job(other)['id']=='3'
+
+
+def test_verification_failure_is_distinct_and_resume_cannot_restart_upload(adapter_environment):
+    chat.set_sender('owner@example.org')
+    def fail_verification(stream,**kw):
+        stream.read()
+        kw['progress']('uploading',4,4)
+        kw['progress']('verifying',2,4)
+        raise RuntimeError('private diagnostics must not escape')
+    callback=mock.Mock(side_effect=fail_verification)
+    delivery.configure(callback,1024)
+    with delivery.select('link'):
+        job,_=queue.enqueue_local(11,io.BytesIO(b'data'),'audio.m4a',4,'audio/mp4','es')
+    with mock.patch.object(chat,'send') as send:
+        queue._prepare(job)
+        assert job['delivery_method']=='link' and job['delivery_phase']=='uncertain'
+        assert job['error']=='delivery_verification' and job['hold']
+        view=miniapp.job_view(job,'es')
+        assert not view['can_resume']
+        assert view['done']==2 and view['size']==4
+        assert 'verificar el archivo subido' in view['error']
+        before=dict(job)
+        assert 'requiere revisión' in queue.hold(job['id'],False,'es')
+        assert job==before and callback.call_count==1
+        send.assert_not_called()
+    assert (queue.folder(job)/'src/download.bin').read_bytes()==b'data'
+
+
+def test_upload_error_view_does_not_show_download_counter_as_upload_progress(adapter_environment):
+    job={'id':'1','title':'audio','kind':'audio','status':'queued','hold':True,'size':2300000,
+         'progress':2400000,'delivery_method':'link','delivery_phase':'uncertain','delivery_progress':1100000}
+    view=miniapp.job_view(job,'es')
+    assert view['done']==1100000 and view['size']==2300000
+    assert not view['can_resume']
+
+
+@pytest.mark.parametrize('kind,quality,fmt',[('audio',64,'m4a'),('video',720,'mp4')])
+def test_media_action_preserves_selected_external_delivery(adapter_environment,monkeypatch,kind,quality,fmt):
+    from michiflin import web
+    chat.set_sender('owner@example.org')
+    delivery.configure(verified,1024)
+    observed=[]
+    def enqueue(chat_id,url,mode,selected_quality,locale,*formats):
+        job=queue._new_job(chat_id,mode,url,'Synthetic media',4)
+        observed.append((job,selected_quality,formats))
+    monkeypatch.setattr(web,'enqueue_media',enqueue)
+    monkeypatch.setattr(miniapp,'jobs_view',lambda *args:[])
+    args={'kind':kind,'url':'https://example.test/media','quality':quality,'delivery':'link',kind+'_format':fmt}
+    with mock.patch.object(chat,'send') as send:
+        miniapp.op_action(11,args,'es')
+        send.assert_not_called()
+    job,actual_quality,formats=observed[0]
+    assert job['delivery_method']=='link' and job['kind']==kind and actual_quality==quality
+    assert formats==((fmt,) if kind=='audio' else ('',fmt))
+    assert delivery.current()=='chat'

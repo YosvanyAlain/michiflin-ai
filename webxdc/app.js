@@ -66,7 +66,7 @@ function installLazyView(name, scripts, tab, titleKey) {
 }
 installLazyView("coder", ["brands.js", "coder.js"], "ai", "coder");
 installLazyView("live_web", ["live.js"], "web", "live_title");
-installLazyView("books", ["book-original.js", "books.js"], "apps", "tile_books");
+installLazyView("books", ["books.js"], "apps", "tile_books");
 installLazyView("community", ["views/community.js"], "home", "community_title");
 installLazyView("feedback", ["views/community.js"], "settings", "feedback_title");
 
@@ -91,8 +91,7 @@ let pendingNoticeFocus = null;
 const pendingNoticePaint = new Set();
 let visibleNoticeCheck = null;
 let visibilityRevision = 0;
-// Image results are loaded asynchronously from IndexedDB; do not acknowledge
-// their notices until the gallery (or an explicit missing-result message) exists.
+// Image notifications acknowledge delivery receipts, never stored photo blobs.
 let imagesReadyToAcknowledge = false;
 
 function saveCache() {
@@ -1475,16 +1474,10 @@ function homeCountdownBanner() {
     avatarWrap.dataset.botStatus = code;
     status.textContent = labels[code] || labels.unknown;
   };
-  bus.on("bridge", paintStatus);
-  bus.on("hello", paintStatus);
+  root.paintStatus = paintStatus;
   paintStatus();
   paintCountdown(root);
   requestAnimationFrame(paintStatus);
-  const timer = setInterval(() => {
-    if (!root.isConnected) { clearInterval(timer); return; }
-    paintStatus();
-    paintCountdown(root);
-  }, 4000);
   return root;
 }
 
@@ -1496,10 +1489,12 @@ let lastHomeHealthRefresh = -Infinity;
 function healthClock() { return { mono: performance.now(), wall: Date.now() }; }
 function observeHealth(data, start) {
   const end = healthClock(), server = Number(data && data.now), restart = Number(data && data.restart);
-  healthObservation = data && start && [start.mono, start.wall, end.mono, end.wall, server, restart].every(Number.isFinite) &&
+  const observation = data && start && [start.mono, start.wall, end.mono, end.wall, server, restart].every(Number.isFinite) &&
     end.mono >= start.mono && server > 0 && restart > server && restart - server <= 172800 &&
     Math.abs((end.wall - start.wall) - (end.mono - start.mono)) < 2000 ?
     { server, restart, start, end } : null;
+  // A missing/late sample is not evidence that a still-valid observed deadline changed.
+  if (observation) healthObservation = observation;
 }
 function restartEstimate(expected = null) {
   const obs = healthObservation, clock = healthClock();
@@ -1525,6 +1520,10 @@ function restartCountdown(expected = null) {
     title: t("countdown_hint") }, restartLabel(expected));
 }
 function paintCountdown(root) {
+  if (root.paintStatus) root.paintStatus();
+  const counter = root.querySelector("[data-restart-countdown]");
+  const label = restartLabel();
+  if (counter && counter.textContent !== label) counter.textContent = label;
   const estimate = restartEstimate();
   root.dataset.urgency = !estimate ? "unknown" : estimate.seconds <= 300 ? "critical" : estimate.seconds <= 900 ? "soon" : "normal";
   const valueNode = root.querySelector(".home-countdown-value");
@@ -1552,7 +1551,8 @@ function paintCountdown(root) {
 setInterval(() => {
   document.querySelectorAll("[data-restart-countdown]").forEach(node => {
     const value = node.dataset.restartCountdown;
-    node.textContent = restartLabel(value === "health" ? null : Number(value));
+    const label = restartLabel(value === "health" ? null : Number(value));
+    if (node.textContent !== label) node.textContent = label;
   });
   document.querySelectorAll(".home-countdown").forEach(paintCountdown);
 }, 1000);
@@ -1978,6 +1978,10 @@ function homeCarousel() {
     homeRatesBanner,
     homeWeatherBanner,
   ];
+  const cards = slides.map(slide => slide());
+  const signatures = () => ["countdown", JSON.stringify([store.get("rates", null), store.get("rates.observations", null)]), JSON.stringify(weatherHome())];
+  let observed = signatures();
+  let reservedWidth = 0, reservedHeight = 0;
   let active = 0;
   let rotateTimer = 0;
   const scheduleRotate = () => {
@@ -2032,27 +2036,47 @@ function homeCarousel() {
     root.append(probe);
     try {
       let height = 0;
-      for (const slide of slides) {
-        const node = slide(); probe.append(node);
+      for (const card of cards) {
+        const node = card.cloneNode(true); probe.append(node);
         height = Math.max(height, node.offsetHeight);
         node.remove();
       }
-      slot.style.minHeight = `${height}px`;
+      if (reservedWidth !== slot.clientWidth) { reservedWidth = slot.clientWidth; reservedHeight = 0; }
+      reservedHeight = Math.max(reservedHeight, height);
+      slot.style.minHeight = `${reservedHeight}px`;
     } finally { probe.remove(); }
   };
   const draw = (animate = false) => {
     reserveSpace();
-    const card = slides[active]();
+    const card = cards[active];
+    card.classList.remove("is-banner-enter");
     if (animate) card.classList.add("is-banner-enter");
-    fill(slot, card);
+    if (slot.firstElementChild !== card) fill(slot, card);
+    if (active === 0) paintCountdown(card);
     dots.forEach((dot, index) => {
       dot.classList.toggle("on", index === active);
       if (index === active) dot.setAttribute("aria-current", "true");
       else dot.removeAttribute("aria-current");
     });
   };
-  const refresh = () => { if (slot.isConnected && !slot.contains(document.activeElement)) draw(false); };
-  ["hello", "rates", "weather_home", "jobs", "notices", "bridge"].forEach((kind) => bus.on(kind, refresh));
+  let refreshFrame = 0;
+  const refresh = () => {
+    if (!slot.isConnected || refreshFrame) return;
+    refreshFrame = requestAnimationFrame(() => {
+      refreshFrame = 0;
+      if (!slot.isConnected) return;
+      paintCountdown(cards[0]);
+      const next = signatures();
+      let changed = false;
+      for (const index of [1, 2]) {
+        if (next[index] === observed[index]) continue;
+        if (cards[index].contains(document.activeElement)) continue;
+        cards[index] = slides[index](); observed[index] = next[index]; changed = true;
+      }
+      if (changed) draw(false);
+    });
+  };
+  ["hello", "rates", "weather_home", "jobs", "bridge"].forEach((kind) => bus.on(kind, refresh));
   bus.on("home-layout", reserveSpace);
   requestAnimationFrame(reserveSpace);
   draw(false);
@@ -2327,7 +2351,7 @@ VIEWS.ai = {
     draw();
     const refresh = iconButton("refresh", t("refresh"), () => refreshModels(refresh));
     if (store.get("models.stale", false)) refreshModels(refresh);
-    add(main, 
+    add(main,
       h("div", { class: "stack" },
         notifiedSpaceCard("bolt", t("agent"), t("agent_unified_hint"), "chat", {
           space: prefs.agentMode === "smart_agent" ? "smart_agent" : "agent"
@@ -2709,18 +2733,7 @@ function bubble(space, item, list) {
         h("button", { class: "btn small ghost", onclick: retry }, icon("refresh"), t("retry")),
         space !== "auto" && space !== "agent" ? h("button", { class: "btn small ghost", onclick: automatic }, icon("ai"), t("use_auto")) : null) : null);
   }
-  const picture = item.imageId ? h("div", { class: "chat-image" }, h("small", { class: "muted" }, t("image_loading"))) : null;
-  if (picture) media.get(item.imageId).then((image) => {
-    if (!picture.isConnected) return;
-    if (!image) { fill(picture, h("small", { class: "muted" }, t("image_missing"))); return; }
-    const scroller = picture.closest(".view");
-    const follow = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
-    const img = h("img", { src: `data:${image.mime};base64,${image.b64}`, alt: image.prompt });
-    img.addEventListener("load", () => {
-      if (follow && scroller.isConnected) scroller.scrollTop = scroller.scrollHeight;
-    });
-    fill(picture, h("button", { class: "chat-image-button", onclick: () => imageViewer(image) }, img));
-  }).catch(() => fill(picture, h("small", { class: "muted" }, t("image_missing"))));
+  const picture = item.imageId ? h("p", { class: "muted small" }, t("images_chat_only")) : null;
   return h("div", { class: "bubble bot" }, picture,
     replyBody({ text: item.text, actions: item.actions, files: item.files ? new Array(item.files) : [] }),
     h("div", { class: "bubble-foot" }, item.sig ? h("small", { class: "muted" }, item.sig) : h("small", { class: "muted" }, fmtTime(item.ts)),
@@ -2887,7 +2900,7 @@ VIEWS.chat = {
 };
 
 // ---------------------------------------------------------------------------
-// AI images: kept on the device (IndexedDB), exportable to a chat or the gallery.
+// AI images: requests and delivery receipts only; generated files go to DeltaChat.
 // ---------------------------------------------------------------------------
 const imageFailureMemory = [];
 function imageFailures() {
@@ -2964,11 +2977,7 @@ bridge.handlers.image = async (data, error, ctx, rid, received = true) => {
   const pending = store.get("img.pending", []);
   const request = pending.find((item) => item.rid === rid);
   store.set("img.pending", pending.filter((item) => item.rid !== rid));
-  let persisted = true;
-  if (!error) {
-    persisted = await media.put({ id: rid, prompt: data.prompt, source: data.source, model: data.model || "", mime: data.mime, b64: data.b64, ts: now() });
-    if (!persisted) notice(t("image_memory_only"), "bad");
-  }
+  if (!error && data.sent !== true) error = t("image_delivery_unconfirmed");
   const chatImage = !!(ctx && ctx.chatImage && ctx.space);
   if (chatImage) {
     const list = messages(ctx.space, false);
@@ -2978,8 +2987,8 @@ bridge.handlers.image = async (data, error, ctx, rid, received = true) => {
       item.ts = now();
       if (error) item.error = error;
       else {
-        Object.assign(item, { imageId: rid, text: t("chat_image_source", { source: data.source }) +
-          (persisted ? "" : `\n\n${t("image_memory_only")}`), sig: data.source });
+        delete item.imageId;
+        Object.assign(item, { text: t("image_sent_chat"), sig: data.source });
       }
       saveMessages(ctx.space, list);
     }
@@ -2999,24 +3008,11 @@ bridge.handlers.image = async (data, error, ctx, rid, received = true) => {
       saveCache();
       bus.emit("models");
     }
-    if (!chatImage) resultNotice(t("image_ready"), "ok", { category: "ai", target: { view: "images", params: {} }, imageId: rid }, received);
+    store.set("img.delivery", { id: rid, source: data.source || "", ts: now() });
+    if (!chatImage) resultNotice(t("image_sent_chat"), "ok", { category: "ai", target: { view: "images", params: {} }, imageId: rid }, received);
   }
   bus.emit("images");
 };
-
-function imageViewer(item) {
-  const blob = () => base64ToBlob(item.b64, item.mime);
-  openSheet(t("image"), [
-    h("img", { class: "viewer", src: `data:${item.mime};base64,${item.b64}`, alt: item.prompt }),
-    h("p", {}, item.prompt),
-    h("p", { class: "muted small" }, `${item.source} · ${fmtTime(item.ts)} · ${fmtSize(item.b64.length * 0.75)}`),
-    h("div", { class: "row wrap" },
-      h("button", { class: "btn primary", onclick: () => exportSheet(blob(), `${niceName(item.prompt, "michiflin-" + item.id)}.jpg`, item.prompt) }, icon("share"), t("export")),
-      h("button", { class: "btn ghost", onclick: () => { closeSheet(); createImage(item.prompt, item.model || ""); } }, icon("refresh"), t("again")),
-      h("button", { class: "btn ghost", onclick: () => copyText(item.prompt) }, icon("copy"), t("copy_prompt")),
-      h("button", { class: "btn ghost danger-text", onclick: async () => { await media.remove(item.id); closeSheet(); bus.emit("images"); } }, icon("trash"), t("delete"))),
-  ]);
-}
 
 VIEWS.images = {
   tab: "ai",
@@ -3026,10 +3022,7 @@ VIEWS.images = {
     const quotas = h("div", { class: "chips" });
     const waiting = h("div", { class: "stack" });
     const failures = h("div", { class: "stack" });
-    const gallery = h("div", { class: "gallery gallery-strip" });
-    const galleryHead = h("div", { class: "gallery-head", hidden: true });
-    let galleryMode = store.get("img.layout", "strip") === "grid" ? "grid" : "strip";
-    let drawVersion = 0;
+    const delivered = h("div", { class: "stack" });
     let imgFilter = "";
     const drawQuotas = () => {
       const list = (cache.models && cache.models.images) || [];
@@ -3100,8 +3093,7 @@ VIEWS.images = {
         ...(() => { const spent = list.find((source) => source.key.startsWith("cf:") && source.reason === "quota" && source.cooldown > now());
           return spent ? [contextHelp(t("img_cf_spent", { time: fmtTime(spent.cooldown) }))] : []; })());
     };
-    const draw = async () => {
-      const version = ++drawVersion;
+    const draw = () => {
       imagesReadyToAcknowledge = false;
       const pending = bridge.pending();
       const list = store.get("img.pending", []).filter((item) => pending[item.rid]);
@@ -3112,26 +3104,12 @@ VIEWS.images = {
         h("div", { class: "row" }, icon("alert"), h("p", { class: "grow" }, t("image_failed", { error: item.error })),
           iconButton("close", t("close"), () => forgetImageFailure(item.id))),
         item.prompt ? h("small", { class: "muted" }, item.prompt) : null)));
-      const items = await media.all();
-      if (!gallery.isConnected || version !== drawVersion) return;
-      gallery.className = items.length ? `gallery gallery-${galleryMode}` : "gallery gallery-empty";
-      galleryHead.hidden = !items.length;
-      if (items.length) {
-        const toggleBtn = h("button", {
-          class: "btn ghost small gallery-mode-btn",
-          onclick: () => {
-            galleryMode = galleryMode === "strip" ? "grid" : "strip";
-            store.set("img.layout", galleryMode, true);
-            draw();
-          },
-        }, icon(galleryMode === "strip" ? "grid" : "strip"), t(galleryMode === "strip" ? "img_view_grid" : "img_view_strip"));
-        fill(galleryHead, h("h3", { class: "section-title grow" }, `${t("gallery")} (${items.length})`), toggleBtn);
-      }
-      fill(gallery, ...(items.length ? items.map((item) => h("button", { class: "thumb", "data-image-id": item.id, onclick: () => imageViewer(item) },
-        h("img", { src: `data:${item.mime};base64,${item.b64}`, alt: item.prompt, loading: "lazy" }))) : [h("p", { class: "muted small gallery-empty-hint" }, icon("image"), t("images_none"))]));
-      const available = new Set([...imageFailures(), ...items].map((item) => item.id));
-      const missing = store.get("notices", []).filter((item) => item.unread && item.target && item.target.view === "images" && item.imageId && !available.has(item.imageId));
-      for (const item of missing) add(failures, h("p", { class: "note warn", role: "status", "data-notice-id": item.id }, item.text, " · ", t("notification_expired")));
+      const receipt = store.get("img.delivery", null);
+      fill(delivered, ...(receipt ? [h("p", { class: "note", role: "status", "data-image-id": receipt.id },
+        icon("check"), t("image_sent_chat"))] : []));
+      const available = new Set([...imageFailures().map(item => item.id), ...(receipt ? [receipt.id] : [])]);
+      const missing = store.get("notices", []).filter((item) => item.unread && item.target && item.target.view === "images" && (item.imageId || item.resultId) && !available.has(item.imageId || item.resultId));
+      for (const item of missing) add(failures, h("p", { class: "note", role: "status", "data-notice-id": item.id }, item.text, " · ", t("images_chat_only")));
       imagesReadyToAcknowledge = true;
       markVisibleNoticesRead();
     };
@@ -3140,14 +3118,13 @@ VIEWS.images = {
     bus.on("quota", drawQuotas);
     const picker = h("details", { class: "image-model-picker card" },
       h("summary", {}, h("span", { id: "image-model-identity" }, icon("swap")), h("b", { class: "grow", id: "image-model-selection" }, t("choose_image_model", { name: imageSourceLabel(prefs.imageModel || "") })), icon("down", "caret")), quotas);
-    const gallerySection = h("section", { class: "stack image-gallery-top" }, galleryHead, gallery);
     add(main,
       card(area, h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: () => {
         const prompt = area.value.trim();
         if (prompt && createImage(prompt)) { area.value = ""; picker.open = false;
           requestAnimationFrame(() => waiting.scrollIntoView({ block: "nearest", behavior: "smooth" })); }
       } }, icon("image"), t("generate")))),
-      waiting, failures, gallerySection, picker);
+      h("p", { class: "muted small" }, t("images_chat_only")), waiting, failures, delivered, picker);
     drawQuotas();
     draw();
   },
@@ -3175,13 +3152,14 @@ function linkDeliveryButton(url, kind = "download", quality = 0, format = "") {
   return linkDeliveryAvailable() ? h("button", { class: "chip action delivery-link", onclick: () => runAction(kind, url, quality, format, "link") },
     icon("link"), lang() === "en" ? "Upload to s3" : "Subir a s3") : null;
 }
-async function runAction(kind, url, quality = 0, outputFormat = "", delivery = "chat") {
-  const pendingKey = JSON.stringify([kind, url, quality, outputFormat, delivery]);
+async function runAction(kind, url, quality = 0, outputFormat = "", delivery = "chat", book = null) {
+  const pendingKey = JSON.stringify([kind, url, quality, outputFormat, delivery, book]);
   if (deliveryPending.has(pendingKey)) return;
   deliveryPending.add(pendingKey);
   try {
     const before = new Set(cache.jobs.map((job) => job.id));
-    const reply = await bridge.call("action", { kind, url, quality, delivery, audio_format: kind === "audio" ? outputFormat : "", video_format: kind === "video" ? outputFormat : "" });
+    const bookArgs = book ? { book_title: book.title, book_format: book.format } : {};
+    const reply = await bridge.call("action", { ...bookArgs, kind, url, quality, delivery, audio_format: kind === "audio" ? outputFormat : "", video_format: kind === "video" ? outputFormat : "" });
     if (reply.jobs) setJobs(reply.jobs);
     const added = (reply.jobs || []).find((job) => !before.has(job.id));
     if (added) toast(t("queued_ok", { name: plain(added.title) }), "ok");
@@ -3543,7 +3521,7 @@ VIEWS.transcript = {
     add(main, box);
     fetchView(box, "action", { kind: "transcript", url: params.url }, (data) => {
       const name = `${plain(data.title).replace(/[\\/:*?"<>|]+/g, "").slice(0, 60) || "transcript"}.txt`;
-      fill(box, 
+      fill(box,
         h("header", { class: "page-head" }, h("small", { class: "muted" }, hostOf(params.url)), h("h2", {}, plain(data.title))),
         h("div", { class: "row wrap" },
           h("button", { class: "btn ghost", onclick: () => copyText(data.text) }, icon("copy"), t("copy")),
@@ -4234,7 +4212,7 @@ VIEWS.translate = {
     const area = autosize(h("textarea", { class: "input", rows: 4, placeholder: t("translate_placeholder"), value: store.get("tr.text", "") }));
     const output = h("div", { class: "card translation" }, h("p", { class: "muted" }, t("translate_hint")));
     const pickers = h("div", { class: "row lang-row" });
-    const drawPickers = () => fill(pickers, 
+    const drawPickers = () => fill(pickers,
       select(source, [["auto", t("detect")], ...LANGS.map((code) => [code, langName(code)])], (value) => { source = value; store.set("tr.source", value); }),
       iconButton("swap", t("swap"), () => {
         if (source === "auto") return;
@@ -4385,14 +4363,13 @@ function jobCard(job) {
     job.error ? h("p", { class: "note bad" }, icon("alert"), plain(job.error)) : null,
     job.warning ? h("p", { class: "note warn" }, icon("info"), plain(job.warning)) : null,
     h("div", { class: "chips" },
-      !maintenancePause && !FINAL.includes(job.status) ? (job.hold ? tool("play", t("resume"), "resume") : tool("pause", t("pause"), "pause")) : null,
+      !maintenancePause && !FINAL.includes(job.status) ? (job.hold ? (job.can_resume === false ? null : tool("play", t("resume"), "resume")) : tool("pause", t("pause"), "pause")) : null,
       !maintenancePause && !FINAL.includes(job.status) ? tool("close", t("cancel"), "cancel") : null,
       job.status === "failed" || job.status === "cancelled" ? tool("refresh", t("retry"), "retry") : null,
       job.result_link ? h("button", { class: "chip action", onclick: () => copyText(job.result_link) }, icon("copy"), lang() === "en" ? "Copy" : "Copiar") : null,
       job.result_link ? h("a", { class: "chip action", href: job.result_link, target: "_blank", rel: "noopener noreferrer" }, icon("web"), lang() === "en" ? "Open" : "Abrir") : null,
       job.status === "done" && job.parts > 0 ? h("button", { class: "chip action", onclick: () => resendSheet(job) }, icon("send"), t("act_resend")) : null,
-      ["ready", "done"].includes(job.status) && job.parts > 0 ? h("button", { class: "chip action", onclick: () => go("downloads", { section: "kit", jobId: String(job.id), jobName: niceName(job.title, `Descarga ${job.id}`) }) }, icon("folder"), t("kit_import_job")) : null,
-      job.status === "done" && job.parts > 1 && job.format === "raw" ? h("button", { class: "chip action", onclick: () => go("downloads", { section: "kit", openJoin: true }) }, icon("join"), t("tile_join")) : null));
+      ["ready", "done"].includes(job.status) && job.parts > 0 ? h("button", { class: "chip action", onclick: () => go("downloads", { section: "kit", jobId: String(job.id), jobName: niceName(job.title, `Descarga ${job.id}`) }) }, icon("folder"), t("kit_import_job")) : null));
 }
 
 function downloadPanel(main) {
@@ -4432,7 +4409,7 @@ function downloadPanel(main) {
     };
     bus.on("notices", draw);
     const refresh = iconButton("refresh", t("refresh"), () => queueOp("", "", refresh));
-    add(main, 
+    add(main,
       card(h("div", { class: "search-field" }, icon("link"), input),
         h("div", { class: "chips" },
           h("button", { class: "chip action", onclick: start("download") }, icon("file"), t("dl_file")),
@@ -4574,7 +4551,7 @@ VIEWS.settings = {
       }
     } }, icon("trash"), h("span", { class: "grow" }, title), icon("next"));
     const modes = h("div", { class: "mode-grid" });
-    add(main, 
+    add(main,
       section(t("set_app"), h("div", { class: "card settings" },
         appRow(t("set_language"), select(prefs.lang, [["auto", t("lang_auto")], ["es", "Español"], ["en", "English"]], (value) => {
           prefs.lang = value;
@@ -4617,7 +4594,7 @@ VIEWS.settings = {
       foldSection(t("sync_title"), h("div", { class: "card" }, syncTools())),
       foldSection(t("set_data"), h("div", { class: "card list" },
         wipe(t("wipe_chats"), () => clearKeys("chat.")),
-        wipe(t("wipe_images"), () => { imageFailureMemory.length = 0; store.del("img.errors"); return media.clear(); }),
+        wipe(t("wipe_images"), () => { imageFailureMemory.length = 0; store.del("img.errors"); store.del("img.delivery"); }),
         wipe(t("wipe_history"), () => { store.set("visited", []); store.set("recent", []); store.set("notices", []); store.del(RESULT_CACHE_KEY); store.del("tr.result"); store.del("tool.last"); store.del("img.errors"); imageFailureMemory.length = 0; memo.clear(); resultMemoTimes.clear(); resultMemoErrors.clear(); bus.emit("notices"); }))),
       foldSection(t("about_title"), card(
         h("div", { class: "row wrap" }, icon("apps"), h("b", {}, "Michiflin AI"),
@@ -4636,12 +4613,12 @@ VIEWS.settings = {
       appRow(es ? "Modo del agente" : "Agent mode", select(prefs.agentMode || "agent", [["agent", t("agent")], ["smart_agent", "Michiflin Smart Agent"]], value => { prefs.agentMode = value; savePrefs(); })),
       appRow(es ? "Modelo de imagen preferido" : "Preferred image model", select(prefs.imageModel || "", [["", t("img_auto")], ...((cache.models?.images) || []).map(item => [item.key, item.label])], value => { prefs.imageModel = value; savePrefs(); })),
       link("shield", t("personal_title"), "personal_ai"), link("ai", t("models"), "ai"));
-    const cacheSettings = card(h("p", { class: "muted small" }, es ? "Las búsquedas solicitan resultados nuevos; hasta 24 portadas se conservan durante un día. Limpiar la caché no borra libros descargados." : "Searches request fresh results; up to 24 covers are cached for a day. Clearing the cache does not delete downloaded books."),
+    const cacheSettings = card(h("p", { class: "muted small" }, es ? "La biblioteca busca archivos descargables en catálogos públicos." : "The library searches public catalogues for downloadable files."),
       h("button", { class: "btn ghost", onclick: async () => {
         if (await confirmBox(t("confirm"), es ? "¿Limpiar solo catálogo y portadas?" : "Clear only catalogue and cover cache?", t("confirm"))) {
-          window.BookShelf.clearCache(); toast(t("done"), "ok");
+          store.del("books.query"); toast(t("done"), "ok");
         }
-      } }, icon("trash"), es ? "Limpiar caché de biblioteca" : "Clear library cache"), link("book", t("tile_books"), "books", { tab: "saved" }));
+      } }, icon("trash"), es ? "Limpiar caché de biblioteca" : "Clear library cache"), link("book", t("tile_books"), "books"));
     const categories = [
       ["appearance", "settings", es ? "Apariencia e idioma" : "Appearance and language", [nodes[0], botSettings("appearance")]],
       ["ai", "ai", es ? "IA, modelos y APIs" : "AI, models and APIs", [aiSettings, botSettings("ai")]],
@@ -5645,7 +5622,7 @@ boot();
   document.body.append(cue);
   let frame = 0;
   const update = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => {
-    cue.hidden = current.view === "live_web" || current.view === "community" || !!view.querySelector(".book-reader") || view.scrollHeight - view.clientHeight - view.scrollTop < 36;
+    cue.hidden = current.view === "live_web" || current.view === "community" || view.scrollHeight - view.clientHeight - view.scrollTop < 36;
     cue.querySelector("span").textContent = t("more_below"); cue.setAttribute("aria-label", t("more_below")); cue.title = t("more_below");
   }); };
   view.addEventListener("scroll", update, { passive: true });

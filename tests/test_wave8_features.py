@@ -188,7 +188,7 @@ class TestModularPackage:
     def test_version_and_modular_xdc_entries(self, monkeypatch, tmp_path):
         import michiflin
         from michiflin import config, miniapp
-        assert michiflin.__version__ == "6.2.3"
+        assert michiflin.__version__ == "6.2.4"
         monkeypatch.setattr(config, "TEMP_ROOT", tmp_path)
         xdc = miniapp.build()
         assert xdc.exists()

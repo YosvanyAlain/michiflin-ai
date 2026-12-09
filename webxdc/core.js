@@ -511,66 +511,6 @@ function exportSheet(blob, name, text = "") {
   ]);
 }
 
-const media = {
-  db: null,
-  memory: new Map(),
-  open() {
-    if (!this.db) {
-      this.db = new Promise((resolve) => {
-        try {
-          const request = indexedDB.open("michiflin", 1);
-          request.onupgradeneeded = () => request.result.createObjectStore("images", { keyPath: "id" });
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => resolve(null);
-        } catch (error) {
-          resolve(null);
-        }
-      });
-    }
-    return this.db;
-  },
-  async run(mode, work) {
-    const db = await this.open();
-    if (!db) return work(null);
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction("images", mode);
-      const request = work(transaction.objectStore("images"));
-      transaction.oncomplete = () => resolve(request && "result" in request ? request.result : undefined);
-      transaction.onerror = () => reject(transaction.error);
-    });
-  },
-  async put(item) {
-    try {
-      if (await this.open()) {
-        await this.run("readwrite", (os) => os.put(item));
-        return true;
-      }
-    } catch (error) { /* storage full or unavailable: keep a temporary copy */ }
-    this.memory.set(item.id, item);
-    return false;
-  },
-  async get(id) {
-    let item = null;
-    try { item = await this.run("readonly", (os) => (os ? os.get(id) : null)); } catch (error) { /* memory still works */ }
-    return item || this.memory.get(id) || null;
-  },
-  async all() {
-    let stored = [];
-    try { stored = (await this.run("readonly", (os) => (os ? os.getAll() : null))) || []; } catch (error) { /* memory still works */ }
-    const items = new Map(stored.map((item) => [item.id, item]));
-    for (const item of this.memory.values()) items.set(item.id, item);
-    return [...items.values()].sort((a, b) => b.ts - a.ts);
-  },
-  remove(id) {
-    this.memory.delete(id);
-    return this.run("readwrite", (os) => (os ? os.delete(id) : undefined));
-  },
-  clear() {
-    this.memory.clear();
-    return this.run("readwrite", (os) => (os ? os.clear() : undefined));
-  },
-};
-
 // Requests travel as webxdc updates (e-mails); answers can arrive minutes later or after the app was closed.
 const STALE_MS = 45 * 60 * 1000;
 const UPDATE_MAX = 126000; // webxdc caps one update at 128000 bytes
@@ -932,3 +872,23 @@ function mailBody(href) {
   const match = /[?&]body=([^&]*)/.exec(href);
   return match ? decodeURIComponent(match[1]) : "";
 }
+
+// Shared file selection and MIME helpers; no local archive or join engine.
+const MIME = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska", mp3: "audio/mpeg", m4a: "audio/mp4",
+  opus: "audio/ogg", ogg: "audio/ogg", wav: "audio/wav", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp",
+  pdf: "application/pdf", zip: "application/zip", epub: "application/epub+zip", txt: "text/plain" };
+
+function mimeOf(name) {
+  return MIME[(name.split(".").pop() || "").toLowerCase()] || "application/octet-stream";
+}
+
+async function pickFiles(multiple = true) {
+  if (window.webxdc.importFiles) return window.webxdc.importFiles({ multiple });
+  return new Promise((resolve) => {
+    const input = h("input", { type: "file", multiple, style: "display:none", onchange: () => { resolve([...input.files]); input.remove(); } });
+    add(document.body, input);
+    input.click();
+  });
+}
+
+const extOf = name => (name.split(".").pop() || "").toLowerCase();

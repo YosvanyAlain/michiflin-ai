@@ -21,13 +21,7 @@ from . import book_library as books
 _SESSION_TTL = 600.0
 _MAX_SESSIONS = 32
 _MAX_SEEN_KEYS = 25_000
-_MAX_ALTERNATIVES = 4096
 _ACCEPTED = frozenset({'txt', 'epub', 'pdf'})
-_RETRYABLE = frozenset({
-    'source_not_found', 'network_timeout', 'network_unavailable', 'book_too_large',
-    'epub_structure', 'not_a_book_text', 'not_a_book_epub', 'not_a_book_pdf',
-    'no_readable_text', 'pdf_unavailable_or_limit', 'pdf_unreadable_pages',
-})
 
 
 class _Session:
@@ -44,8 +38,6 @@ class _Session:
 
 _sessions: dict[tuple[str, str], _Session] = {}
 _sessions_lock = threading.Lock()
-_alternatives: dict[tuple[str, str, str], tuple[float, list[dict]]] = {}
-_alternatives_lock = threading.Lock()
 
 
 def _session_key(scope: str, source: str, query: str, language: str, locale: str) -> tuple[str, str]:
@@ -80,56 +72,6 @@ def _restart(locale: str) -> dict:
                if locale == 'es' else
                'Pagination expired or is incomplete: in Settings clear only the library cache and search again; saved books are not deleted.')
     return {'books': [], 'page': 1, 'more': False, 'unavailable': [message], 'source_errors': {}, 'warnings': {}}
-
-
-def _remember_formats(scope: str, book: dict) -> None:
-    formats = []
-    for item in book.get('downloads', []):
-        if (isinstance(item, dict) and item.get('format') in _ACCEPTED and isinstance(item.get('url'), str)
-                and item['url'].startswith('https://')):
-            pair = {'url': item['url'], 'format': item['format']}
-            if pair not in formats:
-                formats.append(pair)
-    now = time.monotonic()
-    with _alternatives_lock:
-        for item in formats:
-            key = (scope, item['url'], item['format'])
-            choices = [other for other in formats if other != item and books.same_file_family(item['url'], other['url'])][:2]
-            previous = _alternatives.get(key)
-            if previous and now - previous[0] <= _SESSION_TTL and previous[1] != choices:
-                # An identical file URL was attributed to conflicting records.
-                # Do not guess which other edition to try.
-                choices = []
-            _alternatives[key] = (now, choices)
-        for key in list(_alternatives):
-            if now - _alternatives[key][0] > _SESSION_TTL:
-                _alternatives.pop(key, None)
-        while len(_alternatives) > _MAX_ALTERNATIVES:
-            _alternatives.pop(next(iter(_alternatives)))
-
-
-def reading_copy(scope: str, url: str, format: str, *, visual: bool = False) -> dict:
-    """Retry at most two public formats of this same previously shown record."""
-    try:
-        return books.reading_copy(url, format, visual=True) if visual else books.reading_copy(url, format)
-    except Exception as exc:
-        if books.failure_code(exc) not in _RETRYABLE:
-            raise
-        original = exc
-    with _alternatives_lock:
-        saved = _alternatives.get((scope, url, format))
-        choices = list(saved[1]) if saved and time.monotonic() - saved[0] <= _SESSION_TTL else []
-    last = original
-    for item in choices:
-        try:
-            return (books.reading_copy(item['url'], item['format'], visual=True) if visual
-                    else books.reading_copy(item['url'], item['format']))
-        except Exception as exc:
-            last = exc
-            # Never try another link around authorization, 403, 429, loans or DRM.
-            if books.failure_code(exc) not in _RETRYABLE:
-                raise
-    raise last
 
 
 def _supported(book: dict) -> dict | None:
@@ -226,7 +168,6 @@ def search(scope: str, source: str, query: str, page: int = 1, language: str = '
                     break
                 session.seen.update(tokens)
                 display.append(book)
-                _remember_formats(scope, book)
 
             notices = [_notice(name, raw.get('source_errors', {}).get(name, 'source_unavailable'), locale)
                        for name in raw.get('unavailable', [])]

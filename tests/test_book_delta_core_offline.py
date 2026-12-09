@@ -52,9 +52,9 @@ def test_actual_xdc_and_chunked_updates_round_trip_through_local_delta_core(tmp_
         message_id = rpc.send_msg(account, chat_id, MessageData(file=str(package), filename='synthetic.xdc', viewtype=Viewtype.WEBXDC))
         info = rpc.get_webxdc_info(account, message_id)
         assert info.send_update_max_size >= 128_000
-        encoded_asset = rpc.get_webxdc_blob(account, message_id, 'vendor/books/pdf.worker.min.mjs')
+        encoded_asset = rpc.get_webxdc_blob(account, message_id, 'books.js')
         asset = base64.b64decode(encoded_asset + '=' * (-len(encoded_asset) % 4), altchars=b'-_', validate=True)
-        assert asset == (miniapp.APP_DIR / 'vendor/books/pdf.worker.min.mjs').read_bytes()
+        assert asset == (miniapp.APP_DIR / 'books.js').read_bytes()
         raw = (b'Original synthetic data.\n' * 40_000)[:900_000]
         data = {'format': 'txt', 'data': base64.b64encode(raw).decode(), 'index': 0, 'count': 1}
         sizes = []

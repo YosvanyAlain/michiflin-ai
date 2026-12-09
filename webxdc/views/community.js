@@ -39,10 +39,28 @@ window.CommunityApp = (() => {
     const draftKey="help-group.draft", stored=store.get(draftKey,"");
     let draft=typeof stored==="string"?stored.slice(0,2000):"",nonce="",composer,input,send,context,counter;
     const btn=(label,glyph,fn,cls="hg-icon")=>h("button",{type:"button",class:cls,"aria-label":label,title:label,onclick:fn},glyph?icon(glyph):null,cls.includes("hg-text")?h("span",{},label):null);
+    const profileColors={teal:'#17877f',blue:'#337bc4',violet:'#8c62c4',rose:'#c4527b',amber:'#a57918',emerald:'#26835b',indigo:'#6b6bc0',slate:'#6b7c87',cyan:'#087e92',sky:'#237bac',purple:'#8851ac',fuchsia:'#ad3696',pink:'#bb467e',red:'#bb444a',orange:'#b56824',lime:'#71852b',green:'#428344',copper:'#a56b4e',ocean:'#237e82',plum:'#8c527e',berry:'#a34869',olive:'#74763c',graphite:'#63717d',sand:'#9b7950'};
+    const profileHex=value=>/^#[0-9a-f]{6}$/i.test(value||'')?value.toLowerCase():(profileColors[value]||profileColors.teal);
+    const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+    const luminance=values=>values.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+    function readableNameColor(value){
+      const probe=h('span',{style:'position:absolute;visibility:hidden;background:var(--surface)'});shell.append(probe);
+      const original=rgb(profileHex(value)),sample=getComputedStyle(probe).backgroundColor.match(/[\d.]+/g);probe.remove();
+      const dark=document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);
+      const background=sample&&sample.length>=3&&Number(sample[3]??1)>0?sample.slice(0,3).map(Number):(dark?[25,32,39]:[255,255,255]);
+      const lum=luminance(background),contrast=values=>{const l=luminance(values);return (Math.max(l,lum)+.05)/(Math.min(l,lum)+.05);};
+      let best=original;
+      for(let n=0;n<=20;n++){
+        const amount=n/20,target=lum>.18?0:255,candidate=original.map(v=>Math.round(v*(1-amount)+target*amount));
+        best=candidate;if(contrast(candidate)>=5.2)break;
+      }
+      return '#'+best.map(v=>v.toString(16).padStart(2,'0')).join('');
+    }
+    const nameStyle=color=>'color:'+readableNameColor(color);
     function avatar(p,large=false){
       const seed=/^[0-9a-f]{24}$/.test(p.avatar||"")?p.avatar:"1234567890abcdef12345678";
       const palette={teal:["#e3efed","#28615b"],blue:["#e5edf6","#355b85"],violet:["#eee8f5","#6b5186"],rose:["#f4e6ec","#8b5268"],amber:["#f2edde","#7b693a"],emerald:["#e4eee6","#3e6c4b"],indigo:["#e8e9f5","#555e91"],slate:["#e7ebee","#536473"]};
-      const [bg,ink]=palette[p.color]||palette.teal;
+      const custom=profileHex(p.color),[bg,ink]=palette[p.color]||[custom+'22',readableNameColor(custom)];
       const words=String(p.alias||"").normalize('NFC').match(/[\p{L}\p{N}]+/gu)||[];
       const initials=(words.length>1?Array.from(words[0])[0]+Array.from(words.at(-1))[0]:Array.from(words[0]||'').slice(0,2).join('')).toLocaleUpperCase(es?'es':'en')||'·';
       const box=h("span",{class:"hg-avatar hg-avatar-monogram"+(large?" hg-avatar-lg":""),"data-color":p.color||"teal","aria-hidden":"true"});
@@ -118,7 +136,7 @@ window.CommunityApp = (() => {
     }
     function reactionsNode(m){const row=h('div',{class:'hg-reactions'});for(const r of m.reactions||[])add(row,h('button',{type:'button',class:'hg-reaction'+(r.mine?' is-mine':''),'aria-pressed':r.mine,'aria-label':`${r.emoji} · ${r.count}`,onclick:()=>act({do:'react',id:m.id,emoji:r.emoji})},r.emoji,h('span',{},String(r.count))));return row;}
     function memberActions(p){
-      const body=h('div',{class:'hg-menu'},h('div',{class:'hg-profile-preview'},avatar(p,true),h('div',{},h('b',{'data-color':p.color,class:'hg-author'},p.alias),roleBadge(p))));
+      const body=h('div',{class:'hg-menu'},h('div',{class:'hg-profile-preview'},avatar(p,true),h('div',{},h('b',{'data-color':p.color,class:'hg-author',style:nameStyle(p.color)},p.alias),roleBadge(p))));
       const moderate=(label,action)=>btn(label,'shield',async()=>{if(await confirmBox(label,p.alias,label)){await act({do:'moderate',uid:p.uid,action});closeSheet();modal=false;}},'btn ghost hg-text');
       if((snap.staff||snap.admin)&&p.uid!==snap.me.uid&&p.role!=='admin'&&(snap.admin||p.role!=='moderator')){
         add(body,moderate(p.muted_until?say('Quitar silencio','Unmute'):say('Silenciar una hora','Mute for one hour'),p.muted_until?'unmute':'mute'),moderate(say('Expulsar del grupo','Remove from group'),'ban'));
@@ -131,7 +149,7 @@ window.CommunityApp = (() => {
       if(!data.reports.length)add(body,h('p',{class:'muted small'},say('Sin reportes pendientes.','No pending reports.')));
       for(const r of data.reports){const m=snap.messages.find(v=>v.id===r.id);add(body,h('div',{class:'card'},h('p',{},m?.text||say('Mensaje eliminado','Deleted message')),h('small',{},r.reason),btn(say('Revisado','Reviewed'),'check',async()=>{await act({do:'dismiss_report',id:r.id});moderationPanel();},'btn ghost hg-text')));}
       add(body,h('h3',{},say('Miembros restringidos','Restricted members')));
-      for(const p of data.restricted)add(body,h('div',{class:'hg-member'},avatar(p),h('b',{'data-color':p.color,class:'hg-author'},p.alias),btn(p.banned?say('Permitir regresar','Allow rejoining'):say('Quitar silencio','Unmute'),'check',async()=>{await act({do:'moderate',uid:p.uid,action:p.banned?'unban':'unmute'});moderationPanel();},'btn ghost hg-text')));
+      for(const p of data.restricted)add(body,h('div',{class:'hg-member'},avatar(p),h('b',{'data-color':p.color,class:'hg-author',style:nameStyle(p.color)},p.alias),btn(p.banned?say('Permitir regresar','Allow rejoining'):say('Quitar silencio','Unmute'),'check',async()=>{await act({do:'moderate',uid:p.uid,action:p.banned?'unban':'unmute'});moderationPanel();},'btn ghost hg-text')));
       sheet(say('Moderación','Moderation'),body);
     }
     async function markRead(){
@@ -141,13 +159,27 @@ window.CommunityApp = (() => {
     }
     function profileEditor(join=false){
       const me=snap.me||{},name=field({type:"text",maxlength:"48",value:me.alias||snap.default_name||"","aria-label":say("Nombre","Name")});
-      const colorNames={teal:say('Verde petróleo','Teal'),blue:say('Azul','Blue'),violet:say('Violeta','Violet'),rose:say('Rosa','Rose'),amber:say('Ámbar','Amber'),emerald:say('Esmeralda','Emerald'),indigo:say('Índigo','Indigo'),slate:say('Gris azulado','Slate')};
+      const colorNames={teal:say('Verde petróleo','Teal'),blue:say('Azul','Blue'),violet:say('Violeta','Violet'),rose:say('Rosa','Rose'),amber:say('Ámbar','Amber'),emerald:say('Esmeralda','Emerald'),indigo:say('Índigo','Indigo'),slate:say('Gris azulado','Slate'),cyan:say('Cian','Cyan'),sky:say('Azul cielo','Sky'),purple:say('Púrpura','Purple'),fuchsia:say('Fucsia','Fuchsia'),pink:say('Rosa intenso','Pink'),red:say('Rojo','Red'),orange:say('Naranja','Orange'),lime:say('Lima','Lime'),green:say('Verde','Green'),copper:say('Cobre','Copper'),ocean:say('Océano','Ocean'),plum:say('Ciruela','Plum'),berry:say('Frambuesa','Berry'),olive:say('Oliva','Olive'),graphite:say('Grafito','Graphite'),sand:say('Arena','Sand')};
       const color=h("select",{"aria-label":say("Color","Color")},...(snap.colors||[]).map(c=>h("option",{value:c,selected:c===(me.color||"teal")},colorNames[c]||c)));
-      const preview=h('div',{class:'hg-avatar-preview'}),draw=()=>fill(preview,avatar({...me,alias:name.value,color:color.value},true));
+      for(const key of Object.keys(profileColors))if(!Array.from(color.options).some(o=>o.value===key))color.append(h('option',{value:key},colorNames[key]||key));
+      if(!Array.from(color.options).some(o=>o.value===me.color)&&/^#[0-9a-f]{6}$/i.test(me.color||''))color.append(h('option',{value:me.color,selected:true},me.color));
+      color.classList.add('input','hg-color-select');
+      const preview=h('div',{class:'hg-avatar-preview'}),previewName=h('b',{class:'hg-author hg-preview-name'});
+      const swatches=h('div',{class:'hg-color-swatches',role:'group','aria-label':say('Paleta de colores','Color palette')});
+      const native=h('input',{type:'color',value:profileHex(color.value),'aria-label':say('Color personalizado','Custom color')});
+      const hex=field({type:'text',value:profileHex(color.value),maxlength:'7',spellcheck:false,'aria-label':say('Código hexadecimal','Hex color'),pattern:'#[0-9a-fA-F]{6}'});
+      const draw=()=>{
+        fill(preview,avatar({...me,alias:name.value,color:color.value},true));previewName.textContent=name.value||say('Tu nombre','Your name');previewName.style.color=readableNameColor(color.value);
+        native.value=profileHex(color.value);if(document.activeElement!==hex)hex.value=native.value;
+        swatches.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.value===color.value)));
+      };
+      const pick=value=>{if(!Array.from(color.options).some(o=>o.value===value))color.append(h('option',{value},value));color.value=value;hex.value=profileHex(value);hex.setCustomValidity('');draw();};
+      for(const [key,value]of Object.entries(profileColors))add(swatches,h('button',{type:'button',class:'hg-color-swatch',style:'--swatch:'+value,'data-value':key,'aria-label':(colorNames[key]||key)+' '+value,title:(colorNames[key]||key)+' '+value,'aria-pressed':String(key===color.value),onclick:()=>pick(key)},icon('check')));
+      native.addEventListener('input',()=>pick(native.value));hex.addEventListener('input',()=>{const valid=/^#[0-9a-f]{6}$/i.test(hex.value);hex.setCustomValidity(valid?'':say('Usa # y seis dígitos hexadecimales.','Use # and six hexadecimal digits.'));if(valid)pick(hex.value.toLowerCase());});
       name.addEventListener('input',draw);color.addEventListener('change',draw);draw();
-      const body=h('div',{class:'hg-profile'},h('div',{class:'hg-profile-preview'},preview,h('div',{},h('b',{},say('Tu identidad en el grupo','Your group identity')),h('p',{class:'muted small'},say('Personaliza tu nombre y color. Tus iniciales identificarán tus mensajes.','Choose your name and color. Your initials will identify your messages.')))),h('label',{},say('Nombre','Name'),name),h('label',{},say('Color del perfil','Profile color'),color));
+      const body=h('div',{class:'hg-profile'},h('div',{class:'hg-profile-preview'},preview,h('div',{},previewName,h('p',{class:'muted small'},say('Vista previa del nombre y las iniciales. El contraste se ajusta para facilitar la lectura.','Preview your name and initials. Contrast is adjusted for readability.')))),h('label',{},say('Nombre','Name'),name),h('label',{},say('Color del perfil','Profile color'),color),swatches,h('div',{class:'hg-color-custom'},h('label',{},say('Personalizado','Custom'),native),h('label',{},'HEX',hex)));
       const save=btn(say(join?'Unirme':'Guardar',join?'Join':'Save'),'check',async()=>{
-        if(!name.value.trim()){name.focus();return;}save.disabled=true;
+        if(!name.value.trim()){name.focus();return;}if(!hex.checkValidity()){hex.reportValidity();return;}save.disabled=true;
         const ok=await act({do:join?'join':'set_profile',alias:name.value,color:color.value});save.disabled=false;
         if(ok){if(!join){modal=false;closeSheet();}toast(say('Perfil guardado','Profile saved'),'ok');}
       },'btn primary hg-text');add(body,save);
@@ -156,7 +188,7 @@ window.CommunityApp = (() => {
     function members(){
       const body=h("div",{class:"hg-member-list"});
       const search=field({type:"search",placeholder:say("Buscar miembro","Find a member"),"aria-label":say("Buscar miembro","Find a member")});
-      const rows=h("div",{});const draw=()=>fill(rows,...snap.members.filter(p=>p.alias.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).map(p=>h("div",{class:"hg-member"},avatar(p),h("div",{},h("b",{"data-color":p.color,class:"hg-author"},p.alias),roleBadge(p),h("small",{class:"muted"},p.uid===snap.me.uid?say("Tú","You"):say("Miembro del grupo","Group member")),btn(say('Ver perfil','View profile'),'more',()=>memberActions(p))))));
+      const rows=h("div",{});const draw=()=>fill(rows,...snap.members.filter(p=>p.alias.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).map(p=>h("div",{class:"hg-member"},avatar(p),h("div",{},h("b",{"data-color":p.color,class:"hg-author",style:nameStyle(p.color)},p.alias),roleBadge(p),h("small",{class:"muted"},p.uid===snap.me.uid?say("Tú","You"):say("Miembro del grupo","Group member")),btn(say('Ver perfil','View profile'),'more',()=>memberActions(p))))));
       search.addEventListener("input",draw);add(body,search,rows);draw();sheet(say("Miembros","Members")+` · ${snap.members.length}`,body);
     }
     function groupMenu(){
@@ -166,12 +198,41 @@ window.CommunityApp = (() => {
       },"btn ghost hg-text hg-danger"));if(snap.staff||snap.admin)add(body,btn(say("Moderación","Moderation"),"shield",moderationPanel,"btn ghost hg-text"));sheet(say("Opciones del grupo","Group options"),body);
     }
     function focusMessage(id){
-      const target=Array.from(list.querySelectorAll("[data-id]")).find(el=>el.dataset.id===id);
-      if(target){target.scrollIntoView({block:"center",behavior:"smooth"});target.classList.add("hg-highlight");setTimeout(()=>target.classList.remove("hg-highlight"),1800);}
+      if(query){query='';const search=tools.querySelector('input');if(search)search.value='';paint(true);}
+      const target=Array.from(list.querySelectorAll('[data-id]')).find(el=>el.dataset.id===String(id));
+      if(!target){toast(say('Ese mensaje ya no está disponible.','That message is no longer available.'));return;}
+      // Scroll the conversation only: scrollIntoView also moves the entire miniapp on mobile.
+      const a=target.getBoundingClientRect(),b=list.getBoundingClientRect();
+      list.scrollTo({top:list.scrollTop+a.top-b.top-(list.clientHeight-a.height)/2,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+      target.classList.add('hg-highlight');setTimeout(()=>target.classList.remove('hg-highlight'),1800);
+    }
+    function replyTo(m){if(!input||sending)return;reply=m;editing=null;renderContext();input.focus({preventScroll:true});}
+    function bindReplySwipe(node,m){
+      if(m.uid===snap.me.uid)return;
+      let start=null,suppressUntil=0;
+      const reset=()=>{node.style.removeProperty('--hg-swipe');node.classList.remove('is-swiping');start=null;};
+      node.addEventListener('pointerdown',e=>{
+        if(!e.isPrimary||!['touch','pen'].includes(e.pointerType)||e.target.closest('button,a,input,textarea,audio,video')||String(window.getSelection()||''))return;
+        start={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,active:false};
+      });
+      node.addEventListener('pointermove',e=>{
+        if(!start||e.pointerId!==start.id)return;
+        const dx=e.clientX-start.x,dy=e.clientY-start.y;
+        if(!start.active&&Math.abs(dy)>12&&Math.abs(dy)>=Math.abs(dx)){reset();return;}
+        if(start.active||(dx>12&&dx>Math.abs(dy)*1.4)){
+          start.active=true;start.dx=Math.max(0,Math.min(82,dx));node.classList.add('is-swiping');node.style.setProperty('--hg-swipe',start.dx+'px');
+          if(!node.hasPointerCapture(e.pointerId))node.setPointerCapture(e.pointerId);
+          if(e.cancelable)e.preventDefault();
+        }
+      },{passive:false});
+      node.addEventListener('pointerup',e=>{if(!start||e.pointerId!==start.id)return;const ready=start.active&&start.dx>=56&&!String(window.getSelection()||'');reset();if(ready){suppressUntil=Date.now()+500;replyTo(m);}});
+      node.addEventListener('pointercancel',reset);
+      node.addEventListener('lostpointercapture',e=>{if(e.target===node)reset();});
+      node.addEventListener('click',e=>{if(Date.now()<suppressUntil){e.preventDefault();e.stopPropagation();}},true);
     }
     function messageMenu(m){
       const own=m.uid===snap.me.uid;
-      const body=h("div",{class:"hg-menu"},h("p",{class:"hg-menu-preview"},(m.text||m.poll?.question||m.attachment?.name||"").slice(0,180)),btn(say("Responder","Reply"),"reply",()=>{reply=m;editing=null;closeSheet();modal=false;renderContext();input.focus();},"btn ghost hg-text"),btn(say("Copiar texto","Copy text"),"copy",()=>{copyText(m.text);closeSheet();modal=false;},"btn ghost hg-text"));
+      const body=h("div",{class:"hg-menu"},h("p",{class:"hg-menu-preview"},(m.text||m.poll?.question||m.attachment?.name||"").slice(0,180)),btn(say("Responder","Reply"),"reply",()=>{closeSheet();modal=false;replyTo(m);},"btn ghost hg-text"),btn(say("Copiar texto","Copy text"),"copy",()=>{copyText(m.text);closeSheet();modal=false;},"btn ghost hg-text"));
       const reactionPicker=h('div',{class:'hg-reaction-picker'});
       for(const emoji of snap.reaction_options||['👍','❤️','😂','🎉','😮','🙏'])add(reactionPicker,h('button',{type:'button','aria-label':say('Reaccionar con ','React with ')+emoji,onclick:async()=>{if(await act({do:'react',id:m.id,emoji})){closeSheet();modal=false;}}},emoji));
       body.prepend(reactionPicker);
@@ -191,7 +252,7 @@ window.CommunityApp = (() => {
       if(!context)return;
       context.hidden=!reply&&!editing&&!pendingAttachment;
       fill(context);
-      if(reply||editing){const m=reply||editing;add(context,h("div",{},h("b",{},editing?say("Editando mensaje","Editing message"):say("Respuesta a ","Reply to ")+m.author.alias),h("small",{},m.text.slice(0,120))),btn(say("Cancelar","Cancel"),"close",()=>{if(editing)input.value=draft;reply=null;editing=null;renderContext();}));}
+      if(reply||editing){const m=reply||editing;add(context,h("div",{},h("b",{},editing?say("Editando mensaje","Editing message"):say("Respuesta a ","Reply to ")+m.author.alias),h("small",{},(m.text||m.poll?.question||m.attachment?.name||"").slice(0,120))),btn(say("Cancelar","Cancel"),"close",()=>{if(editing)input.value=draft;reply=null;editing=null;renderContext();}));}
       if(pendingAttachment)add(context,h('div',{},h('b',{},say('Adjunto listo','Attachment ready')),h('small',{},pendingAttachment.name)),btn(say('Quitar adjunto','Remove attachment'),'close',()=>{pendingAttachment=null;renderContext();}));
       counter.textContent=`${input.value.length} / 2000`;counter.hidden=input.value.length<1600;
       send.disabled=sending||(!input.value.trim()&&(!pendingAttachment||!!editing))||!!(snap.me?.muted_until&&!snap.staff&&!snap.admin);
@@ -245,7 +306,7 @@ window.CommunityApp = (() => {
         btn(say("Buscar mensajes","Search messages"),"search",()=>{tools.hidden=!tools.hidden;if(!tools.hidden)tools.querySelector("input").focus();}),btn(say("Miembros","Members"),"users",members),btn(say("Mi perfil","My profile"),"user",()=>profileEditor()),btn(say("Opciones","Options"),"more",groupMenu));
       if(!tools.firstChild){const search=field({type:"search",placeholder:say("Buscar en la conversación","Search conversation"),"aria-label":say("Buscar en la conversación","Search conversation")});search.addEventListener("input",()=>{query=search.value;paint(true);});add(tools,search,btn(say("Cerrar búsqueda","Close search"),"close",()=>{search.value="";query="";tools.hidden=true;paint(true);}));}
       const pin=(snap.messages||[]).find(m=>m.id===snap.pinned);pinned.hidden=!pin;
-      if(pin)fill(pinned,btn(say("Mensaje fijado","Pinned message"),"pin",()=>focusMessage(pin.id),"hg-pin-target hg-text"),h("span",{},(pin.text||pin.poll?.question||pin.attachment?.name||"").slice(0,120)));
+      if(pin)fill(pinned,h('button',{type:'button',class:'hg-pin-target hg-text',onclick:()=>focusMessage(pin.id),'aria-label':say('Ir al mensaje fijado','Go to pinned message')},icon('pin'),h('span',{},h('b',{},say('Mensaje fijado','Pinned message')),h('span',{class:'hg-pin-preview'},pin.text||pin.poll?.question||pin.attachment?.name||''))));
       const fingerprint=JSON.stringify([snap.seq,snap.members,snap.messages,query]);if(!force&&fingerprint===last)return;
       const nextMessageSeq=Math.max(0,...snap.messages.map(m=>m.seq)),hasNewMessages=nextMessageSeq>latestMessageSeq;latestMessageSeq=nextMessageSeq;
       const initial=!last,atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<90,position=list.scrollTop;last=fingerprint;
@@ -255,10 +316,11 @@ window.CommunityApp = (() => {
         if(day!==previousDay)nodes.push(h("div",{class:"hg-date"},h("span",{},day)));
         const quoted=(snap.messages||[]).find(v=>v.id===m.reply_to);
         const quote=m.reply_to?h("button",{class:"hg-quote",type:"button",onclick:()=>focusMessage(m.reply_to)},h("b",{},quoted?.author.alias||say("Mensaje eliminado","Deleted message")),h("span",{},(quoted?.text||quoted?.poll?.question||quoted?.attachment?.name||"—").slice(0,140))):null;
-        nodes.push(h("article",{class:"hg-message"+(own?" is-mine":"")+(grouped?" is-grouped":""),"data-id":m.id},avatar(m.author),h("div",{class:"hg-bubble"},!grouped?h("div",{class:"hg-author-line"},h("b",{class:"hg-author","data-color":m.author.color},m.author.alias),roleBadge(m.author)):null,quote,m.text?messageText(m.text):null,m.poll?pollNode(m):null,m.attachment?attachmentNode(m.attachment):null,reactionsNode(m),h("div",{class:"hg-message-meta"},own&&m.read_count?h("small",{class:"hg-read",title:say("Leído por ","Read by ")+m.read_count},icon("check"),String(m.read_count)):null,m.edited_at?h("small",{},say("editado","edited")):null,h("time",{datetime:new Date(m.at*1000).toISOString()},fmtTime(m.at)),btn(say("Acciones del mensaje","Message actions"),"more",()=>messageMenu(m))))));previous=m;previousDay=day;
+        nodes.push(h("article",{class:"hg-message"+(own?" is-mine":"")+(grouped?" is-grouped":""),"data-id":m.id},avatar(m.author),h("div",{class:"hg-bubble"},!grouped?h("div",{class:"hg-author-line"},h("b",{class:"hg-author","data-color":m.author.color,style:nameStyle(m.author.color)},m.author.alias),roleBadge(m.author)):null,quote,m.text?messageText(m.text):null,m.poll?pollNode(m):null,m.attachment?attachmentNode(m.attachment):null,reactionsNode(m),h("div",{class:"hg-message-meta"},own&&m.read_count?h("small",{class:"hg-read",title:say("Leído por ","Read by ")+m.read_count},icon("check"),String(m.read_count)):null,m.edited_at?h("small",{},say("editado","edited")):null,h("time",{datetime:new Date(m.at*1000).toISOString()},fmtTime(m.at)),btn(say("Acciones del mensaje","Message actions"),"more",()=>messageMenu(m))))));previous=m;previousDay=day;
       }
       if(!nodes.length)nodes.push(h("div",{class:"hg-empty"},icon(query?"search":"chatDots"),h("b",{},query?say("Sin resultados","No results"):say("Empieza la conversación","Start the conversation")),h("p",{},query?say("Prueba otras palabras.","Try other words."):say("Un saludo puede ser el comienzo de una buena ayuda.","A hello can be the start of something helpful."))));
       fill(list,...nodes);
+      list.querySelectorAll('.hg-message[data-id]').forEach(node=>{const message=snap.messages.find(m=>m.id===node.dataset.id);if(message)bindReplySwipe(node,message);});
       if(initial||scrollBottom||atBottom){list.scrollTop=list.scrollHeight;jump.hidden=true;}else{list.scrollTop=position;if(!query&&hasNewMessages)jump.hidden=false;}
       renderContext();setTimeout(markRead,400);
     }

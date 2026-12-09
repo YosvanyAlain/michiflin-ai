@@ -26,8 +26,8 @@ var TOUR_STEPS = [
   {
     icon: "book",
     tone: "book",
-    es: ["Biblioteca PDF, Comunidad y Utilidades", "Descarga libros libres en PDF (o EPUB/TXT) con lector offline integrado, usa 12 utilidades sin conexión y entra si deseas a la Comunidad privada por alias (cero correos visibles)."],
-    en: ["PDF Library, Community & Utilities", "Download open books as PDF (or EPUB/TXT) with the built-in offline reader, use 12 offline utilities, and optionally join the alias-only private Community (no emails visible)."],
+    es: ["Biblioteca PDF, Comunidad y Utilidades", "Descarga libros libres en PDF (o EPUB/TXT) como archivos para abrir con otra aplicación, usa 12 utilidades sin conexión y entra si deseas a la Comunidad privada por alias (cero correos visibles)."],
+    en: ["PDF Library, Community & Utilities", "Download open books as PDF (or EPUB/TXT) as files for an external reader, use 12 offline utilities, and optionally join the alias-only private Community (no emails visible)."],
   },
   {
     icon: "settings",

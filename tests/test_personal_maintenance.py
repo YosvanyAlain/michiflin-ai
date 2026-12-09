@@ -342,17 +342,21 @@ class Isolated(unittest.TestCase):
                 wire = json.dumps({"payload": item}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 self.assertLess(len(wire), 128_000)
 
-    def test_generated_miniapp_image_is_jpeg_at_most_1024_pixels(self):
-        from PIL import Image
-        source = io.BytesIO()
-        Image.new("RGB", (2400, 1300), (70, 90, 130)).save(source, "PNG")
-        generated = images.ImageResult(data=source.getvalue(), source="Synthetic")
-        with mock.patch.object(images, "generate", return_value=generated), mock.patch.object(miniapp, "models_view", return_value={}):
-            response = miniapp.op_image(7, {"prompt": "synthetic image"}, "en")
-        self.assertEqual(response["mime"], "image/jpeg")
-        with Image.open(io.BytesIO(base64.b64decode(response["b64"]))) as result:
-            self.assertEqual(result.format, "JPEG")
-            self.assertLessEqual(max(result.size), 1024)
+    def test_generated_image_is_sent_as_attachment_not_webxdc_preview(self):
+        generated = images.ImageResult(data=b"\x89PNG\r\n\x1a\nsynthetic", source="Synthetic")
+        sent=[]
+        def send(chat_id,text,**kwargs):
+            self.assertEqual(chat_id,7)
+            sent.append(Path(kwargs["file"]).read_bytes())
+            self.assertEqual(kwargs["viewtype"],"Image")
+            return 123
+        with mock.patch.object(images,"generate",return_value=generated), mock.patch.object(miniapp,"models_view",return_value={}), mock.patch.object(chat,"send",side_effect=send):
+            response=miniapp.op_image(7,{"prompt":"synthetic image"},"en")
+        self.assertEqual(sent,[generated.data])
+        self.assertTrue(response["sent"])
+        self.assertEqual(response["message_id"],123)
+        self.assertNotIn("b64",response)
+        self.assertNotIn("mime",response)
 
     def test_paid_request_is_not_replayed_after_unknown_restart(self):
         with mock.patch.object(miniapp, "_admit", return_value="lost"), \

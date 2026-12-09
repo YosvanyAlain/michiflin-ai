@@ -10,7 +10,7 @@ import unicodedata
 from . import config, state
 from .util import clean_filename
 
-COLORS = ('teal', 'blue', 'violet', 'rose', 'amber', 'emerald', 'indigo', 'slate')
+COLORS = ('teal', 'blue', 'violet', 'rose', 'amber', 'emerald', 'indigo', 'slate', 'cyan', 'sky', 'purple', 'fuchsia', 'pink', 'red', 'orange', 'lime', 'green', 'copper', 'ocean', 'plum', 'berry', 'olive', 'graphite', 'sand')
 AVATAR_STYLES = ('portrait', 'orbit', 'prism')
 REACTIONS = ('👍', '❤️', '😂', '🎉', '😮', '🙏')
 MAX_ATTACHMENT = 256 * 1024
@@ -127,7 +127,9 @@ def handle(address, args, locale='es', display_name=''):
             alias = name(args.get('alias') or (me or {}).get('alias') or display_name or ('Miembro' if locale != 'en' else 'Member'))
             color = args.get('color', (me or {}).get('color', 'teal'))
             style = args.get('avatar_style', (me or {}).get('avatar_style', 'portrait'))
-            if color not in COLORS or style not in AVATAR_STYLES:
+            if isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+                color = color.lower()
+            if (not isinstance(color, str) or (color not in COLORS and not re.fullmatch(r'#[0-9a-f]{6}', color))) or style not in AVATAR_STYLES:
                 fail('Estilo de perfil inválido.', 'Invalid profile style.')
             seed = args.get('avatar_seed', '')
             if seed and (not isinstance(seed, str) or not re.fullmatch('[0-9a-f]{24}', seed) or any(p['avatar'] == seed and p['uid'] != uid for p in members.values())):

@@ -182,43 +182,10 @@ def test_standard_public_download_interstitial_follows_only_the_exact_same_file(
     assert request.call_count == 2 and request.call_args_list[1].args[1].endswith('?source=download')
 
 
-def test_web_search_paginates_candidates_and_does_not_claim_html_is_a_book(monkeypatch):
-    from types import SimpleNamespace
-    results = [SimpleNamespace(title=f'Python tutorial {n}', url=f'https://example.org/python-{n}', snippet='') for n in range(25)]
-    monkeypatch.setattr(books.tools, 'search', lambda *_args, **_kwargs: results)
-    pages = [books._search('web', 'tutorial de python', page, '') for page in (1, 2, 3)]
-    assert [len(rows) for rows, _ in pages] == [12, 12, 1]
-    assert [more for _, more in pages] == [True, True, False]
-    assert all(item['verification'] == 'candidate' and item['downloads'][0]['format'] == 'auto' for item in pages[0][0])
-    monkeypatch.setattr(books, '_fetch', lambda *_args: (b'<html><main>One page<script>hidden()</script></main></html>', 'text/html'))
-    result = books.reading_copy('https://example.org/page', 'auto')
-    assert result['scope'] == 'page' and result['complete'] is False
-    assert result['text'] == 'One page' and 'hidden' not in result['text']
 
 
-def test_download_rejects_fake_formats_and_login_html(monkeypatch):
-    monkeypatch.setattr(books, '_fetch', lambda *_args: (b'<html><main>Catalogue page</main></html>', 'text/html'))
-    for format, code in [('txt', 'not_a_book_text'), ('pdf', 'not_a_book_pdf'), ('epub', 'not_a_book_epub')]:
-        with pytest.raises(books.BookError, match=code):
-            books.reading_copy('https://example.org/file', format)
-    monkeypatch.setattr(books, '_fetch', lambda *_args: (b'<html><form><input type="password"></form></html>', 'text/html'))
-    with pytest.raises(books.BookError, match='source_auth_required'):
-        books.reading_copy('https://example.org/login', 'auto')
 
 
-def test_encrypted_or_unreadable_pdf_is_not_saved_as_complete(monkeypatch):
-    from pypdf import PdfWriter
-    writer = PdfWriter()
-    writer.add_blank_page(300, 300)
-    blank = io.BytesIO(); writer.write(blank)
-    monkeypatch.setattr(books, '_fetch', lambda *_args: (blank.getvalue(), 'application/pdf'))
-    with pytest.raises(books.BookError, match='pdf_unreadable_pages'):
-        books.reading_copy('https://example.org/scan.pdf', 'pdf')
-    writer.encrypt('fixture')
-    encrypted = io.BytesIO(); writer.write(encrypted)
-    monkeypatch.setattr(books, '_fetch', lambda *_args: (encrypted.getvalue(), 'application/pdf'))
-    with pytest.raises(books.BookError, match='protected_book'):
-        books.reading_copy('https://example.org/protected.pdf', 'pdf')
 
 
 def test_tutorial_query_does_not_treat_comedy_scripts_as_programming(monkeypatch):

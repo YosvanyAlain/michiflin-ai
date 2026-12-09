@@ -42,7 +42,7 @@ def test_two_chat_responses_are_not_both_marked_read_at_once(engine):
         assert errors == []
 
 
-def test_two_gallery_errors_are_opened_individually():
+def test_two_image_errors_are_opened_individually():
     with browser_fixture('es', {'width': 390, 'height': 844}, engine='webkit', touch=True) as (page, errors):
         page.wait_for_function('cache.at > 0')
         page.evaluate("""() => {window.__delay=60000;go('images');createImage('Primera imagen sintética');

@@ -51,29 +51,6 @@ def install_books(page):
     }''')
 
 
-@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
-def test_books_download_only_compact_and_reopen_with_fresh_search(engine):
-    with browser_fixture('es', {'width': 390, 'height': 844}, engine=engine) as (page, errors):
-        install_books(page)
-        page.get_by_text('Libro descargable', exact=True).wait_for()
-        assert page.get_by_text('Solo préstamo', exact=True).count() == 0
-        assert page.locator('.book-cover').bounding_box()['width'] <= 100
-        page.evaluate("go('home');go('books',{q:'libro'})")
-        page.get_by_text('Libro descargable', exact=True).wait_for()
-        assert page.evaluate("bookCalls.filter(x=>x.do==='search').length") == 2
-        page.locator('.book-actions button').first.click()
-        page.get_by_role('button', name='Guardado', exact=True).wait_for()
-        page.locator('[data-key="saved"]').click()
-        page.get_by_role('heading', name='Libro descargable', exact=True).wait_for()
-        page.locator('.book-options > summary').click()
-        page.get_by_role('button', name='Exportar original', exact=True).wait_for()
-        assert page.get_by_role('button', name='Abrir', exact=True).count() == 0
-        assert page.evaluate('''async () => {
-          const books = await BookShelf.all();
-          return books.length === 1 && books[0].original_format === 'txt' &&
-            await books[0].original.text() === 'Texto completo.';
-        }''')
-        assert errors == []
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'webkit'])

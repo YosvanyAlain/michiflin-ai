@@ -16,7 +16,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from unittest import mock
 
-from michiflin import access, admin, chat, config, miniapp, queue, state
+from michiflin import __version__, access, admin, chat, config, miniapp, queue, state
 
 try:
     from playwright.sync_api import sync_playwright
@@ -120,8 +120,7 @@ BRIDGE = r"""
       case "music_item": return { id: "album-1", title: "Licensed jazz", creator: "Artist", license: "CC BY https://creativecommons.org/publicdomain/mark/1.0/",
         page: "https://archive.org/details/album-1", files: [{ title: "Jazz track", format: "VBR MP3", size: 12345,
           url: "https://archive.org/download/album-1/track.mp3" }] };
-      case "image": return { prompt: request.args.prompt, source: "OVH test", model: "ovh:sdxl", mime: "image/png",
-        b64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" };
+      case "image": return { sent: true, message_id: 123, source: "OVH test", model: "ovh:sdxl" };
       case "translate": return { text: "translated smoke test", detected: "en" };
       case "tool": return { text: "smoke test result" };
       case "ask": return window.__fixtureAskResult || { text: "SIMULATED agent answer [S1]", sig: "Mock model" };
@@ -354,8 +353,8 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 return future
 
         owner, epoch = "owner@example.org", "fixture-epoch"
-        old_build = app_compat.stable_v19_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES)
-        self.assertTrue(old_build)
+        old_build = "retired001"  # Retired reader package can explicitly request reinstall.
+        self.assertEqual(app_compat.stable_v19_build(epoch, str(miniapp.APP_DIR), miniapp.APP_FILES), "")
         entry = {"chat": 7, "addr": owner, "build": old_build, "epoch": epoch,
                  "locale": "es", "sent": time.time(), "serial": 0, "access_session": ""}
         original_entry = copy.deepcopy(entry)
@@ -401,10 +400,10 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             ):
                 stack.enter_context(mock.patch.object(obj, name, value))
             with browser_fixture("es", {"width": 390, "height": 844}, engine="webkit", touch=True,
-                                 legacy_package="stable", delivery_handler=delivery_handler) as (page, errors):
+                                 delivery_handler=delivery_handler) as (page, errors):
                 self.assertEqual(sent, [])  # opening and hello are not consent
-                page.evaluate("go('settings',{section:'support'})")
-                request = page.get_by_role("button", name="Pedir app nueva", exact=True)
+                page.evaluate("go('settings',{section:'support'}); add(document.querySelector('#view'),syncTools())")
+                request = page.get_by_role("button", name="Pedir app nueva", exact=True).last
                 request.tap()
                 page.get_by_text(page.evaluate("t('reinstall_body')"), exact=False).wait_for()
                 self.assertEqual(sent, [])
@@ -1343,16 +1342,16 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 page.get_by_role("tab", name="Con IA / API" if language == "es" else "With AI / API").click()
                 page.locator("#view textarea").fill("a red sailboat")
                 page.get_by_role("button", name="Crear imagen" if language == "es" else "Create image").click()
-                page.locator(".chat-image img").wait_for(state="visible")
+                page.get_by_text("Imagen enviada al chat de DeltaChat." if language=="es" else "Image sent to your DeltaChat chat.",exact=True).first.wait_for(state="visible")
                 self.assertTrue(page.get_by_text("OVH test", exact=False).first.is_visible())
                 image_request = page.evaluate("window.__sentUpdates.filter(x => x.payload?.op === 'image').at(-1).payload.args")
                 self.assertEqual(image_request["prompt"], "a red sailboat")
-                self.assertTrue(page.evaluate("messages('smart_agent').some(m => m.imageId)"))
-                self.assertTrue(page.evaluate("(async () => !!(await media.get(messages('smart_agent').find(m => m.imageId).imageId)))()"))
+                self.assertTrue(page.evaluate("messages('smart_agent').some(m => m.imageRequest && !m.pending)"))
+                self.assertTrue(page.evaluate("typeof media === 'undefined' && !messages('smart_agent').some(m => m.imageId)"))
                 screenshot_if_requested(page, language + "-chat-image")
                 page.evaluate("go('chat', {space:'other:model'})")
                 self.assertEqual(page.get_by_text("a red sailboat", exact=True).count(), 0)
-                self.assertTrue(page.evaluate("messages('smart_agent').some(m => m.imageId)"))
+                self.assertTrue(page.evaluate("messages('smart_agent').some(m => m.imageRequest && !m.pending)"))
                 self.assertEqual(errors, [])
 
     def test_personal_api_webcrypto_real_backend_synthetic_provider_bilingual(self) -> None:
@@ -1496,7 +1495,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                     # chromium-headless-shell even when the full browser is absent.
                     browser = playwright.chromium.launch(args=["--no-sandbox"])
                     page = browser.new_page(viewport={"width": 390, "height": 844})
-                    page.add_init_script("localStorage.setItem('mf.tour_done','true');localStorage.setItem('mf.changelog.seen',JSON.stringify('6.2.3:v19'))")
+                    page.add_init_script("localStorage.setItem('mf.tour_done','true');localStorage.setItem('mf.changelog.seen',JSON.stringify('" + __version__ + ":v19'))")
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(f"http://127.0.0.1:{server.server_port}/index.html", wait_until="domcontentloaded")
                     page.wait_for_function("document.querySelector('#title')?.textContent.length > 0", timeout=15000)

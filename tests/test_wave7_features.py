@@ -131,81 +131,25 @@ def test_settings_changelog_and_upgraded_help_search():
         assert errors == []
 
 
-def test_books_pdf_default_no_regional_chips_and_inapp_pdf_txt_reader():
-    pdf_bytes = _minimal_pdf_bytes()
-    pdf_meta = {
-        "b64": base64.b64encode(pdf_bytes).decode("ascii"),
-        "size": len(pdf_bytes),
-        "sha": hashlib.sha256(pdf_bytes).hexdigest(),
-    }
-    txt_bytes = "Capítulo 1\n\nÉrase una vez un lector sin conexión en Michiflin AI.".encode("utf-8")
-    txt_meta = {
-        "b64": base64.b64encode(txt_bytes).decode("ascii"),
-        "size": len(txt_bytes),
-        "sha": hashlib.sha256(txt_bytes).hexdigest(),
-    }
+def test_books_catalogue_preserves_all_formats_and_delivers_to_chat_without_reader():
     with browser_fixture("es", {"width": 390, "height": 844}) as (page, errors):
-        page.evaluate("go('books')")
-        page.locator(".book-search-panel").wait_for(state="visible")
-        # No regional/default topic chips at all
-        assert page.locator(".book-topics").count() == 0
-        panel_text = page.locator(".book-search-panel").inner_text()
-        for banned in ("Historia de Cuba", "José Martí", "Don Quijote"):
-            assert banned not in panel_text
-        # Format picker defaults to PDF
-        fmt_val = page.locator("select[aria-label='Formato preferido']").input_value()
-        assert fmt_val == "pdf"
-        # Mock mixed catalogue search (PDF + EPUB + TXT)
-        page.evaluate("""({pdfMeta, txtMeta}) => {
-          const origCall = bridge.call.bind(bridge);
-          bridge.call = async (op, args) => {
-            if (op === 'books' && args.do === 'search') {
-              return {
-                books: [
-                  { id: 'b-epub', title: 'Novela Solo EPUB', authors: ['Autor E'], source: 'gutenberg', year: 1920,
-                    downloads: [{ format: 'epub', url: 'https://example.org/e.epub' }] },
-                  { id: 'b-pdf', title: 'Manual Abierto PDF', authors: ['Autor P'], source: 'openalex', year: 2025,
-                    downloads: [
-                      { format: 'txt', url: 'https://example.org/p.txt' },
-                      { format: 'pdf', url: 'https://example.org/p.pdf' },
-                    ] },
-                  { id: 'b-txt', title: 'Cuento Solo TXT', authors: ['Autor T'], source: 'gutenberg', year: 1910,
-                    downloads: [{ format: 'txt', url: 'https://example.org/t.txt' }] },
-                ],
-                more: false, unavailable: []
-              };
-            }
-            if (op === 'books' && args.do === 'original_start') {
-              const m = args.format === 'pdf' ? pdfMeta : txtMeta;
-              return { transfer: 'tx-' + args.format, format: args.format, size: m.size, sha256: m.sha, count: 1, index: 0, data: m.b64 };
-            }
-            if (op === 'books' && args.do === 'original_close') return { ok: true };
-            return origCall(op, args);
-          };
-        }""", {"pdfMeta": pdf_meta, "txtMeta": txt_meta})
-        page.locator(".book-search-row input[type='search']").fill("test")
-        page.locator(".book-search-row .btn.primary").click()
-        # Only PDF shown by default + 1-tap toggle for the 2 EPUB/TXT books
-        page.get_by_text("Manual Abierto PDF", exact=True).wait_for()
-        assert page.get_by_text("Novela Solo EPUB", exact=True).count() == 0
-        assert page.locator(".book-alt-fmt-btn").is_visible()
-        # Download PDF book (PDF is preselected in picker!)
-        page.locator(".book-card .book-actions .btn.primary").first.click()
-        page.get_by_role("button", name="Guardado", exact=True).wait_for(timeout=10000)
-        # Switch filter to TXT -> shows TXT book, download it too
-        page.locator("select[aria-label='Formato preferido']").select_option("txt")
-        page.get_by_text("Cuento Solo TXT", exact=True).wait_for()
-        page.locator(".book-card").filter(has_text="Cuento Solo TXT").locator(".book-actions .btn.primary").click()
-        page.locator(".book-card").filter(has_text="Cuento Solo TXT").get_by_role("button", name="Guardado", exact=True).wait_for(timeout=10000)
-        # Open Mi biblioteca -> tap Leer on PDF -> renders PDF.js canvas + supports tones
-        page.locator('[data-key="saved"]').click()
-        page.locator(".book-card").filter(has_text="Manual Abierto PDF").get_by_role("button", name="Leer", exact=True).click()
-        page.locator(".book-pdf-canvas").wait_for(state="visible", timeout=15000)
-        page.wait_for_function("() => { const c = document.querySelector('.book-pdf-canvas'); return c && c.width > 50 && c.height > 50; }", timeout=15000)
-        assert "Página 1 / 2" in page.locator(".book-file-page").inner_text()
-        # Return to library & open TXT in built-in reader
-        page.get_by_role("button", name="Mi biblioteca").click()
-        page.locator(".book-card").filter(has_text="Cuento Solo TXT").get_by_role("button", name="Leer", exact=True).click()
-        page.locator(".book-reading").wait_for(state="visible", timeout=5000)
-        assert "lector sin conexión" in page.locator(".book-reading").inner_text()
-        assert errors == []
+        page.evaluate("""()=>{
+          const original=bridge.call.bind(bridge);window.bookActions=[];
+          bridge.call=async(op,args,opts)=>{
+            if(op==='books')return {books:[{id:'mixed',title:'Manual abierto',authors:['Autor'],downloads:[
+              {format:'pdf',url:'https://example.org/book.pdf'},{format:'epub',url:'https://example.org/book.epub'},{format:'txt',url:'https://example.org/book.txt'}]}],more:false};
+            if(op==='action'){bookActions.push(args);return {jobs:[],message:'Queued'};}
+            return original(op,args,opts);
+          };go('books');
+        }""")
+        page.get_by_role('searchbox').fill('Manual')
+        page.locator('form button[type=submit]').click()
+        page.get_by_role('heading',name='Manual abierto',exact=True).wait_for()
+        assert page.locator('.book-topics,.book-reader,.book-pdf-canvas,.book-reading').count()==0
+        formats=page.get_by_role('combobox',name='Formato de descarga')
+        assert formats.locator('option').all_text_contents()==['PDF','EPUB','TXT']
+        page.get_by_role('button',name='Recibir archivo',exact=True).click()
+        page.wait_for_function('bookActions.length===1')
+        assert page.evaluate("bookActions[0].delivery==='chat' && bookActions[0].book_format==='pdf'")
+        assert page.evaluate('(async()=> (await BookShelf.all()).length)()')==0
+        assert errors==[]
