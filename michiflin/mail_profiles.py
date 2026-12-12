@@ -99,6 +99,25 @@ def profile_for(address: str, raw: str | None = None) -> DeliveryProfile | None:
     return profiles.get(normalized)
 
 
+# ETECSA publishes 25 MB per complete incoming/outgoing message and 100 MB
+# mailbox storage: https://www.etecsa.cu/en/node/679 . Decimal MB is the
+# conservative interpretation. Do not confuse a mailbox quota with an attachment
+# ceiling. Reserve room for MIME headers, signatures, and two encoding layers.
+NAUTA_MESSAGE_BYTES = 25_000_000
+NAUTA_SAFE_PART_MB = 10
+
+
+def estimated_message_bytes(payload_bytes: int) -> int:
+    """Conservative planning bound, not a measurement of a live SMTP message."""
+    if type(payload_bytes) is not int or payload_bytes < 0:
+        raise ValueError("invalid attachment size")
+    size = payload_bytes
+    for _ in range(2):
+        encoded = 4 * ((size + 2) // 3)
+        size = encoded + 2 * ((encoded + 75) // 76)
+    return size + config.MIB
+
+
 def effective_settings(address: str, settings: dict[str, int], raw: str | None = None) -> dict[str, int]:
     """Respect selected part size and apply verified stricter bounds."""
     result = {key: int(value) for key, value in settings.items()}
@@ -107,6 +126,12 @@ def effective_settings(address: str, settings: dict[str, int], raw: str | None =
         value = result.get(name)
         if value is not None and not minimum <= value <= maximum:
             raise ValueError(f"effective {name} must be in {minimum}..{maximum}")
+    if small_mailbox(address):
+        result["part_mb"] = min(result.get("part_mb", NAUTA_SAFE_PART_MB), NAUTA_SAFE_PART_MB)
+        # One attachment per explicit continuation limits accumulation. This is
+        # not a claim that the remote inbox is empty or has a free-space API.
+        result["batch"] = 1
+        result["delay"] = max(result.get("delay", 0), 60)
     profile = profile_for(address, raw)
     if not profile or not profile.verified:
         return result
@@ -125,7 +150,7 @@ def effective_settings(address: str, settings: dict[str, int], raw: str | None =
 
 def part_limit_bytes(address: str, raw: str | None = None) -> int | None:
     """Current built-in or verified ceiling for one part, or None when none is configured."""
-    ceilings: list[int] = []
+    ceilings: list[int] = [NAUTA_SAFE_PART_MB] if small_mailbox(address) else []
     profile = profile_for(address, raw)
     if profile and profile.verified and profile.safe_part_mb is not None:
         ceilings.append(profile.safe_part_mb)
@@ -133,5 +158,5 @@ def part_limit_bytes(address: str, raw: str | None = None) -> int | None:
 
 
 def default_part_mb(address: str) -> int:
-    """Domain-specific default; a personal preference may override it."""
+    """Domain-specific default; effective_settings also enforces provider ceilings."""
     return 10 if small_mailbox(address) else max(1, min(100, int(config.DEFAULTS["part_mb"])))

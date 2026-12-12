@@ -1620,18 +1620,19 @@ class NavigationAndReactionTests(Base):
         self.assertEqual(mail_profiles.effective_settings("user@example.org", base,
                          json.dumps({"user@example.org": {"verified": False, "safe_part_mb": 1}})), base)
 
-    def test_mailbox_defaults_are_separate_from_selected_size(self) -> None:
+    def test_mailbox_defaults_cannot_override_nauta_safe_ceiling(self) -> None:
         from michiflin import mail_profiles
         self.assertEqual(mail_profiles.default_part_mb("synthetic@nauta.cu"), 10)
         settings = {"part_mb": 50}
-        self.assertEqual(mail_profiles.effective_settings("synthetic@nauta.cu", settings)["part_mb"], 50)
-        self.assertIsNone(mail_profiles.part_limit_bytes("synthetic@nauta.cu"))
+        self.assertEqual(mail_profiles.effective_settings("synthetic@nauta.cu", settings)["part_mb"], 10)
+        self.assertEqual(mail_profiles.part_limit_bytes("synthetic@nauta.cu"), 10 * config.MIB)
         self.assertNotEqual(mail_profiles.default_part_mb("person@notnauta.cu.evil"), 10)
 
     def test_provider_size_rejection_downshifts_only_before_any_part_is_delivered(self) -> None:
         job = {"id": "79", "locale": "en", "part_mb": 20, "sent": 0, "size_retry_count": 0}
         with mock.patch.object(queue, "update", side_effect=lambda target, **values: target.update(values)), \
                 mock.patch.object(queue, "_status"), mock.patch.object(queue, "_notify"), \
+                mock.patch.object(queue, "_retain_repack_source", return_value=True), \
                 mock.patch.object(queue._wake, "set"):
             self.assertTrue(queue._retry_with_smaller_parts(job, "SMTP 552 5.3.4 message size exceeds maximum"))
             self.assertEqual(job["part_mb"], 15)

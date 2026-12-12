@@ -589,6 +589,12 @@ def _segments(named: Path, out: Path, job: dict[str, Any], part_bytes: int,
                     piece.replace(target)
                 piece.unlink(missing_ok=True)
                 final.append(target)
+            # Metadata tagging can grow a segment beyond the checked input size.
+            # Fall back to exact raw pieces rather than hand RPC an oversized file.
+            if any(path.stat().st_size > part_bytes for path in final):
+                for path in final:
+                    path.unlink(missing_ok=True)
+                return []
             return final
         seconds *= part_bytes / biggest * 0.9
     for item in out.glob("seg*"):
@@ -883,6 +889,19 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
             return
         _prepare_link(job, source, size, digest, lambda: interrupted() or bool(job.get("hold")))
         return
+    # Re-evaluate current provider ceilings for persisted work before splitting;
+    # an old preference or restored queue must not preserve an unsafe part size.
+    safe_delivery = mail_profiles.effective_settings(str(job.get("addr") or ""), {
+        "part_mb": int(job["part_mb"]),
+        "batch": int(job.get("delivery_batch", state.setting("batch"))),
+        "delay": int(job.get("delivery_delay", state.setting("delay"))),
+        "daily_cap_mb": int(job.get("delivery_daily_cap_mb", state.setting("daily_cap_mb"))),
+    })
+    if int(job.get("sent") or 0) and safe_delivery["part_mb"] < int(job["part_mb"]):
+        update(job, status="queued", hold=True, error="mailbox_limit_changed")
+        return  # never repartition a partially delivered series into duplicates
+    update(job, part_mb=safe_delivery["part_mb"], delivery_batch=safe_delivery["batch"],
+           delivery_delay=safe_delivery["delay"], delivery_daily_cap_mb=safe_delivery["daily_cap_mb"])
     previous = job.get("sha")
     sent_before = int(job.get("sent") or 0)
     update(job, status="packing", size=size, progress=size, source_complete_sha=digest)
@@ -915,10 +934,10 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
     part_sha = [_sha256(path, interrupted) for path in parts] if len(parts) > 1 else []
     _checkpoint(interrupted)
     update(job, sha=digest, parts=len(parts), part_files=[str(path) for path in parts], todo=todo, status=next_status, restart_note=note,
-           part_sha=part_sha, source_complete="", source_complete_size=0, source_complete_sha="",
+           part_sha=part_sha, source_complete=source.name, source_complete_size=size, source_complete_sha=digest,
            part_sizes=[path.stat().st_size for path in parts] if len(parts) > 1 else [])
-    # These are redundant links/copies only after the new parts were persisted.
-    shutil.rmtree(work, ignore_errors=True)
+    # Keep the verified original until confirmed completion. A size rejection
+    # must repack locally, not fetch a mutable/challenge-protected source again.
     shutil.rmtree(folder(job) / "named", ignore_errors=True)
     if note:
         _notify(job, tr(job.get("locale", "es"), f"♻️ #{job['id']}: la fuente cambió tras el reinicio; se reenvía desde la parte 1.",
@@ -1180,15 +1199,63 @@ def _size_rejection(error: str) -> bool:
     ))
 
 
+def _retain_repack_source(job: dict[str, Any]) -> bool:
+    """Recover only an exact, hashed original; never join playable segments by guessing."""
+    base = folder(job)
+    if base.is_symlink() or any((base / name).is_symlink() for name in ("src", "parts", "named")):
+        return False
+    expected = int(job.get("size") or 0)
+    digest = str(job.get("sha") or "")
+    if expected <= 0 or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return False
+    work = base / "src"
+    name = str(job.get("source_complete") or "")
+    original = work / name if name and Path(name).name == name else None
+    candidates = [original] if original is not None else []
+    paths = job.get("part_files") or []
+    if len(paths) == 1:
+        part = Path(paths[0])
+        if part.resolve().parent == (base / "parts").resolve():
+            candidates.append(part)
+    for source in candidates:
+        if source.is_symlink() or not source.is_file() or source.stat().st_size != expected:
+            continue
+        if _sha256(source) != digest:
+            continue
+        work.mkdir(parents=True, exist_ok=True)
+        target = work / ("download.bin" if job.get("kind") == "file" else "media" + source.suffix)
+        if target != source:
+            if target.exists() or target.is_symlink():
+                return False
+            try:
+                os.link(source, target)
+            except OSError:
+                _copy_source(source, target, None)
+        update(job, source_complete=target.name, source_complete_size=expected, source_complete_sha=digest)
+        return True
+    return False
+
+
 def _retry_with_smaller_parts(job: dict[str, Any], error: str) -> bool:
-    """Redownload and repack once after a clear size rejection; never duplicate delivered pieces."""
+    """Repack a retained original after a definite size rejection, never redownload blindly."""
     current = int(job.get("part_mb") or 0)
     attempts = int(job.get("size_retry_count") or 0)
     if not _size_rejection(error) or current <= 1 or int(job.get("sent") or 0) or attempts >= 10:
         return False
     next_size = max(1, current * 3 // 4)
+    limit = mail_profiles.part_limit_bytes(str(job.get("addr") or ""))
+    if limit is not None:
+        next_size = min(next_size, max(1, limit // MIB))
     if next_size >= current:
         return False
+    if not _retain_repack_source(job):
+        update(job, hold=True, error="source_preservation")
+        notice = tr(job.get("locale", "es"),
+                    "⚠️ El mensaje fue rechazado por tamaño. No queda un original local verificado para dividirlo; el trabajo se pausó sin descargar ni reenviar automáticamente.",
+                    "⚠️ The message was rejected for size. No verified local original remains to split; the job was held without automatically downloading or resending.")
+        _status(job, notice, timer=False)
+        _notify(job, notice)
+        return True
     update(job, part_mb=next_size, size_retry_count=attempts + 1, status="queued", hold=False,
            send_requested=True, not_before=0, parts=0, todo=[], part_files=[], part_sha=[], part_sizes=[],
            sha="", sent=0, messages=[], retries=0, error="message_too_large")
@@ -1244,6 +1311,8 @@ def _send_one(job: dict[str, Any]) -> None:
         size = path.stat().st_size
         limit = mail_profiles.part_limit_bytes(str(job.get("addr") or ""))
         if limit is not None and size > limit:
+            if mail_profiles.small_mailbox(str(job.get("addr") or "")) and _retry_with_smaller_parts(job, "message too large"):
+                return  # reject locally before handing an oversized part to RPC
             already_blocked = bool(job.get("profile_blocked"))
             update(job, hold=True, profile_blocked=True)
             if not already_blocked:
