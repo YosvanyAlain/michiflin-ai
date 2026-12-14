@@ -67,3 +67,15 @@ def test_network_check_does_not_use_direct_without_proxy(dynamic):
     get.assert_not_called()
     assert result['status']=='not_configured' and not result['warp_verified']
     assert not any(k in result for k in ['ip','proxy','url','cookies'])
+
+
+def test_admin_response_exposes_policy_and_network(dynamic):
+    dynamic.setattr(chat,'sender',lambda:'owner@example.org')
+    dynamic.setattr(miniapp.perf,'snapshot',lambda:{})
+    dynamic.setattr(miniapp.usage,'report',lambda *args:{})
+    dynamic.setattr(admin,'snapshot',lambda:{'users':[]})
+    response=miniapp.op_admin(11,{},'es')
+    assert response['transfer_limits']['enabled'] is True
+    assert 'warp_verified' in response['network_status']
+    saved=miniapp.op_admin(11,{'do':'transfer_limits','values':{'user_upload_mb':700}},'es')
+    assert saved['transfer_limits']['settings']['user_upload_mb']==700

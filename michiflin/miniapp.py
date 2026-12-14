@@ -2940,6 +2940,9 @@ def op_admin(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         result = perf.bench()
         message = tr(locale, "Ya hay una prueba en marcha.", "A test is already running.") if result.get("busy") else tr(locale, "Prueba terminada.", "Test finished.")
     snap = admin.snapshot()
+    from . import transfer_limits, network_status
+    snap["transfer_limits"] = transfer_limits.snapshot(chat.sender())
+    snap["network_status"] = network_status.snapshot()
     addresses = [str(item.get("address") or "") for item in (snap.get("users") or [])]
     return snap | {"usage": usage.report(addresses), "perf": perf.snapshot(), "maintenance_notice": maintenance.get(), "message": message.replace("🔄 ", "").replace("⚠️ ", "")}
 
