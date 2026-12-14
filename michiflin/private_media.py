@@ -187,7 +187,8 @@ def download(url: str, storage: dict[str, Any], folder: Path, kind: str, quality
     limit = min(8_000_000_000, config.MAX_FILE_BYTES * 2 + 80_000_000)
     try:
         with sandbox.BrowserProcess("media_worker.py", max_bytes=limit, lifetime=1200) as worker:
-            maximum = _disk_limit(worker.root, folder)
+            from .media import download_maximum
+            maximum = min(_disk_limit(worker.root, folder), download_maximum())
             _send_input(worker, {"operation": "download", "url": url, "storage": storage, "kind": kind,
                                  "quality": quality, "audio_format": audio_format,
                                  "max_bytes": maximum, "max_minutes": config.MAX_MEDIA_MINUTES})

@@ -61,7 +61,16 @@ def test_saved_originals_survive_reload_and_export_without_parsing(engine):
     payload=b'%PDF-1.7\nsynthetic original; must never be parsed or rendered\n'
     with browser_fixture('es',{'width':390,'height':844},engine=engine) as (page,errors):
         page.evaluate("go('books')")
-        page.locator('.book-file-input').set_input_files({'name':'sample.pdf','mimeType':'application/pdf','buffer':payload})
+        assert page.locator('input[type=file]').count() == 0
+        page.evaluate("""async values => {
+          const bytes=new Uint8Array(values).buffer;
+          const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+          const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('michiflin-reading-library-v1',2);r.onsuccess=()=>resolve(r.result);r.onerror=reject;});
+          await new Promise((resolve,reject)=>{const tx=db.transaction(['books','originals'],'readwrite');
+            tx.objectStore('books').put({id:'legacy-fixture',title:'sample',authors:[],original_name:'sample.pdf',original_format:'pdf',original_sha256:sha,original_available:true});
+            tx.objectStore('originals').put(bytes,'legacy-fixture');tx.oncomplete=resolve;tx.onerror=reject;});
+          db.close();BookShelf.mount(document.getElementById('view'));
+        }""",list(payload))
         page.wait_for_function("document.body.textContent.includes('1 archivos guardados.')")
         assert page.evaluate("(async()=> (await BookShelf.all())[0].original_sha256)()") == hashlib.sha256(payload).hexdigest()
         page.reload()

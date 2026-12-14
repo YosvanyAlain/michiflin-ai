@@ -863,8 +863,9 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
     else:
         source = candidate
         if source is None:
-            source = media.download(job["url"], work, job["kind"], int(job["quality"]), job.get("audio_format", "m4a"),
-                                    lambda done, total: progress(done, total), interrupted)
+            with media.bounded_download(maximum):
+                source = media.download(job["url"], work, job["kind"], int(job["quality"]), job.get("audio_format", "m4a"),
+                                        lambda done, total: progress(done, total), interrupted)
             if source.parent != work:
                 raise ValueError("media_error")
             update(job, source_complete=source.name, source_complete_size=source.stat().st_size, source_complete_sha="")

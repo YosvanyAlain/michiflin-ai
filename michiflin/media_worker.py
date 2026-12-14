@@ -163,9 +163,12 @@ def main() -> int:
     if maximum < 1 or maximum > 20_000_000_000:
         raise ValueError("limit")
     last = [0.0]
+    received: dict[str, int] = {}
     def progress(value: dict[str, Any]) -> None:
-        done = int(value.get("downloaded_bytes") or 0)
-        if done > maximum:
+        done = max(0, int(value.get("downloaded_bytes") or 0))
+        key = str(value.get("filename") or value.get("tmpfilename") or "stream")
+        received[key] = max(received.get(key, 0), done)
+        if sum(received.values()) > maximum:
             raise ValueError("too large")
         if value.get("status") == "downloading" and time.monotonic() - last[0] > 1:
             last[0] = time.monotonic()
@@ -186,7 +189,9 @@ def main() -> int:
     with yt_dlp.YoutubeDL(options) as client:
         client.download([url])
     results = [item for item in Path("/work").glob("media.*") if re.fullmatch(r"media\.[a-zA-Z0-9]{1,8}", item.name)
-               and item.is_file() and item.stat().st_size <= maximum]
+               and item.is_file()]
+    if any(item.stat().st_size > maximum for item in results):
+        raise ValueError("too large")
     if not results:
         raise ValueError("media_error")
     result = max(results, key=lambda item: item.stat().st_size)

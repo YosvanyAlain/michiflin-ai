@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import contextvars
+from contextlib import contextmanager
 import logging
 import os
 import re
@@ -146,6 +148,26 @@ YOUTUBE = re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$", r
 # Fallback clients for streams YouTube refuses (HTTP 403 / SABR-only formats).
 YOUTUBE_CLIENTS = ("", "android", "web_embedded")
 FINAL_ERRORS = {"private", "unavailable", "geo", "unsupported", "too_large", "disk_full", "ffmpeg_missing", "rate_limited", "audio_encoding"}
+
+_download_ceiling = contextvars.ContextVar("media_download_ceiling", default=None)
+
+
+def download_maximum() -> int:
+    value = _download_ceiling.get()
+    return min(config.MAX_FILE_BYTES, value) if value is not None else config.MAX_FILE_BYTES
+
+
+@contextmanager
+def bounded_download(maximum: int):
+    """Trusted per-task ceiling, isolated between concurrent worker threads."""
+    if type(maximum) is not int or maximum <= 0:
+        raise ValueError("too_large")
+    token = _download_ceiling.set(min(maximum, download_maximum()))
+    try:
+        yield
+    finally:
+        _download_ceiling.reset(token)
+
 
 def _options(proxy: str = "") -> dict[str, Any]:
     options: dict[str, Any] = {
@@ -310,7 +332,7 @@ def error_code(exc: Exception | None) -> str:
         return "geo"
     if "unsupported url" in text:
         return "unsupported"
-    if "too large" in text or "max_filesize" in text or "file is larger" in text:
+    if "too large" in text or re.search(r"\btoo_large\b", text) or "max_filesize" in text or "file is larger" in text:
         return "too_large"
     return "media_error"
 
@@ -377,14 +399,14 @@ def ensure_audio_quality(source: Path, quality: int, audio_format: str,
                 raise ValueError("audio_encoding")
             if shutil.disk_usage(source.parent).free < config.MIN_FREE_DISK_BYTES:
                 raise ValueError("disk_full")
-            if target.exists() and target.stat().st_size > config.MAX_FILE_BYTES:
+            if target.exists() and target.stat().st_size > download_maximum():
                 raise ValueError("too_large")
             time.sleep(0.1)
         if stop and stop():
             raise InterruptedError()
         if process.returncode or not target.exists() or not target.stat().st_size:
             raise ValueError("audio_encoding")
-        if target.stat().st_size > config.MAX_FILE_BYTES:
+        if target.stat().st_size > download_maximum():
             raise ValueError("too_large")
         return target
     except BaseException:
@@ -409,13 +431,24 @@ def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
     storage = private_media.storage_for(url)
     if storage is not None:
         result = private_media.download(url, storage, folder, kind, quality, audio_format, progress, stop)
+        if result.stat().st_size > download_maximum():
+            raise ValueError("too_large")
         return ensure_audio_quality(result, quality, audio_format, stop) if kind == "audio" else result
 
+    maximum = download_maximum()
+    received: dict[str, int] = {}
     last_disk_check = [0.0]
     def hook(data: dict[str, Any]) -> None:
         if stop and stop():
             raise yt_dlp.utils.DownloadCancelled()
-        if data.get("status") == "downloading":
+        if data.get("status") in {"downloading", "finished"}:
+            done = max(0, int(data.get("downloaded_bytes") or 0))
+            key = str(data.get("filename") or data.get("tmpfilename") or "stream")
+            received[key] = max(received.get(key, 0), done)
+            # Unknown/incorrect estimates and separate video+audio streams must
+            # not bypass the destination ceiling while bytes are arriving.
+            if sum(received.values()) > maximum:
+                raise ValueError("too_large")
             now = time.monotonic()
             if now - last_disk_check[0] >= 1:
                 last_disk_check[0] = now
@@ -438,15 +471,16 @@ def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
             identity = "\0".join((url, kind, str(quality), audio_format, route, client))
             attempt = folder / (".resume-" + hashlib.sha256(identity.encode()).hexdigest()[:20])
             attempt.mkdir(parents=True, exist_ok=True)
+            received.clear()  # each route/client selects its own independent streams
             try:
-                gateway_limit = max(1_000_000_000, config.MAX_FILE_BYTES * 3 + 100_000_000)
+                gateway_limit = max(80_000_000, maximum * 3 + 100_000_000)
                 with egress.EgressProxy(upstream=route, max_bytes=gateway_limit, allow_http=True) as gateway:
                     options = _options(gateway.url)
                     options.update({
                         "outtmpl": str(attempt / "media.%(ext)s"),
                         "progress_hooks": [hook],
                         "continuedl": True,
-                        "max_filesize": config.MAX_FILE_BYTES,
+                        "max_filesize": maximum,
                         "socket_timeout": 90,
                     })
                     if client:
@@ -462,6 +496,8 @@ def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
                             and re.fullmatch(r"media\.[a-zA-Z0-9]{1,8}", item.name)]
                 if produced:
                     source = max(produced, key=lambda item: item.stat().st_size)
+                    if source.stat().st_size > maximum:
+                        raise ValueError("too_large")
                     target = folder / ("media-result-" + os.urandom(8).hex() + source.suffix.lower())
                     # A new name avoids overwriting any previously recovered source.
                     os.replace(source, target)

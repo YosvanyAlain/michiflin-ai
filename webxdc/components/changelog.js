@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.4";
+var APP_VERSION = "6.2.5";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,6 +14,14 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
+{
+  "scope": "bot", "version": "6.2.5", "miniapp": "v19", "date": "2026-12-03", "audience": "public",
+  "headline": {"es": "Descargas más controladas y biblioteca simplificada", "en": "Better bounded downloads and a simpler library"},
+  "items": [
+    {"kind": "improved", "audience": "public", "es": "Las descargas comprueban el tamaño durante la transferencia, incluso cuando la estimación inicial no está disponible.", "en": "Downloads check their size during transfer, even when the initial estimate is unavailable."},
+    {"kind": "fixed", "audience": "public", "es": "Biblioteca sin importación desde el explorador de archivos. Se conservan la búsqueda, el envío de libros al chat y los archivos guardados anteriormente.", "en": "Library without file-picker imports. Search, book delivery to chat and previously saved files are preserved."}
+  ]
+},
 {
   "scope": "bot",
   "version": "6.2.4",

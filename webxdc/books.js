@@ -128,38 +128,6 @@ window.BookShelf = (() => {
       );
     } else throw Error("Original unavailable");
   }
-  async function importFile(file) {
-    const format = extOf(file.name);
-    if (!mime[format] || !file.size || file.size > 40 * 1024 * 1024)
-      throw Error("PDF / EPUB / TXT, max. 40 MB");
-    const bytes = await file.arrayBuffer(),
-      sha = await digest(bytes),
-      id = "file:" + sha;
-    const existing = await allMeta();
-    if (existing.some((x) => x.id === id)) return;
-    if (existing.length >= 40) throw Error("Library limit: 40");
-    const book = {
-      id,
-      title: file.name.replace(/\.[^.]+$/, ""),
-      authors: [],
-      original_name: file.name,
-      original_format: format,
-      original_sha256: sha,
-      original_available: true,
-    };
-    const db = await database();
-    try {
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(["books", "originals"], "readwrite");
-        tx.objectStore("books").put(book);
-        tx.objectStore("originals").put(bytes, id);
-        tx.oncomplete = resolve;
-        tx.onerror = tx.onabort = () => reject(Error("storage"));
-      });
-    } finally {
-      db.close();
-    }
-  }
   async function removeBook(id) {
     const db = await database();
     try {
@@ -456,6 +424,7 @@ window.BookShelf = (() => {
       try {
         const books = await allMeta();
         fill(savedShelf);
+        saved.hidden = books.length === 0;
         savedStatus.textContent = say(
           `${books.length} archivos guardados.`,
           `${books.length} saved files.`,
@@ -512,26 +481,8 @@ window.BookShelf = (() => {
         report(error);
       }
     }
-    const fileInput = h("input", {
-      class: "book-file-input",
-      type: "file",
-      accept: ".pdf,.epub,.txt",
-      multiple: true,
-      "aria-label": say("Importar libros", "Import books"),
-      onchange: async () => {
-        try {
-          for (const file of fileInput.files) await importFile(file);
-          await refreshSaved();
-        } catch (error) {
-          report(error);
-        } finally {
-          fileInput.value = "";
-        }
-      },
-    });
     const saved = card(
       h("h2", {}, say("Mi biblioteca", "My library")),
-      fileInput,
       savedStatus,
       savedShelf,
     );
@@ -570,5 +521,5 @@ window.BookShelf = (() => {
     );
     invalidate();
   }
-  return { mount, leave, all: allMeta, importFile, exportBook, removeBook };
+  return { mount, leave, all: allMeta, exportBook, removeBook };
 })();
