@@ -238,6 +238,7 @@ def private_dir(path: Path) -> Path:
 
 
 # Storage and host-saturation limits (shared across all users; disk space is checked live).
+MEDIA_PUBLIC_FIRST = env("MEDIA_PUBLIC_FIRST", "0") == "1"
 TRANSFER_DYNAMIC_LIMITS = env("TRANSFER_DYNAMIC_LIMITS", "0") == "1"
 MAX_FILE_BYTES = env_int("MAX_FILE_MB", 1024) * MIB
 MAX_QUEUE_BYTES = env_int("MAX_QUEUE_MB", 4096) * MIB

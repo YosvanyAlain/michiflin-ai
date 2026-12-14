@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 from . import config, egress, net
 
 log = logging.getLogger("michiflin")
+_public_attempt = contextvars.ContextVar("media_public_attempt", default=False)
 
 # yt-dlp costs ~35 MiB of resident memory and ~140 ms of import time, and a bot
 # can run for days without a single download, so it is loaded on first real use.
@@ -121,7 +122,7 @@ def supported(url: str) -> bool:
 
 def _cookies() -> str:
     global _cookie_file
-    if not config.YTDLP_COOKIES:
+    if _public_attempt.get() or not config.YTDLP_COOKIES:
         return ""
     # A single configured cookie jar is never shared with other contacts.
     try:
@@ -233,7 +234,7 @@ def _estimates(info: dict[str, Any]) -> tuple[dict[int, int], dict[int, int], in
     return video_sizes, audio_sizes, max_height
 
 
-def inspect(url: str) -> MediaInfo:
+def _inspect(url: str) -> MediaInfo:
     # yt-dlp can make its own HTTP requests; never let a user-supplied URL
     # point at loopback, private, link-local, or cloud-metadata addresses.
     url = net.validate_public_url(url)
@@ -244,7 +245,7 @@ def inspect(url: str) -> MediaInfo:
     # A saved browser state is never exposed to the regular shared process or
     # another user: inspect it in a network-isolated worker for this sender.
     from . import private_media
-    storage = private_media.storage_for(url)
+    storage = None if _public_attempt.get() else private_media.storage_for(url)
     if storage is not None:
         info = private_media.inspect(url, storage)
     else:
@@ -418,7 +419,7 @@ def ensure_audio_quality(source: Path, quality: int, audio_format: str,
         raise
 
 
-def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
+def _download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
              progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None) -> Path:
     if stop and stop():
         raise InterruptedError()
@@ -429,7 +430,7 @@ def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
         raise ValueError("unsupported")
     folder.mkdir(parents=True, exist_ok=True)
     from . import private_media
-    storage = private_media.storage_for(url)
+    storage = None if _public_attempt.get() else private_media.storage_for(url)
     if storage is not None:
         result = private_media.download(url, storage, folder, kind, quality, audio_format, progress, stop)
         if result.stat().st_size > download_maximum():
@@ -516,6 +517,39 @@ def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
                     # Do not try a different route or client after an explicit challenge.
                     raise ValueError(code) from None
     raise ValueError(error_code(last))
+
+
+def _with_session_fallback(url: str, operation: Callable[[], Any]) -> Any:
+    # Only an explicitly deployed policy changes the historical private-first
+    # behavior. Credentials stay scoped to the requesting identity, not a pool.
+    if not config.MEDIA_PUBLIC_FIRST or not YOUTUBE.search(urlparse(url).hostname or ''):
+        return operation()
+    failure = 'bot_check'
+    token = _public_attempt.set(True)
+    try:
+        try:
+            return operation()
+        except ValueError as exc:
+            failure = error_code(exc)
+            if failure not in {'bot_check', 'private', 'http_forbidden', 'format_unavailable'}:
+                raise
+    finally:
+        _public_attempt.reset(token)
+    from . import private_media
+    if private_media.storage_for(url) is None:
+        raise ValueError(failure)
+    # One authenticated attempt. No identity rotation, no retry on rate limits,
+    # and no quota/cancellation/disk errors are retried with credentials.
+    return operation()
+
+
+def inspect(url: str) -> MediaInfo:
+    return _with_session_fallback(url, lambda: _inspect(url))
+
+
+def download(url: str, folder: Path, kind: str, quality: int, audio_format: str,
+             progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None) -> Path:
+    return _with_session_fallback(url, lambda: _download(url, folder, kind, quality, audio_format, progress, stop))
 
 
 def describe_error(code: str, locale: str) -> str:

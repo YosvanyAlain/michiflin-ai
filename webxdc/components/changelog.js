@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.6";
+var APP_VERSION = "6.2.7";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,6 +14,7 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
+{"scope":"bot","version":"6.2.7","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Administración compacta y navegación estable","en":"Compact administration and stable navigation"},"items":[{"kind":"improved","audience":"public","es":"Directorios con búsqueda y páginas, tarjetas compactas y secciones organizadas para móvil y escritorio.","en":"Searchable, paginated directories, compact cards and organized mobile and desktop sections."},{"kind":"fixed","audience":"public","es":"Desplazamiento más estable y mejor ajuste de pestañas en pantallas estrechas.","en":"More stable scrolling and better tab sizing on narrow displays."}]},
 {"scope":"bot","version":"6.2.6","miniapp":"v19","date":"2026-12-03","audience":"public",
 "headline":{"es":"Más control de descargas desde Administración","en":"More download controls in Administration"},
 "items":[{"kind":"new","audience":"public","es":"Límites de descarga por rol y reserva de disco ajustables desde Administración.","en":"Role-based download limits and disk reserves adjustable in Administration."},

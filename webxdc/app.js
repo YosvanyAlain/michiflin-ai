@@ -4718,7 +4718,13 @@ async function adminOp(box, args, confirmText) {
   try {
     const data = await bridge.call("admin", args);
     memo.set("admin{}", data);
-    if (box.isConnected) drawAdmin(box, data);
+    if (box.isConnected) {
+      const scroll=document.getElementById('view'), top=scroll ? scroll.scrollTop : 0;
+      const expanded=new Map([...box.querySelectorAll('details')].map(el=>[el.querySelector('summary')?.textContent,el.open]));
+      drawAdmin(box, data);
+      for(const el of box.querySelectorAll('details')) if(expanded.has(el.querySelector('summary')?.textContent)) el.open=expanded.get(el.querySelector('summary')?.textContent);
+      if(scroll) scroll.scrollTop=top;
+    }
     if (data.message) toast(data.message, "ok");
   } catch (error) {
     // Administration actions can have taken effect even if the reply was lost.
@@ -5104,7 +5110,7 @@ function usageSection(box, usage, privateMode = false, preserveHistory = false) 
             icon(limited ? "play" : "pause"), limited ? t("usage_unlimit") : t("usage_limit"))));
     });
 
-    fill(listWrap, ...(rows.length ? rows : [h("p", { class: "empty small" }, t(q ? "usage_none_filter" : "usage_none"))]));
+    fill(listWrap, rows.length ? adminDirectory(rows, node => node, node => node.textContent) : h("p", { class: "empty small" }, t(q ? "usage_none_filter" : "usage_none")));
   };
 
   let toolbar = null;
@@ -5363,17 +5369,35 @@ function transferLimitsSection(box, data) {
     h('button',{class:'btn',onclick:()=>adminOp(box,{do:'network_check'})},say('Comprobar WARP','Check WARP')));
 }
 
+// Bounded directories avoid nested scrolling and keep controls reachable.
+function adminDirectory(items, render, key = item => String(item.address || item)) {
+  let page = 0, query = '';
+  const size = 6, list = h('div', {class:'admin-person-grid'}), tools = h('div', {class:'admin-page-tools'});
+  const search = field({type:'search', placeholder:lang()==='en'?'Find a person':'Buscar persona', 'aria-label':lang()==='en'?'Find a person':'Buscar persona'});
+  const paint = () => {
+    const filtered = items.filter(item => key(item).toLocaleLowerCase().includes(query));
+    const pages = Math.max(1,Math.ceil(filtered.length/size)); page=Math.min(page,pages-1);
+    fill(list,...filtered.slice(page*size,(page+1)*size).map(render));
+    const prev=h('button',{type:'button',class:'btn small ghost',disabled:!page,onclick:()=>{page--;paint();}},lang()==='en'?'Previous':'Anterior');
+    const next=h('button',{type:'button',class:'btn small ghost',disabled:page>=pages-1,onclick:()=>{page++;paint();}},lang()==='en'?'Next':'Siguiente');
+    fill(tools,prev,h('small',{'aria-live':'polite'},`${page+1} / ${pages} · ${filtered.length}`),next);
+  };
+  search.addEventListener('input',()=>{query=search.value.trim().toLocaleLowerCase();page=0;paint();});
+  paint();return h('div',{class:'admin-directory'},items.length>size?search:null,list,tools);
+}
+
 function drawAdmin(box, data) {
+  box.classList.add('admin-dashboard');
   const address = field({ type: "email", placeholder: t("admin_address") });
   const person = (entry, ...tools) => h("div", { class: "list-row" }, icon("user"),
     h("span", { class: "grow" }, h("b", { class: "clamp1" }, entry.address), entry.sub ? h("small", { class: "muted" }, entry.sub) : null), ...tools);
   const foldCard = (iconName, title, meta, body) =>
-    h("details", { class: "card admin-fold" },
+    h("details", { class: "card admin-fold", open: title===t('admin_nav_access') || title===t('admin_nav_notice') },
       h("summary", {}, icon(iconName), h("b", { class: "grow" }, title),
         meta ? h("small", { class: "muted admin-fold-meta" }, meta) : null, icon("down", "caret")),
       h("div", { class: "admin-fold-body stack" }, body));
   const jump = (targetId, label) => h("button", { type: "button", class: "chip action admin-jump",
-    onclick: () => { const el = box.querySelector(`#${targetId}`); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } }, label);
+    onclick: () => { const el = box.querySelector(`#${targetId}`); if (el) { for(let parent=el.parentElement;parent;parent=parent.parentElement) if(parent.tagName==='DETAILS') parent.open=true; el.scrollIntoView({ behavior: "smooth", block: "start", inline:'nearest' }); } } }, label);
   const accessWrap = h("div", { id: "admin-sec-access", class: "stack" },
     ownerAccessSection(box, data),
     data.owner_admin ? inviteLinkSection(box) : null,
@@ -5403,19 +5427,22 @@ function drawAdmin(box, data) {
         h("span", { class: `badge admin-state-pill ${statusTone}` }, t(statusKey))),
       iconButton("refresh", t("refresh"), () => adminOp(box, {}))),
     navBar,
-    accessWrap,
-    noticeWrap,
-    sysWrap,
+    h('div',{class:'admin-overview'},
+      statTile('users', t('admin_users'), String((data.users||[]).length)),
+      statTile('shield', t('admin_attempts'), String((data.attempts||[]).length))),
+    foldCard('shield',t('admin_nav_access'),'',accessWrap),
+    foldCard('bell',t('admin_nav_notice'),'',noticeWrap),
+    sysWrap ? foldCard('rates',t('admin_nav_system'),'',sysWrap) : null,
     section(t(data.private_mode ? "admin_owner" : "admin_users"),
       data.private_mode ? h("p", { class: "note" }, icon("shield"), t(data.invite_auto_access ? "admin_invite_private_note" : "admin_private_note")) : null,
       data.email_key_recovery ? h("p", { class: "note warn", role: "status" }, icon("alert"), t(data.invite_auto_access ? "admin_invite_recovery_warning" : "admin_email_recovery_warning")) : null,
       h("div", { class: "card list" },
-        data.users.filter((user) => !data.private_mode || user.active).map((user) => person({ address: user.address, sub: user.admin ? "" : user.last ? t("admin_last", { when: fmtTime(user.last) }) : "" },
+        adminDirectory(data.users.filter((user) => !data.private_mode || user.active), (user) => person({ address: user.address, sub: user.admin ? "" : user.last ? t("admin_last", { when: fmtTime(user.last) }) : "" },
           data.private_mode && !user.active ? h("span", { class: "badge" }, t("admin_inactive"))
             : user.admin ? h("span", { class: "badge" }, t("admin_role"))
               : data.private_mode ? null : iconButton("close", t("admin_remove"), () => adminOp(box, { do: "remove", address: user.address }, t("admin_remove_q", { address: user.address })), "tiny"))),
         data.private_mode || data.invite_auto_access ? null : h("div", { class: "row add-row" }, address, h("button", { class: "btn primary small", onclick: () => address.value.trim() && adminOp(box, { do: "allow", address: address.value.trim() }, t("admin_grant_q", { address: address.value.trim() })) }, icon("plus"), t("admin_allow"))))),
-    section(t("admin_attempts"), data.attempts.length ? h("div", { class: "card list" }, data.attempts.map((item) =>
+    section(t("admin_attempts"), data.attempts.length ? h("div", { class: "card list" }, adminDirectory(data.attempts, (item) =>
       person({ address: item.address, sub: `${t("admin_tries", { n: item.count })} · ${fmtTime(item.last)}` },
         data.invite_auto_access ? null : data.private_mode ? (data.owner_only && !data.maintenance && data.control_nonce
           ? iconButton("check", t("admin_quick_guest_button"), () => adminOp(box,
@@ -5423,7 +5450,7 @@ function drawAdmin(box, data) {
           : h("button", { class: "btn small ghost", disabled: true, title: t("admin_private_no_grant"), "aria-label": t("admin_private_no_grant") }, icon("shield"), t("admin_allow")))
           : iconButton("check", t("admin_allow"), () => adminOp(box, { do: "allow", address: item.address }, t("admin_grant_q", { address: item.address })), "tiny"),
         iconButton("ban", t("admin_block"), () => adminOp(box, { do: "block", address: item.address }), "tiny")))) : h("p", { class: "empty small" }, t("admin_no_attempts"))),
-    !data.private_mode && data.blocked.length ? section(t("admin_blocked"), h("div", { class: "card list" }, data.blocked.map((item) =>
+    !data.private_mode && data.blocked.length ? section(t("admin_blocked"), h("div", { class: "card list" }, adminDirectory(data.blocked, (item) =>
       person({ address: item }, data.private_mode ? null : h("button", { class: "btn small ghost", onclick: () => adminOp(box, { do: "allow", address: item }, t(data.invite_auto_access ? "admin_invite_unblock_q" : "admin_grant_q", { address: item })) }, t("admin_unblock")))))) : null,
     section(t("admin_controls"), h("div", { class: "card list" },
       h("label", { class: "setting" }, h("span", { class: "grow" }, t("admin_alerts")),

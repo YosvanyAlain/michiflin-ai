@@ -170,6 +170,7 @@ jobs:
       # Unlimited daily downloads per user (0 = no daily MB quota); protect the host with shared size/disk caps.
       USER_DAILY_MB: "0"
       # Host-saturation limits shared across all concurrent users.
+      MEDIA_PUBLIC_FIRST: "1"
       TRANSFER_DYNAMIC_LIMITS: "1"
       MAX_FILE_MB: "2048"
       MAX_QUEUE_MB: "4096"

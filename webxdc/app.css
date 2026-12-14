@@ -4493,3 +4493,41 @@ html[data-boot-theme="dark"] .boot-track {
 /* Native file inputs otherwise retain their desktop intrinsic width on Android. */
 .book-file-input { display:block; width:100%; min-width:0; max-width:100%; font:inherit; font-size:12px; color:var(--muted); }
 .book-file-input::file-selector-button { border:1px solid var(--line); border-radius:8px; background:var(--surface-2); color:var(--text); padding:8px 10px; margin-right:8px; font:inherit; cursor:pointer; }
+
+/* One vertical page scroller. Local carousels, code and tables keep deliberate
+   horizontal scrolling, without dragging the containing page sideways. */
+html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
+.view { min-width:0; overflow-x:hidden; overscroll-behavior-y:contain; scrollbar-gutter:stable; }
+.view > *, .card, .stack, .grow { min-width:0; box-sizing:border-box; }
+.view img, .view video, .view canvas { max-width:100%; }
+.view pre { max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; }
+.admin-dashboard { gap:12px; }
+.admin-dashboard > * { min-width:0; max-width:100%; }
+.admin-dashboard .admin-jump-bar { position:static; display:flex; flex-wrap:wrap; overflow:visible; }
+.admin-overview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.admin-overview .stat { padding:12px; margin:0; }
+.admin-dashboard .admin-fold { margin:0; padding:0; overflow:clip; }
+.admin-dashboard .admin-fold > summary { min-height:48px; padding:12px; }
+.admin-dashboard .admin-fold-body { padding:12px; }
+.admin-directory { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.admin-directory > input { width:100%; box-sizing:border-box; }
+.admin-person-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.admin-person-grid > .list-row, .admin-person-grid > .share { border:1px solid var(--line); border-radius:12px; padding:10px; margin:0; min-width:0; background:var(--surface); }
+.admin-person-grid .list-row > .ic { flex:0 0 auto; }
+.admin-person-grid .grow { overflow:hidden; }
+.admin-page-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.admin-page-tools small { text-align:center; font-variant-numeric:tabular-nums; }
+.admin-dashboard .add-row { flex-wrap:wrap; }
+.admin-dashboard .add-row input { flex:1 1 180px; min-width:0; }
+.admin-dashboard [data-testid="transfer-limits"] { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+@media(min-width:760px) {
+  .admin-person-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-dashboard [data-testid="transfer-limits"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-dashboard [data-testid="transfer-limits"] > h2,
+  .admin-dashboard [data-testid="transfer-limits"] > p { grid-column:1/-1; }
+}
+@media(prefers-reduced-motion:reduce) { .view { transition:none; scroll-behavior:auto; } }
+.view .segmented { min-width:0; max-width:100%; }
+.view .segmented > button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+#view .cl-versions-strip { min-width:0; max-width:100%; box-sizing:border-box; }
+.admin-dashboard .segmented > button { font-size:12px; padding:8px 6px; }
