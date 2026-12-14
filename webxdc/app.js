@@ -5350,6 +5350,19 @@ function inviteLinkSection(box) {
     h("div", { class: "card stack" }, h("p", { class: "muted small" }, t("invite_link_hint")), slot));
 }
 
+function transferLimitsSection(box, data) {
+  const es=lang()!=="en", say=(a,b)=>es?a:b;
+  const rules=[['user_download_mb','Descarga usuarios (MiB, 0 = automático)','User download (MiB, 0 = automatic)'],['user_upload_mb','Subida usuarios (MiB, 0 = automático)','User upload (MiB, 0 = automatic)'],['admin_download_mb','Descarga administradores (MiB, 0 = sin tope fijo)','Admin download (MiB, 0 = no fixed cap)'],['admin_upload_mb','Subida administradores (MiB, 0 = sin tope fijo)','Admin upload (MiB, 0 = no fixed cap)'],['transfer_disk_percent','Disco disponible utilizable (%)','Usable free disk (%)']];
+  const inputs={}, values=data.transfer_limits.settings;
+  const rows=rules.map(([key,a,b])=>{const input=field({type:'number',min:key==='transfer_disk_percent'?10:0,max:key==='transfer_disk_percent'?75:1000000,value:String(values[key])});inputs[key]=input;return h('label',{class:'stack'},say(a,b),input);});
+  const net=data.network_status||{};
+  return h('section',{class:'card stack','data-testid':'transfer-limits'},h('h2',{},say('Límites de transferencias','Transfer limits')),
+    h('p',{class:'muted small'},say('Sin tope fijo no elimina las restricciones del proveedor ni la reserva de espacio.','No fixed cap does not remove provider restrictions or disk reserves.')),
+    ...rows,h('button',{class:'btn primary',onclick:()=>adminOp(box,{do:'transfer_limits',values:Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,Number(v.value)]))})},say('Guardar límites','Save limits')),
+    h('p',{role:'status'},'WARP: '+(net.warp_verified?say('verificado','verified'):say('sin verificar','not verified'))),
+    h('button',{class:'btn',onclick:()=>adminOp(box,{do:'network_check'})},say('Comprobar WARP','Check WARP')));
+}
+
 function drawAdmin(box, data) {
   const address = field({ type: "email", placeholder: t("admin_address") });
   const person = (entry, ...tools) => h("div", { class: "list-row" }, icon("user"),
@@ -5370,6 +5383,7 @@ function drawAdmin(box, data) {
   const perfMeta = data.perf && data.perf.host ? [data.perf.host.provider, data.perf.host.number ? `#${data.perf.host.number}` : ""].filter(Boolean).join(" · ") : "";
   const usageMeta = data.usage ? `${(data.usage.people || []).length}` : "";
   const sysWrap = (data.perf || data.usage) ? h("div", { id: "admin-sec-system", class: "stack" },
+    data.transfer_limits ? transferLimitsSection(box, data) : null,
     data.perf ? perfSection(data.perf) : null,
     data.usage ? foldCard("rates", data.private_mode ? t("usage_private_title", { n: data.usage.days }) : t("usage_title", { n: data.usage.days }), usageMeta,
       usageSection(box, data.usage, data.private_mode, data.preserve_history)) : null,

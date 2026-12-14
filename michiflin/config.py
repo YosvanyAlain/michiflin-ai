@@ -238,6 +238,7 @@ def private_dir(path: Path) -> Path:
 
 
 # Storage and host-saturation limits (shared across all users; disk space is checked live).
+TRANSFER_DYNAMIC_LIMITS = env("TRANSFER_DYNAMIC_LIMITS", "0") == "1"
 MAX_FILE_BYTES = env_int("MAX_FILE_MB", 1024) * MIB
 MAX_QUEUE_BYTES = env_int("MAX_QUEUE_MB", 4096) * MIB
 MAX_FILEKIT_BYTES = env_int("MAX_FILEKIT_MB", 2048) * MIB
@@ -250,6 +251,7 @@ MAX_DOCUMENT_PAGES = env_int("MAX_AI_DOCUMENT_PAGES", 60)
 
 # Owner-adjustable defaults (stored settings override these).
 DEFAULTS = {
+    "user_download_mb": 0, "user_upload_mb": 0, "admin_download_mb": 0, "admin_upload_mb": 0, "transfer_disk_percent": 50,
     "language": env("LANGUAGE_MODE", "auto").lower(),
     "ai_pin": "",
     "video_height": env_int("DEFAULT_VIDEO_HEIGHT", 360),

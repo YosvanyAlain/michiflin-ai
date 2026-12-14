@@ -170,7 +170,8 @@ jobs:
       # Unlimited daily downloads per user (0 = no daily MB quota); protect the host with shared size/disk caps.
       USER_DAILY_MB: "0"
       # Host-saturation limits shared across all concurrent users.
-      MAX_FILE_MB: "1024"
+      TRANSFER_DYNAMIC_LIMITS: "1"
+      MAX_FILE_MB: "2048"
       MAX_QUEUE_MB: "4096"
       MAX_FILEKIT_MB: "2048"
       MIN_FREE_DISK_MB: "2048"
@@ -281,7 +282,7 @@ jobs:
         continue-on-error: true
         run: |
           WARP_READY=0
-          trap 'if [ "$WARP_READY" != 1 ]; then echo "WARP not verified; no workflow proxy was configured."; fi' EXIT
+          trap 'if [ "$WARP_READY" != 1 ]; then echo "::warning::WARP not verified; media egress is unavailable."; echo "MEDIA_PROXY=socks5://127.0.0.1:40000" >> "$GITHUB_ENV"; fi' EXIT
           curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
           sudo apt-get update && sudo apt-get install --yes cloudflare-warp
@@ -298,6 +299,7 @@ jobs:
             fi
             sleep 2
           done
+          test "$WARP_READY" = 1
 
       - name: Protect the retained legacy backup namespace
         if: env.STATE_BACKUP_NAMESPACE == 'github-native-v1'

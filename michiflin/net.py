@@ -241,7 +241,8 @@ def request(method: str, url: str, proxy: bool = False, *, follow_redirects: boo
     try:
         for _ in range(10):
             upstream = WEB_PROXY if proxy else ""
-            gateway_limit = max(1_000_000_000, config.MAX_FILE_BYTES * 3 + 100_000_000)
+            from .media import download_maximum
+            gateway_limit = max(1_000_000_000, download_maximum() * 3 + 100_000_000)
             gateway = egress.EgressProxy(upstream=upstream, max_bytes=gateway_limit, allow_http=True)
             try:
                 request_kwargs = dict(kwargs)

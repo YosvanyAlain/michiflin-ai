@@ -128,13 +128,14 @@ def inspect(url: str, storage: dict[str, Any]) -> dict[str, Any]:
 def _claim(worker: sandbox.BrowserProcess, name: str, destination: Path, stop: Callable[[], bool] | None) -> Path:
     if not re.fullmatch(r"media\.[a-zA-Z0-9]{1,8}", name):
         raise ValueError("media_error")
+    from .media import download_maximum
     work = worker.root / "work"
     owner = f"{os.getuid()}:{os.getgid()}"
     for path in (work, work / name):
         # No untrusted process remains after _read() waited for the PID namespace.
         if path != work:
             info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > config.MAX_FILE_BYTES:
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > download_maximum():
                 raise ValueError("media_error")
         done = subprocess.run(["sudo", "-n", "chown", "--no-dereference", owner, "--", str(path)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
@@ -144,7 +145,7 @@ def _claim(worker: sandbox.BrowserProcess, name: str, destination: Path, stop: C
     fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > config.MAX_FILE_BYTES:
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > download_maximum():
             raise ValueError("media_error")
         destination.mkdir(parents=True, exist_ok=True)
         target = destination / name
@@ -179,12 +180,14 @@ def _disk_limit(work: Path, destination: Path) -> int:
         allowance = min((work_free - reserve) // 4, (dest_free - reserve) // 4)
     if allowance < 1_000_000:
         raise ValueError("disk_full")
-    return min(config.MAX_FILE_BYTES, allowance)
+    from .media import download_maximum
+    return min(download_maximum(), allowance)
 
 
 def download(url: str, storage: dict[str, Any], folder: Path, kind: str, quality: int, audio_format: str,
              progress: Callable[[int, int], None] | None = None, stop: Callable[[], bool] | None = None) -> Path:
-    limit = min(8_000_000_000, config.MAX_FILE_BYTES * 2 + 80_000_000)
+    from .media import download_maximum
+    limit = download_maximum() * 3 + 80_000_000
     try:
         with sandbox.BrowserProcess("media_worker.py", max_bytes=limit, lifetime=1200) as worker:
             from .media import download_maximum

@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.5";
+var APP_VERSION = "6.2.6";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,6 +14,10 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
+{"scope":"bot","version":"6.2.6","miniapp":"v19","date":"2026-12-03","audience":"public",
+"headline":{"es":"Más control de descargas desde Administración","en":"More download controls in Administration"},
+"items":[{"kind":"new","audience":"public","es":"Límites de descarga por rol y reserva de disco ajustables desde Administración.","en":"Role-based download limits and disk reserves adjustable in Administration."},
+{"kind":"improved","audience":"public","es":"Diagnóstico de la conexión y sin cambio silencioso a conexión directa cuando hay un proxy configurado.","en":"Connection diagnostics and no silent direct fallback when a proxy is configured."}]},
 {
   "scope": "bot", "version": "6.2.5", "miniapp": "v19", "date": "2026-12-03", "audience": "public",
   "headline": {"es": "Descargas más controladas y biblioteca simplificada", "en": "Better bounded downloads and a simpler library"},

@@ -2831,6 +2831,9 @@ def op_owner_only(chat_id: int, args: dict[str, Any], locale: str) -> Any:
                               "The change or its backup could not be confirmed. Refresh Administration and check the status before restarting."))
         queue.wake()
     snap = admin.snapshot()
+    from . import transfer_limits, network_status
+    snap["transfer_limits"] = transfer_limits.snapshot(chat.sender())
+    snap["network_status"] = network_status.snapshot()
     addresses = [str(item.get("address") or "") for item in (snap.get("users") or [])]
     return snap | {"usage": usage.report(addresses), "perf": perf.snapshot(), "maintenance_notice": maintenance.get(), "message": ""}
 
@@ -2891,6 +2894,25 @@ def op_admin(chat_id: int, args: dict[str, Any], locale: str) -> Any:
                      "Unblocked. They must complete the private invitation again.") if done and action == "allow" and config.INVITE_AUTO_ACCESS else tr(locale, "Hecho.", "Done.") if done else tr(locale,
             "No se pudo cambiar: revisa la dirección, el modo privado y la conexión de Delta Chat.",
             "Could not change access: check the address, private mode and Delta Chat connection.")
+    elif action == "network_check":
+        from . import network_status
+        network_status.check()
+    elif action == "transfer_limits":
+        from . import transfer_limits
+        values=args.get("values")
+        if not isinstance(values, dict) or not values or set(values)-set(transfer_limits.RULES):
+            raise AppError(tr(locale, "Límites no válidos.", "Invalid limits."))
+        if any(type(v) is not int or not transfer_limits.RULES[k][0] <= v <= transfer_limits.RULES[k][1] for k,v in values.items()):
+            raise AppError(tr(locale, "Límites no válidos.", "Invalid limits."))
+        with state.lock:
+            previous=dict(state.data["settings"])
+            try:
+                state.data["settings"].update(values)
+                state.save()
+            except Exception:
+                state.data["settings"]=previous
+                raise AppError(tr(locale, "No se guardaron los límites.", "Limits could not be saved.")) from None
+        message=tr(locale, "Límites guardados.", "Limits saved.")
     elif action == "alerts":
         admin.set_alerts(bool(args.get("value")))
     elif action == "clear_logs":

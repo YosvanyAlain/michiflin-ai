@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 from typing import Any, BinaryIO, Callable
 
+from . import transfer_limits
 from . import access, admin, chat, config, files, identity_guard, media, names, progress, state, usage, mail_profiles
 from . import delivery as delivery_adapter
 from .config import MIB
@@ -187,9 +188,10 @@ def _capacity_error(size: int, locale: str) -> str:
         problem = _person_error(locale)
         if problem:
             return problem
-        if size < 0 or (size and size > config.MAX_FILE_BYTES):
-            return tr(locale, f"⚠️ El archivo ({human_size(size)}) supera el máximo de {human_size(config.MAX_FILE_BYTES)}.",
-                      f"⚠️ The file ({human_size(size)}) exceeds the {human_size(config.MAX_FILE_BYTES)} maximum.")
+        maximum = transfer_limits.maximum(chat.sender(), delivery_adapter.current())
+        if size < 0 or (size and size > maximum):
+            return tr(locale, f"⚠️ El archivo ({human_size(size)}) supera el máximo de {human_size(maximum)}.",
+                      f"⚠️ The file ({human_size(size)}) exceeds the {human_size(maximum)} maximum.")
         with state.lock:
             active = [dict(job) for job in jobs().values() if job["status"] in {"queued", "downloading"} and access.job_allowed(job)]
         # Reserve both the remaining download and a later packing copy. Avoid
@@ -198,7 +200,8 @@ def _capacity_error(size: int, locale: str) -> str:
         packing = sum(max(0, int(job.get("size_est") or 0)) for job in active)
         pending = sum(max(0, amount) for _owner, amount in _pending_admissions.values())
         used = queue_bytes()
-        if used + remaining + pending + size > config.MAX_QUEUE_BYTES or (not size and used + remaining + pending >= config.MAX_QUEUE_BYTES):
+        budget = transfer_limits.queue_budget()
+        if used + remaining + pending + size > budget or (not size and used + remaining + pending >= budget):
             return tr(locale, "⚠️ La cola está llena. Espera a que termine o usa /cola_limpiar.", "⚠️ The queue is full. Wait or use /queue_clear.")
         if free_disk() - remaining - packing - pending * 2 - size * 2 < config.MIN_FREE_DISK_BYTES:
             return tr(locale, "⚠️ No hay espacio en disco suficiente ahora.", "⚠️ Not enough disk space right now.")
@@ -791,7 +794,7 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
     admitted = state.work_generation(owner) if generation is None else generation
     interrupted = lambda: stop.is_set() or not access.job_allowed(job) or state.work_interrupted(owner, admitted)
     _checkpoint(interrupted)
-    maximum = config.MAX_FILE_BYTES
+    maximum = transfer_limits.maximum(str(job.get("addr") or ""), job.get("delivery_method", "chat"))
     if job.get("delivery_method", "chat") != "chat":
         limits = delivery_adapter.capabilities()
         if job.get("delivery_method") != "link" or not limits["link"]:
@@ -846,8 +849,9 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
                 return
             if not retained and job.get("range_unverified"):
                 update(job, range_unverified=False)
-            files.download(job["url"], source, int(job.get("size_est") or 0), bool(job.get("resumable")), progress,
-                           interrupted, maximum, integrity, config.MIN_FREE_DISK_BYTES)
+            with media.bounded_download(maximum):
+                files.download(job["url"], source, int(job.get("size_est") or 0), bool(job.get("resumable")), progress,
+                               interrupted, maximum, integrity, config.MIN_FREE_DISK_BYTES)
             # Only a completed download gets this marker; partial range downloads
             # continue to use the existing resumable path instead.
             update(job, source_complete=source.name, source_complete_size=source.stat().st_size, source_complete_sha="")

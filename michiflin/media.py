@@ -154,7 +154,7 @@ _download_ceiling = contextvars.ContextVar("media_download_ceiling", default=Non
 
 def download_maximum() -> int:
     value = _download_ceiling.get()
-    return min(config.MAX_FILE_BYTES, value) if value is not None else config.MAX_FILE_BYTES
+    return value if value is not None else config.MAX_FILE_BYTES
 
 
 @contextmanager
@@ -162,7 +162,8 @@ def bounded_download(maximum: int):
     """Trusted per-task ceiling, isolated between concurrent worker threads."""
     if type(maximum) is not int or maximum <= 0:
         raise ValueError("too_large")
-    token = _download_ceiling.set(min(maximum, download_maximum()))
+    current = _download_ceiling.get()
+    token = _download_ceiling.set(min(maximum, current) if current is not None else maximum)
     try:
         yield
     finally:
@@ -196,7 +197,7 @@ def _routes(url: str) -> list[str]:
     if not proxy:
         return [""]
     host = (urlparse(url).hostname or "").lower()
-    return [proxy, ""] if PROXY_FIRST.search(host) else ["", proxy]
+    return [proxy]  # configured media egress is mandatory; never silently go direct
 
 
 def _size(item: dict[str, Any], duration: int) -> int:

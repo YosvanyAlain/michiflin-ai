@@ -36,7 +36,8 @@ def _isolated_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_workflow_sets_unlimited_daily_downloads_and_shared_host_caps():
     wf = (REPO / ".github" / "workflows" / "michiflin.yml").read_text(encoding="utf-8")
     assert 'USER_DAILY_MB: "0"' in wf
-    assert 'MAX_FILE_MB: "1024"' in wf
+    assert 'MAX_FILE_MB: "2048"' in wf
+    assert 'TRANSFER_DYNAMIC_LIMITS: "1"' in wf
     assert 'MAX_QUEUE_MB: "4096"' in wf
     assert 'MAX_FILEKIT_MB: "2048"' in wf
     assert 'MIN_FREE_DISK_MB: "2048"' in wf
