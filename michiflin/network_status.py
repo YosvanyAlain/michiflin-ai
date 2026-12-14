@@ -16,7 +16,7 @@ def check():
                 with requests.Session() as s:
                     s.trust_env=False
                     with s.get('https://www.cloudflare.com/cdn-cgi/trace',proxies={'http':gateway.url,'https':gateway.url},timeout=(8,12),stream=True,allow_redirects=False) as response:
-                        body=response.raw.read(16384).decode('utf-8','replace')
+                        body=response.raw.read(16384, decode_content=True).decode('utf-8','replace')
                         result['warp_verified']=response.status_code==200 and any(x in {'warp=on','warp=plus'} for x in body.splitlines())
                         result['status']='verified' if result['warp_verified'] else 'not_verified'
         except Exception:result['status']='connection_failed'

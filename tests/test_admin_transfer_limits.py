@@ -79,3 +79,15 @@ def test_admin_response_exposes_policy_and_network(dynamic):
     assert 'warp_verified' in response['network_status']
     saved=miniapp.op_admin(11,{'do':'transfer_limits','values':{'user_upload_mb':700}},'es')
     assert saved['transfer_limits']['settings']['user_upload_mb']==700
+
+
+def test_network_trace_decodes_compressed_responses(dynamic):
+    dynamic.setattr(config,'MEDIA_PROXY','socks5://127.0.0.1:40000')
+    gateway=mock.MagicMock();gateway.__enter__.return_value.url='http://127.0.0.1:12345'
+    response=mock.MagicMock();response.status_code=200;response.raw.read.return_value=b'warp=on\nip=redacted\n'
+    session=mock.MagicMock();session.__enter__.return_value.get.return_value.__enter__.return_value=response
+    with mock.patch.object(network_status.egress,'EgressProxy',return_value=gateway),mock.patch.object(network_status.requests,'Session',return_value=session):
+        result=network_status.check()
+    response.raw.read.assert_called_once_with(16384,decode_content=True)
+    assert result['warp_verified'] is True
+    assert 'ip' not in result
