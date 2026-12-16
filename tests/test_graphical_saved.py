@@ -56,7 +56,8 @@ def test_graphical_saved_bridge_keeps_legacy_and_temporary_modes_distinct(monkey
         enqueue.assert_called_once_with("https://fixture.example/video", 3)
 
 
-def test_new_graphical_mode_requires_the_build_that_discloses_it():
+def test_new_graphical_mode_requires_the_build_that_discloses_it(monkeypatch):
+    monkeypatch.setattr(live_web.admin, "is_admin", lambda address: address == "alice@example.org")
     sid = "d" * 32
     payload = {"v": 1, "sid": sid, "t": "start", "url": "https://fixture.example/", "browser": "graphical_saved"}
     with mock.patch.object(live_web, "_authorized", return_value=({"chat": 7, "build": "old"}, "alice@example.org")), \

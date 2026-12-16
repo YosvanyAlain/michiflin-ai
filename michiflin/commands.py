@@ -337,8 +337,9 @@ def help_pages(locale: str, owner: bool) -> list[str]:
     index = [
         t(f"Michiflin AI v{__version__} · Comandos del chat (/app abre la miniapp completa).",
           f"Michiflin AI v{__version__} · Chat commands (/app opens the full miniapp)."),
-        t("En la miniapp (/app): Biblioteca PDF/EPUB/TXT con lector offline integrado, Navegador Live, 15 utilidades sin conexión, tour guiado y Novedades.",
-          "In the miniapp (/app): PDF/EPUB/TXT Library with built-in offline reader, Live browser, 15 offline utilities, guided tour and What's new."),
+        t("En la miniapp (/app): búsquedas, lectura de páginas, biblioteca, descargas, herramientas y Novedades.",
+          "In the miniapp (/app): search, page reading, library, downloads, tools and What's new.") +
+        (t(" Navegador Live disponible en Administración.", " Live browser available to administrators.") if owner else ""),
         f"{c('chat_commands')} / {c('mode')} – " + t("solo chat / cambiar modo", "chat only / change mode"),
         t("Escríbeme normal o envía un enlace; yo decido qué hacer.", "Write normally or send a link; I decide what to do."),
         f"{c('app')} – " + t("abre la miniapp con todo a mano", "open the mini app with everything at hand"),

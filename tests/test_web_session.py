@@ -37,6 +37,15 @@ def storage(value: str, host: str = "fixture.example") -> dict:
                          "httpOnly": True, "secure": True, "sameSite": "Lax"}] if value else [], "origins": []}
 
 
+# Existing browser behavior is exercised as a synthetic administrator. Ordinary
+# users' silent denial is covered independently by test_live_admin_only.py.
+import pytest
+
+@pytest.fixture(autouse=True)
+def browser_administrator(monkeypatch):
+    monkeypatch.setattr(live_web.admin, "is_admin", lambda address: address == ALICE)
+
+
 class VaultAndBridgeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

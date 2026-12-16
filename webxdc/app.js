@@ -306,6 +306,7 @@ function render(scroll = 0) {
 }
 
 function renderView(scroll = 0) {
+  if (!cache.admin && (current.view==='live_web' || (current.view==='web' && current.params?.section==='live'))) current={view:'web',params:{}};
   // Replacing the view before its pending first paint cannot count as seeing
   // the reply. Publish its durable badge even if the old rAF never resumes.
   const hadPendingPaint = pendingNoticePaint.size > 0;
@@ -563,6 +564,10 @@ function liveSite(value) {
 }
 
 function openLiveAddress(value, move = go) {
+  if (!cache.admin) {
+    try { move('reader',{url:parseReadableAddress(value)}); return true; }
+    catch (_) { return false; }
+  }
   const raw = value.trim();
   const url = normalUrl(raw);
   try {
@@ -594,6 +599,7 @@ function chooseWebAddressMode(value, move = go) {
   let url;
   try { url = parseReadableAddress(value); }
   catch (error) { toast(t("invalid_url"), "bad"); return false; }
+  if (!cache.admin) { move('reader',{url}); return true; }
   const canLive = liveAddressAllowed(url);
   const compactUrl = url.length > 96 ? `${url.slice(0, 93)}...` : url;
   openSheet(t("web_open_title"), [
@@ -614,6 +620,7 @@ function chooseWebAddressMode(value, move = go) {
 }
 
 function liveAddressAllowed(value) {
+  if (!cache.admin) return false;
   try { if (typeof value !== "string" || value.length > 4096) return false; liveSite(value); return true; }
   catch (error) { return false; }
 }
@@ -1592,7 +1599,7 @@ function searchBox(initial = {}, replace = false, compact = false) {
       h("div", { class: "stack" }, h("small", { class: "muted" }, t("search_engine")), sources)));
   return h("div", { class: "searchbox" },
     h("div", { class: "search-field" }, icon("search"), input, h("button", { class: "btn primary small", onclick: submit }, t("go"))),
-    compact ? h("details", { class: "home-search-options" },
+    (compact || !cache.admin) ? h("details", { class: "home-search-options" },
       h("summary", {}, icon("settings"), t("home_search_options"), icon("down", "caret")), options) : options);
 }
 
@@ -3246,15 +3253,15 @@ function liveAddressBox() {
 }
 
 VIEWS.web = {
-  title: (params = {}) => (params.section === "live" ? t("live_title") : t("tab_web")),
+  title: (params = {}) => (cache.admin && params.section === "live" ? t("live_title") : t("tab_web")),
   render(main, params = {}) {
-    const active = params.section === "live" ? "live" : "search";
+    const active = cache.admin && params.section === "live" ? "live" : "search";
     const switcher = segmented(active, [
       ["search", t("web_tab_search"), "search"],
       ["live", t("web_tab_live"), "live"],
     ], (value) => swap("web", value === "live" ? { section: "live" } : {}));
     switcher.classList.add("web-mode-switch");
-    add(main, switcher);
+    if (cache.admin) add(main, switcher);
     if (active === "live") {
       const visited = (store.get("visited", []) || []).filter((item) => item && item.url && liveAddressAllowed(item.url)).slice(0, 6);
       const recentLive = visited.length ? section(t("recent_pages"),
@@ -3277,7 +3284,8 @@ VIEWS.web = {
         h("button", { class: "list-row", onclick: () => go("reader", { url: item.url }) },
           icon("web"), h("span", { class: "grow" }, h("b", {}, item.title || hostOf(item.url)),
             h("small", { class: "muted block" }, hostOf(item.url))), icon("next"))))) : null;
-    add(main, section(t("web_search_title"), searchBox()), recentBox, visitedBox);
+    add(main, section(t("web_search_title"), searchBox()),
+      !cache.admin ? h('p',{class:'muted small'},t('web_hint')) : null, recentBox, visitedBox);
   },
 };
 
@@ -3600,7 +3608,7 @@ function youtubeCard(item, audioOnly = false) {
     h("button", { class: "chip action", onclick: () => qualitySheet("audio", item.url) }, icon("audio"), t("act_audio")),
     h("button", { class: "chip action", onclick: () => runAction("info", item.url) }, icon("info"), t("media_inspect")),
     !audioOnly ? h("button", { class: "chip action", onclick: () => go("transcript", { url: item.url }) }, icon("subtitles"), t("act_transcript")) : null,
-    h("button", { class: "chip action", onclick: () => openLiveAddress(item.url) }, icon("live"), t("live_result_open")),
+    cache.admin ? h("button", { class: "chip action", onclick: () => openLiveAddress(item.url) }, icon("live"), t("live_result_open")) : null,
     h("button", { class: "chip action", onclick: () => copyText(item.url) }, icon("copy"), t("copy_link")),
   ].filter(Boolean);
   return h("article", { class: `card video${audioOnly ? " is-audio" : ""}` },
@@ -3762,7 +3770,7 @@ VIEWS.music_item = {
         : [empty(t("music_no_files"), "audio")]),
       data.more ? h("p", { class: "muted small" }, t("music_more_files")) : null,
       h("div", { class: "row wrap" },
-        h("button", { class: "btn ghost", onclick: () => openLiveAddress(data.page) }, icon("web"), t("music_open_source")),
+        h("button", { class: "btn ghost", onclick: () => openLiveAddress(data.page) }, icon("web"), cache.admin ? t("music_open_source") : t("reader_mode_read")),
         data.page ? h("button", { class: "btn ghost", onclick: () => copyText(data.page) }, icon("copy"), t("copy_link")) : null)
     ), { label: t("loading_page") });
   },
@@ -3985,7 +3993,7 @@ VIEWS.rates = {
       h("div", { class: "stack" }, h("p", {}, t("rates_about_offers")), h("p", {}, t("rates_about_crypto")),
         h("p", {}, t("rates_about_api")), h("p", {}, t("rates_about_time")), h("b", {}, t("rates_about_sources")),
         h("div", { class: "row wrap" },
-          h("button", { class: "btn ghost small", onclick: () => openLiveAddress(methodology) }, icon("web"), t("rates_open_source")),
+          h("button", { class: "btn ghost small", onclick: () => openLiveAddress(methodology) }, icon("web"), cache.admin ? t("rates_open_source") : t("reader_mode_read")),
           h("button", { class: "btn ghost small", onclick: () => copyText(methodology) }, icon("copy"), t("rates_copy_source"))),
         h("small", { class: "rate-source-url" }, methodology)));
     bus.on("rates", () => { const data = store.get("rates", null); if (board.isConnected && data) draw(data); });

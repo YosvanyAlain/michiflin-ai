@@ -88,7 +88,7 @@ function registerHelpView() {
         })),
         ...extraTopics.slice(4),
       ];
-      const cards = entries.map(item => {
+      const cards = entries.filter(item => cache.admin || item.id!=='live').map(item => {
         const node = h("details", { class: "card help", open: !!item.open },
           h("summary", {}, icon(item.glyph), h("b", {}, item.title), icon("down", "caret")),
           rich(item.body, hooksFor()),

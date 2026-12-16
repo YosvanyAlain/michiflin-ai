@@ -20,8 +20,8 @@ var TOUR_STEPS = [
   {
     icon: "web",
     tone: "web",
-    es: ["Web, Live y Descargas", "Usa Web para búsquedas rápidas, Live para navegación interactiva y Descargas para gestionar archivos, Kit de archivos y enlaces guardados."],
-    en: ["Web, Live & Downloads", "Use Web for fast search, Live for interactive browsing, and Downloads to manage files, File kit and saved links."],
+    es: ["Web y Descargas", "Busca un tema o pega un enlace en Web. Toca un resultado para leerlo y usa Descargas para gestionar los archivos recibidos."],
+    en: ["Web & Downloads", "Search for a topic or paste a link in Web. Tap a result to read it and use Downloads to manage received files."],
   },
   {
     icon: "book",

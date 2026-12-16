@@ -97,7 +97,8 @@ def _same_site_url(url: Any, site: str) -> bool:
 
 
 def _send(instance: int, sid: str, message: dict[str, Any]) -> bool:
-    if _authorized(instance) is None:
+    identity = _authorized(instance)
+    if identity is None or not admin.is_admin(identity[1]):
         return False
     try:
         raw = json.dumps({"v": 1, "sid": sid, **message}, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
@@ -151,6 +152,8 @@ def _deny(instance: int, sid: str, locale: str) -> None:
     if not identity:
         return
     entry, owner = identity
+    if not admin.is_admin(owner):
+        return
     reason = ("stale_app" if not miniapp.compatible_build(entry)
               else "maintenance" if state.maintenance_active()
               else "")
@@ -185,7 +188,8 @@ def receive(instance: int, values: list[int]) -> None:
     if len(values) > MAX_MESSAGE:
         return
     authorized = _authorized(instance)
-    if authorized is None and _identity(instance) is None:
+    identity = authorized or _identity(instance)
+    if identity is None or not admin.is_admin(identity[1]):
         return
     try:
         body = json.loads(bytes(values).decode("utf-8"))
@@ -350,7 +354,7 @@ class Session:
 
     def _allowed(self) -> bool:
         authenticated = _authorized(self.instance)
-        return bool(authenticated and authenticated[1] == self.owner and not self.stopped.is_set()
+        return bool(authenticated and admin.is_admin(self.owner) and authenticated[1] == self.owner and not self.stopped.is_set()
                     and not state.work_interrupted(self.owner, self.generation))
 
     def _hide_infobars(self) -> bool:

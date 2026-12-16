@@ -210,7 +210,14 @@ function has(key) {
 }
 
 function t(key, vars) {
-  const text = has(key) ? I18N[lang()][key] : key;
+  let text = has(key) ? I18N[lang()][key] : key;
+  const simpleWeb = {
+    web_hint: ['Busca o pega un enlace para leerlo.','Search or paste a link to read it.'],
+    help_web_b: ['Busca un tema o pega un enlace. Toca un resultado para leer la página; desde el lector puedes obtener PDF, capturas o archivos. Algunos sitios pueden bloquear el acceso.','Search for a topic or paste a link. Tap a result to read the page; the reader offers PDF, screenshots and files. Some sites may block access.'],
+    help_privacy_b: ['La IA recibe las consultas que envías. El lector procesa las páginas en el servidor. No incluyas datos sensibles en consultas públicas.','AI providers receive the queries you send. The reader processes pages on the server. Do not include sensitive data in public queries.'],
+    tour_5_b: ['Puedes repetir esta guía en Inicio → Cómo funciona.','Replay this guide under Home → How it works.']
+  };
+  if (typeof cache !== 'undefined' && !cache.admin && simpleWeb[key]) text=simpleWeb[key][lang()==='en'?1:0];
   return vars ? text.replace(/\{(\w+)\}/g, (match, name) => (name in vars ? vars[name] : match)) : text;
 }
 

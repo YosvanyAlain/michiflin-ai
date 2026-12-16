@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.7";
+var APP_VERSION = "6.2.8";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,6 +14,7 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
+{"scope":"bot","version":"6.2.8","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Web más sencilla y directa","en":"Simpler, more direct Web navigation"},"items":[{"kind":"improved","audience":"public","es":"Pega un enlace para abrirlo directamente en el lector, sin pasos intermedios. Opciones avanzadas de búsqueda recogidas en un panel opcional.","en":"Paste a link to open it directly in the reader, without intermediate steps. Advanced search controls are grouped in an optional panel."}]},
 {"scope":"bot","version":"6.2.7","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Administración compacta y navegación estable","en":"Compact administration and stable navigation"},"items":[{"kind":"improved","audience":"public","es":"Directorios con búsqueda y páginas, tarjetas compactas y secciones organizadas para móvil y escritorio.","en":"Searchable, paginated directories, compact cards and organized mobile and desktop sections."},{"kind":"fixed","audience":"public","es":"Desplazamiento más estable y mejor ajuste de pestañas en pantallas estrechas.","en":"More stable scrolling and better tab sizing on narrow displays."}]},
 {"scope":"bot","version":"6.2.6","miniapp":"v19","date":"2026-12-03","audience":"public",
 "headline":{"es":"Más control de descargas desde Administración","en":"More download controls in Administration"},
@@ -469,9 +470,10 @@ var MINIAPP_CHANGELOG = [
 // Standing release policy: storage integration work is never public release copy,
 // irrespective of maintenance status. Tag internal changes before adding them.
 function publicChangelogReleases(releases) {
+  const unavailable = value => !cache.admin && /\bLive\b/i.test(JSON.stringify(value));
   const internalStorage = value => /\b(?:s3|todus)\b/i.test(JSON.stringify(value));
-  return releases.filter(rel => rel.audience === "public" && !internalStorage(rel.headline) && !internalStorage(rel.topics || []))
-    .map(rel => ({...rel, items: (rel.items || []).filter(item => item.audience === "public" && !internalStorage(item))})).filter(rel => rel.items.length > 0);
+  return releases.filter(rel => rel.audience === "public" && !internalStorage(rel.headline) && !internalStorage(rel.topics || []) && !unavailable(rel.headline))
+    .map(rel => ({...rel, items: (rel.items || []).filter(item => item.audience === "public" && !internalStorage(item) && !unavailable(item))})).filter(rel => rel.items.length > 0);
 }
 function renderChangelogNodes(releases) {
   const es = lang() !== "en";
