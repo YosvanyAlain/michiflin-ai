@@ -193,11 +193,10 @@ def _options(proxy: str = "") -> dict[str, Any]:
 
 
 def _routes(url: str) -> list[str]:
-    """Egress order: proxy first for sites that block datacenter IPs, direct as fallback."""
+    """Use configured media egress without silently switching networks."""
     proxy = config.MEDIA_PROXY
     if not proxy:
         return [""]
-    host = (urlparse(url).hostname or "").lower()
     return [proxy]  # configured media egress is mandatory; never silently go direct
 
 
@@ -520,10 +519,25 @@ def _download(url: str, folder: Path, kind: str, quality: int, audio_format: str
 
 
 def _with_session_fallback(url: str, operation: Callable[[], Any]) -> Any:
-    # Only an explicitly deployed policy changes the historical private-first
-    # behavior. Credentials stay scoped to the requesting identity, not a pool.
-    if not config.MEDIA_PUBLIC_FIRST or not YOUTUBE.search(urlparse(url).hostname or ''):
+    if not YOUTUBE.search(urlparse(url).hostname or ''):
         return operation()
+    recoverable = {'bot_check', 'private', 'http_forbidden', 'format_unavailable'}
+    if not config.MEDIA_PUBLIC_FIRST:
+        # Default: the sender's saved session, if any. The public attempt must
+        # explicitly exclude both browser storage and configured cookie jars.
+        try:
+            return operation()
+        except ValueError as exc:
+            if error_code(exc) not in recoverable:
+                raise
+            from . import private_media
+            if private_media.storage_for(url) is None:
+                raise
+        token = _public_attempt.set(True)
+        try:
+            return operation()
+        finally:
+            _public_attempt.reset(token)
     failure = 'bot_check'
     token = _public_attempt.set(True)
     try:
@@ -531,15 +545,13 @@ def _with_session_fallback(url: str, operation: Callable[[], Any]) -> Any:
             return operation()
         except ValueError as exc:
             failure = error_code(exc)
-            if failure not in {'bot_check', 'private', 'http_forbidden', 'format_unavailable'}:
+            if failure not in recoverable:
                 raise
     finally:
         _public_attempt.reset(token)
     from . import private_media
     if private_media.storage_for(url) is None:
         raise ValueError(failure)
-    # One authenticated attempt. No identity rotation, no retry on rate limits,
-    # and no quota/cancellation/disk errors are retried with credentials.
     return operation()
 
 
