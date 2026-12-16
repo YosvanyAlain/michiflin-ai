@@ -14,7 +14,7 @@ def test_member_simple_web_no_live_references_and_direct_reader(locale,engine):
         assert page.locator('.web-mode-switch').count()==0
         page.evaluate("chooseWebAddressMode('https://example.org/article')")
         assert page.evaluate('current.view')=='reader'
-        assert page.locator('.reader-mode-switch button').count()==2
+        assert page.locator('.reader-mode-switch').count()==0
         page.evaluate("go('live_web',{url:'https://example.org'})")
         assert page.evaluate('current.view')=='web'
         assert page.locator('.live-workspace').count()==0

@@ -48,8 +48,9 @@ INTERCEPT = '''() => {
 }'''
 
 
+@pytest.mark.parametrize('admin_role',[False,True])
 @pytest.mark.parametrize('engine,width', [('chromium', 320), ('webkit', 390)])
-def test_search_result_reader_picture_pagination_and_navigation(monkeypatch, engine, width):
+def test_search_result_reader_picture_pagination_and_navigation(monkeypatch, engine, width,admin_role):
     url, related = 'https://fixture.example/story', 'https://fixture.example/related'
     settings = {'reader_images': 'low', 'reader_links': 'chat', 'reader_kb': 30}
     monkeypatch.setattr(state, 'setting', lambda key: settings[key])
@@ -60,7 +61,7 @@ def test_search_result_reader_picture_pagination_and_navigation(monkeypatch, eng
     monkeypatch.setattr(net, 'validate_public_url', lambda value: value)
     monkeypatch.setattr(links, '_bot_address', 'bot@example.invalid')
     monkeypatch.setattr(tools, 'search', lambda query, locale, limit: [
-        tools.Result('Guía del jardín', url, 'Una guía sintética con fotografías y consejos.', 'Revista local')])
+        tools.Result('Guía del jardín', url, 'Una guía sintética con fotografías y consejos.', 'Exa')])
     picture = io.BytesIO()
     Image.new('RGB', (300, 160), (65, 144, 112)).save(picture, 'PNG')
     source = ('''<html><head><title>Guía del jardín</title><script>window.attack=1</script></head>
@@ -92,7 +93,7 @@ def test_search_result_reader_picture_pagination_and_navigation(monkeypatch, eng
         replies.append(data)
         return {'updates': updates}
 
-    with browser_fixture('es', {'width': width, 'height': 844}, engine=engine, delivery_handler=handler) as (page, errors):
+    with browser_fixture('es', {'width': width, 'height': 844}, engine=engine, delivery_handler=handler,init_script='window.__fixtureAdmin='+str(admin_role).lower()+';') as (page, errors):
         page.evaluate(INTERCEPT)
         page.locator('.tab[data-tab="web"]:visible').click()
         query = page.get_by_placeholder('Buscar o pegar un enlace')
@@ -101,10 +102,20 @@ def test_search_result_reader_picture_pagination_and_navigation(monkeypatch, eng
         result = page.locator('.result').filter(has_text='Guía del jardín')
         result.wait_for()
         assert result.get_by_text('Una guía sintética con fotografías y consejos.').is_visible()
-        assert result.get_by_role('button', name='Abrir en Live').is_visible()
+        assert result.get_by_role('button', name='Abrir en Live').count()==int(admin_role)
+        assert result.locator('.result-main small').inner_text()=='fixture.example'
+        assert 'Exa' not in result.inner_text()
         screenshot_if_requested(page, f'web-busqueda-{engine}-{width}')
+        page.evaluate('cache.delivery={link:true,max_bytes:1000000000}')
         result.locator('.result-main').click()
         page.locator('.page-body figure img').wait_for()
+        assert page.locator('.reader-mode-switch').count()==0
+        assert page.locator('.reader-options').get_attribute('open') is None
+        assert page.locator('.reader').get_by_role('button',name='Subir a s3').count()==0
+        page.locator('.reader-options > summary').click()
+        assert page.locator('.reader-font-group').is_visible()
+        assert page.locator('.reader .delivery-link').count()==0
+        page.locator('.reader-options > summary').click()
         assert page.locator('.page-body figure img').get_attribute('src').startswith('data:image/jpeg;base64,')
         assert page.locator('.page-body figcaption').inner_text() == 'Un jardín de ejemplo'
         assert page.locator('.page-body').get_by_text('Por Ana · 2026').is_visible()
@@ -120,7 +131,10 @@ def test_search_result_reader_picture_pagination_and_navigation(monkeypatch, eng
         page.locator('.page-body').get_by_text('FINAL SEGUNDA PÁGINA', exact=False).wait_for()
         assert page.locator('.pager').get_by_text('Página 2 de 2').is_visible()
         page.locator('.pager').get_by_role('button', name='Anterior').click()
-        page.locator('.page-body').get_by_text('Saber más').click()
+        related_link=page.locator('.page-body').get_by_text('Saber más')
+        assert related_link.get_attribute('role')=='link'
+        related_link.focus()
+        related_link.press('Enter')
         page.locator('.page-body').get_by_text('Lectura relacionada.').wait_for()
         assert fetched.count((url, False)) == 1  # page 2 reused the same contact-scoped fetch
         assert fetched.count(('https://fixture.example/garden.png', True)) == 1

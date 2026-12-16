@@ -419,28 +419,10 @@ def test_instant_view_strips_html_comments_splits_portal_cards_and_reads_metadat
     assert ap['read_minutes'] >= 1
 
 
-def test_op_read_visual_encodes_webp_or_jpeg_and_respects_site_pause(monkeypatch):
-    import io
-    from PIL import Image
-    from michiflin import browser
-
-    buf = io.BytesIO()
-    Image.new('RGB', (780, 1200), (40, 110, 200)).save(buf, format='JPEG')
-    raw_seg = buf.getvalue()
-
-    monkeypatch.setattr(net, 'validate_public_url', lambda u: u)
-    monkeypatch.setattr(reader, '_site_pauses', {})
-    monkeypatch.setattr(browser, 'available', lambda: True)
-    monkeypatch.setattr(browser, 'capture', lambda u, dev, lvl: (u, 'Demo', [raw_seg, raw_seg], 2400))
-
-    out = miniapp.op_read_visual(1, {'url': 'example.org/demo', 'device': 'mobile'}, 'es')
-    assert out['url'] == 'https://example.org/demo'
-    assert out['segments'] == 2 and not out['truncated']
-    assert out['images'][0].startswith(('data:image/webp;base64,', 'data:image/jpeg;base64,'))
-
-    reader._pause_site('https://example.org/demo')
-    with pytest.raises(miniapp.AppError, match='Espera'):
-        miniapp.op_read_visual(1, {'url': 'https://example.org/demo'}, 'es')
+def test_inline_page_preview_operation_is_removed():
+    assert 'read_visual' not in miniapp.OPS
+    assert not hasattr(miniapp, 'op_read_visual')
+    assert not hasattr(miniapp, '_encode_visual_segment')
 
 
 def test_health_silences_model_churn_but_keeps_api_key_alerts(monkeypatch):

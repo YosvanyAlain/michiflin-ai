@@ -655,7 +655,7 @@ function renderedResult(node, rid = "", selectedId = "") {
 
 // Request with in-memory reuse, so going back does not cost another e-mail.
 async function fetchView(target, op, args, draw, options = {}) {
-  const reportable = ["search", "music_search", "tool", "read", "read_visual", "music_item"].includes(op) ||
+  const reportable = ["search", "music_search", "tool", "read", "music_item"].includes(op) ||
     (op === "action" && args.kind === "transcript");
   const selectedId = reportable && openingNoticeKey ? activeNoticeId : "";
   const legacy = op + JSON.stringify(args), canonical = resultKey(op, args);
@@ -1177,7 +1177,7 @@ function receiveViewResult(data, error, ctx, rid, received = true) {
   } else resultNotice(t(ctx.label), "ok", options, received);
   bus.emit("result:" + ctx.key, { data, error, rid, key });
 }
-for (const op of ["search", "youtube_search", "music_search", "tool", "read", "read_visual", "music_item", "action"]) bridge.handlers[op] = receiveViewResult;
+for (const op of ["search", "youtube_search", "music_search", "tool", "read", "music_item", "action"]) bridge.handlers[op] = receiveViewResult;
 bridge.handlers.translate = (data, error, ctx, rid, received = true) => {
   if (!ctx || ctx.kind !== "translate-result") return;
   const latest = latestTranslationId === rid;
@@ -3207,7 +3207,7 @@ function qualitySheet(kind, url) {
   ]);
 }
 
-function actionBar(url, isMedia) {
+function pageActions(url, isMedia) {
   const chip = (name, label, onclick) => h("button", { class: "chip action", onclick }, icon(name), label);
   return h("div", { class: "chips actions-bar" },
     isMedia ? chip("video", t("act_video"), () => qualitySheet("video", url)) : null,
@@ -3217,21 +3217,18 @@ function actionBar(url, isMedia) {
     chip("pdf", "PDF", () => runAction("pdf", url)),
     chip("camera", t("act_capture"), () => runAction("capture", url)),
     chip("downloads", t("act_download"), () => runAction("download", url)),
-    linkDeliveryButton(url),
     chip("copy", t("copy_link"), () => copyText(url)));
 }
 
 function resultCard(item) {
   return h("article", { class: "card result" },
     h("button", { class: "result-main", onclick: () => go("reader", { url: item.url }) },
-      h("small", { class: "muted" }, [item.source || hostOf(item.url), item.date].filter(Boolean).join(" · ")),
+      h("small", { class: "muted" }, [hostOf(item.url), item.date].filter(Boolean).join(" · ")),
       h("b", {}, plain(item.title)),
       item.snippet ? h("p", { class: "clamp" }, plain(item.snippet)) : null),
-    h("div", { class: "result-tools" },
-      liveAddressAllowed(item.url) ? h("button", { class: "btn small ghost result-live", onclick: () => openLiveAddress(item.url) }, icon("web"), t("live_result_open")) : null,
-      iconButton("pdf", "PDF", () => runAction("pdf", item.url), "tiny"),
-      iconButton("camera", t("act_capture"), () => runAction("capture", item.url), "tiny"),
-      iconButton("copy", t("copy_link"), () => copyText(item.url), "tiny")));
+    cache.admin && liveAddressAllowed(item.url) ? h("div", { class: "result-tools" },
+      h("button", { class: "btn small ghost result-live", onclick: () => openLiveAddress(item.url) }, icon("web"), t("live_result_open"))) : null);
+
 }
 
 function resultList(data) {
@@ -3416,7 +3413,7 @@ function drawPage(box, data, params) {
         const res = await bridge.call("settings", { set: { reader_images: nextImgMode } });
         if (res && res.settings) cache.settings = res.settings;
         toast(t("reader_img_switched", { mode: readerImageLabel(nextImgMode) }), "ok");
-        swap("reader", { url: params.url, page: 1, mode: "read", fresh: true });
+        swap("reader", { url: params.url, page: 1, fresh: true });
       } catch (err) {
         imgBtn.disabled = false;
         toast(err.message || t("notification_query_failed"), "bad");
@@ -3432,9 +3429,9 @@ function drawPage(box, data, params) {
     imgBtn);
 
   const pager = data.pages > 1 ? h("div", { class: "pager" },
-    h("button", { class: "btn ghost", disabled: page <= 1, onclick: () => swap("reader", { url: params.url, page: page - 1, mode: "read" }) }, icon("back"), t("previous")),
+    h("button", { class: "btn ghost", disabled: page <= 1, onclick: () => swap("reader", { url: params.url, page: page - 1 }) }, icon("back"), t("previous")),
     h("span", { class: "muted" }, t("page_of", { n: page, m: data.pages })),
-    h("button", { class: "btn ghost", disabled: page >= data.pages, onclick: () => swap("reader", { url: params.url, page: page + 1, mode: "read" }) }, t("next"), icon("next"))) : null;
+    h("button", { class: "btn ghost", disabled: page >= data.pages, onclick: () => swap("reader", { url: params.url, page: page + 1 }) }, t("next"), icon("next"))) : null;
 
   fill(box,
     h("header", { class: "card page-head reader-head" },
@@ -3444,8 +3441,10 @@ function drawPage(box, data, params) {
       h("h2", {}, titleText || hostOf(data.url)),
       showDeck ? h("p", { class: "reader-deck" }, desc) : null,
       hasHero ? h("img", { class: "reader-hero", src: data.hero, alt: titleText }) : null,
-      controls),
-    actionBar(data.url, data.media),
+      ),
+    h('details',{class:'card reader-options'},
+      h('summary',{},icon('settings'),t('page_options'),icon('down','caret')),
+      h('div',{class:'stack reader-options-body'},controls,pageActions(data.url,data.media))),
     data.nav && data.nav.length ? h("details", { class: "card nav reader-nav" },
       h("summary", {}, icon("apps"), t("sections"), h("span", { class: "chip subtle" }, String(data.nav.length)), icon("down", "caret")),
       h("div", { class: "chips" }, data.nav.map(([label, target]) => h("button", { class: "chip", onclick: () => go("reader", { url: target }) }, plain(label))))) : null,
@@ -3453,73 +3452,21 @@ function drawPage(box, data, params) {
     pager);
 }
 
-function drawVisualPage(box, data, params) {
-  remember("visited", { url: data.url, title: plain(data.title) || hostOf(data.url), ts: now() }, 15);
-  const device = data.device === "desktop" ? "desktop" : "mobile";
-  const imgs = (Array.isArray(data.images) ? data.images : []).filter((src) => typeof src === "string" && /^data:image\//.test(src));
-  const toggleDev = h("div", { class: "reader-controls" },
-    segmented(device, [
-      ["mobile", t("reader_dev_mobile"), "web"],
-      ["desktop", t("reader_dev_desktop"), "live"],
-    ], (next) => {
-      if (next !== device) swap("reader", { url: params.url, mode: "visual", device: next });
-    }),
-    data.kb ? h("span", { class: "chip subtle" }, `${data.kb} KB`) : null);
-  fill(box,
-    h("header", { class: "card page-head reader-head" },
-      h("div", { class: "reader-meta" },
-        h("span", { class: "reader-site-pill" }, icon("camera"), hostOf(data.url)),
-        h("small", { class: "muted" }, t("reader_visual_note"))),
-      h("h2", {}, plain(data.title) || hostOf(data.url)),
-      toggleDev),
-    actionBar(data.url, false),
-    h("div", { class: "reader-visual-frame" },
-      ...imgs.map((src, idx) => h("img", { src, alt: `${plain(data.title) || hostOf(data.url)} (${idx + 1}/${imgs.length})` }))),
-    data.truncated ? h("p", { class: "note compact-note" },
-      icon("info"),
-      h("span", { class: "grow" }, t("reader_visual_more", { shown: data.segments, total: data.total_segments })),
-      h("button", { class: "btn ghost small", onclick: () => runAction("capture", data.url) }, icon("camera"), t("act_capture"))) : null);
-}
-
 VIEWS.reader = {
   tab: "web",
   title: (params) => hostOf(params.url),
   render(main, params) {
-    const viewMode = params.mode === "visual" ? "visual" : "read";
-    const canLive = liveAddressAllowed(params.url);
-    const modeItems = [
-      ["read", t("reader_mode_read"), "book"],
-      ["visual", t("reader_mode_visual"), "camera"],
-    ];
-    if (canLive) modeItems.push(["live", t("web_tab_live"), "live"]);
-    const switcher = segmented(viewMode, modeItems, (next) => {
-      if (next === "live") { openLiveAddress(params.url); return; }
-      if (next !== viewMode) swap("reader", { url: params.url, mode: next, ...(next === "visual" ? { device: params.device || "mobile" } : { page: 1 }) });
-    });
-    switcher.classList.add("reader-mode-switch");
     const box = h("div", { class: "reader" });
-    add(main, switcher, box);
-    const errExtras = () => [h("div", { class: "row wrap" },
-      viewMode === "read"
-        ? h("button", { class: "btn ghost small", onclick: () => swap("reader", { url: params.url, mode: "visual" }) }, icon("camera"), t("reader_mode_visual"))
-        : h("button", { class: "btn ghost small", onclick: () => swap("reader", { url: params.url, mode: "read" }) }, icon("book"), t("reader_mode_read")),
-      canLive ? h("button", { class: "btn ghost small", onclick: () => openLiveAddress(params.url) }, icon("live"), t("live_result_open")) : null)];
-    if (viewMode === "visual") {
-      const device = params.device === "desktop" ? "desktop" : "mobile";
-      fetchView(box, "read_visual", { url: params.url, device }, (data) => drawVisualPage(box, data, params), {
-        label: t("reader_loading_visual"),
-        fresh: !!params.fresh,
-        errorExtras: errExtras,
-      });
-    } else {
-      fetchView(box, "read", { url: params.url, page: params.page || 1 }, (data) => drawPage(box, data, params), {
-        label: t("loading_page"),
-        fresh: !!params.fresh,
-        errorExtras: errExtras,
-      });
-    }
+    add(main, box);
+    fetchView(box, "read", { url: params.url, page: params.page || 1 }, (data) => drawPage(box, data, params), {
+      label: t("loading_page"), fresh: !!params.fresh,
+      errorExtras: () => liveAddressAllowed(params.url) ? [
+        h('button',{class:'btn ghost small',onclick:()=>openLiveAddress(params.url)},icon('live'),t('live_result_open'))
+      ] : [],
+    });
   },
 };
+
 
 VIEWS.transcript = {
   tab: "apps",
@@ -3770,7 +3717,7 @@ VIEWS.music_item = {
         : [empty(t("music_no_files"), "audio")]),
       data.more ? h("p", { class: "muted small" }, t("music_more_files")) : null,
       h("div", { class: "row wrap" },
-        h("button", { class: "btn ghost", onclick: () => openLiveAddress(data.page) }, icon("web"), cache.admin ? t("music_open_source") : t("reader_mode_read")),
+        h("button", { class: "btn ghost", onclick: () => openLiveAddress(data.page) }, icon("web"), cache.admin ? t("music_open_source") : t("open_page")),
         data.page ? h("button", { class: "btn ghost", onclick: () => copyText(data.page) }, icon("copy"), t("copy_link")) : null)
     ), { label: t("loading_page") });
   },
@@ -3993,7 +3940,7 @@ VIEWS.rates = {
       h("div", { class: "stack" }, h("p", {}, t("rates_about_offers")), h("p", {}, t("rates_about_crypto")),
         h("p", {}, t("rates_about_api")), h("p", {}, t("rates_about_time")), h("b", {}, t("rates_about_sources")),
         h("div", { class: "row wrap" },
-          h("button", { class: "btn ghost small", onclick: () => openLiveAddress(methodology) }, icon("web"), cache.admin ? t("rates_open_source") : t("reader_mode_read")),
+          h("button", { class: "btn ghost small", onclick: () => openLiveAddress(methodology) }, icon("web"), cache.admin ? t("rates_open_source") : t("open_page")),
           h("button", { class: "btn ghost small", onclick: () => copyText(methodology) }, icon("copy"), t("rates_copy_source"))),
         h("small", { class: "rate-source-url" }, methodology)));
     bus.on("rates", () => { const data = store.get("rates", null); if (board.isConnected && data) draw(data); });

@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.8";
+var APP_VERSION = "6.2.9";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,57 +14,138 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
-{"scope":"bot","version":"6.2.8","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Web más sencilla y directa","en":"Simpler, more direct Web navigation"},"items":[{"kind":"improved","audience":"public","es":"Pega un enlace para abrirlo directamente en el lector, sin pasos intermedios. Opciones avanzadas de búsqueda recogidas en un panel opcional.","en":"Paste a link to open it directly in the reader, without intermediate steps. Advanced search controls are grouped in an optional panel."}]},
-{"scope":"bot","version":"6.2.7","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Administración compacta y navegación estable","en":"Compact administration and stable navigation"},"items":[{"kind":"improved","audience":"public","es":"Directorios con búsqueda y páginas, tarjetas compactas y secciones organizadas para móvil y escritorio.","en":"Searchable, paginated directories, compact cards and organized mobile and desktop sections."},{"kind":"fixed","audience":"public","es":"Desplazamiento más estable y mejor ajuste de pestañas en pantallas estrechas.","en":"More stable scrolling and better tab sizing on narrow displays."}]},
-{"scope":"bot","version":"6.2.6","miniapp":"v19","date":"2026-12-03","audience":"public",
-"headline":{"es":"Más control de descargas desde Administración","en":"More download controls in Administration"},
-"items":[{"kind":"new","audience":"public","es":"Límites de descarga por rol y reserva de disco ajustables desde Administración.","en":"Role-based download limits and disk reserves adjustable in Administration."},
-{"kind":"improved","audience":"public","es":"Diagnóstico de la conexión y sin cambio silencioso a conexión directa cuando hay un proxy configurado.","en":"Connection diagnostics and no silent direct fallback when a proxy is configured."}]},
-{
-  "scope": "bot", "version": "6.2.5", "miniapp": "v19", "date": "2026-12-03", "audience": "public",
-  "headline": {"es": "Descargas más controladas y biblioteca simplificada", "en": "Better bounded downloads and a simpler library"},
-  "items": [
-    {"kind": "improved", "audience": "public", "es": "Las descargas comprueban el tamaño durante la transferencia, incluso cuando la estimación inicial no está disponible.", "en": "Downloads check their size during transfer, even when the initial estimate is unavailable."},
-    {"kind": "fixed", "audience": "public", "es": "Biblioteca sin importación desde el explorador de archivos. Se conservan la búsqueda, el envío de libros al chat y los archivos guardados anteriormente.", "en": "Library without file-picker imports. Search, book delivery to chat and previously saved files are preserved."}
-  ]
-},
-{
-  "scope": "bot",
-  "version": "6.2.4",
-  "miniapp": "v19",
-  "date": "2026-12-03",
-  "audience": "public",
-  "headline": {
-    "es": "Miniapp más ligera y conversaciones más cómodas",
-    "en": "A lighter miniapp and smoother conversations"
+{"scope":"bot","version":"6.2.9","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Navegación centrada en el contenido","en":"Content-focused navigation"},"items":[{"kind":"improved","audience":"public","es":"Resultados identificados por su dominio y páginas sin selectores redundantes. Herramientas de página agrupadas en un menú opcional.","en":"Results identified by their domain and pages without redundant mode selectors. Page tools are grouped in an optional menu."}]},
+  {
+    "scope": "bot",
+    "version": "6.2.8",
+    "miniapp": "v19",
+    "date": "2026-12-03",
+    "audience": "public",
+    "headline": {
+      "es": "Web más sencilla y directa",
+      "en": "Simpler, more direct Web navigation"
+    },
+    "items": [
+      {
+        "kind": "improved",
+        "audience": "public",
+        "es": "Pega un enlace para abrirlo directamente en el lector, sin pasos intermedios. Opciones avanzadas de búsqueda recogidas en un panel opcional.",
+        "en": "Paste a link to open it directly in the reader, without intermediate steps. Advanced search controls are grouped in an optional panel."
+      }
+    ]
   },
-  "items": [
-    {
-      "kind": "improved",
-      "audience": "public",
-      "es": "Grupo de Ayuda con nombres completos, paleta de 24 colores y color personalizado con contraste adaptado.",
-      "en": "Help Group with full names, a 24-color palette and custom colors with adaptive contrast."
+  {
+    "scope": "bot",
+    "version": "6.2.7",
+    "miniapp": "v19",
+    "date": "2026-12-03",
+    "audience": "public",
+    "headline": {
+      "es": "Administración compacta y navegación estable",
+      "en": "Compact administration and stable navigation"
     },
-    {
-      "kind": "new",
-      "audience": "public",
-      "es": "Desliza un mensaje de otra persona para responder; toca una cita o el mensaje fijado para volver al original.",
-      "en": "Swipe another person’s message to reply; tap a quote or pinned message to return to the original."
+    "items": [
+      {
+        "kind": "improved",
+        "audience": "public",
+        "es": "Directorios con búsqueda y páginas, tarjetas compactas y secciones organizadas para móvil y escritorio.",
+        "en": "Searchable, paginated directories, compact cards and organized mobile and desktop sections."
+      },
+      {
+        "kind": "fixed",
+        "audience": "public",
+        "es": "Desplazamiento más estable y mejor ajuste de pestañas en pantallas estrechas.",
+        "en": "More stable scrolling and better tab sizing on narrow displays."
+      }
+    ]
+  },
+  {
+    "scope": "bot",
+    "version": "6.2.6",
+    "miniapp": "v19",
+    "date": "2026-12-03",
+    "audience": "public",
+    "headline": {
+      "es": "Más control de descargas desde Administración",
+      "en": "More download controls in Administration"
     },
-    {
-      "kind": "improved",
-      "audience": "public",
-      "es": "Imágenes y libros solicitados se entregan en el chat. Biblioteca de archivos conservada, sin lector de libros ni herramientas de archivos locales.",
-      "en": "Requested images and books are delivered in chat. The file library is preserved, without the ebook reader or on-device file toolkit."
+    "items": [
+      {
+        "kind": "new",
+        "audience": "public",
+        "es": "Límites de descarga por rol y reserva de disco ajustables desde Administración.",
+        "en": "Role-based download limits and disk reserves adjustable in Administration."
+      },
+      {
+        "kind": "improved",
+        "audience": "public",
+        "es": "Diagnóstico de la conexión y sin cambio silencioso a conexión directa cuando hay un proxy configurado.",
+        "en": "Connection diagnostics and no silent direct fallback when a proxy is configured."
+      }
+    ]
+  },
+  {
+    "scope": "bot",
+    "version": "6.2.5",
+    "miniapp": "v19",
+    "date": "2026-12-03",
+    "audience": "public",
+    "headline": {
+      "es": "Descargas más controladas y biblioteca simplificada",
+      "en": "Better bounded downloads and a simpler library"
     },
-    {
-      "kind": "fixed",
-      "audience": "public",
-      "es": "Inicio más estable, mejor ajuste en pantallas pequeñas y sin resaltados táctiles persistentes. Las versiones anteriores avisan para actualizar sin borrar los datos locales.",
-      "en": "A steadier home screen, better small-screen layout and no persistent tap highlights. Previous versions prompt an update without deleting local data."
-    }
-  ]
-},
+    "items": [
+      {
+        "kind": "improved",
+        "audience": "public",
+        "es": "Las descargas comprueban el tamaño durante la transferencia, incluso cuando la estimación inicial no está disponible.",
+        "en": "Downloads check their size during transfer, even when the initial estimate is unavailable."
+      },
+      {
+        "kind": "fixed",
+        "audience": "public",
+        "es": "Biblioteca sin importación desde el explorador de archivos. Se conservan la búsqueda, el envío de libros al chat y los archivos guardados anteriormente.",
+        "en": "Library without file-picker imports. Search, book delivery to chat and previously saved files are preserved."
+      }
+    ]
+  },
+  {
+    "scope": "bot",
+    "version": "6.2.4",
+    "miniapp": "v19",
+    "date": "2026-12-03",
+    "audience": "public",
+    "headline": {
+      "es": "Miniapp más ligera y conversaciones más cómodas",
+      "en": "A lighter miniapp and smoother conversations"
+    },
+    "items": [
+      {
+        "kind": "improved",
+        "audience": "public",
+        "es": "Grupo de Ayuda con nombres completos, paleta de 24 colores y color personalizado con contraste adaptado.",
+        "en": "Help Group with full names, a 24-color palette and custom colors with adaptive contrast."
+      },
+      {
+        "kind": "new",
+        "audience": "public",
+        "es": "Desliza un mensaje de otra persona para responder; toca una cita o el mensaje fijado para volver al original.",
+        "en": "Swipe another person’s message to reply; tap a quote or pinned message to return to the original."
+      },
+      {
+        "kind": "improved",
+        "audience": "public",
+        "es": "Imágenes y libros solicitados se entregan en el chat. Biblioteca de archivos conservada, sin lector de libros ni herramientas de archivos locales.",
+        "en": "Requested images and books are delivered in chat. The file library is preserved, without the ebook reader or on-device file toolkit."
+      },
+      {
+        "kind": "fixed",
+        "audience": "public",
+        "es": "Inicio más estable, mejor ajuste en pantallas pequeñas y sin resaltados táctiles persistentes. Las versiones anteriores avisan para actualizar sin borrar los datos locales.",
+        "en": "A steadier home screen, better small-screen layout and no persistent tap highlights. Previous versions prompt an update without deleting local data."
+      }
+    ]
+  },
   {
     "scope": "bot",
     "version": "6.2.3",
@@ -90,16 +171,10 @@ var APP_CHANGELOG = [
     "miniapp": "v18",
     "date": "2026-12-05",
     "headline": {
-      "es": "Buscador Web independiente, lector Instant View y Vista real inline",
-      "en": "Independent Web search, Instant View reader & inline Visual view"
+      "es": "Mejoras de navegación",
+      "en": "Navigation improvements"
     },
     "items": [
-      {
-        "kind": "new",
-        "es": "Vista real inline en el lector (op read_visual): renderiza la página en Chromium y la muestra en WebP ligero dentro de la miniapp (Móvil o PC).",
-        "en": "Inline Visual view in the reader (read_visual op): renders pages in Chromium as lightweight WebP inside the miniapp (Mobile or Desktop).",
-        "audience": "public"
-      },
       {
         "kind": "improved",
         "es": "Noticias prioriza Bing News RSS con enlaces directos abribles (en lugar de redirecciones cifradas de Google News).",
@@ -316,16 +391,10 @@ var MINIAPP_CHANGELOG = [
     "bot": "6.2.2",
     "date": "2026-12-05",
     "headline": {
-      "es": "Lector Instant View editorial, pestaña Vista real inline e historial Bot + App",
-      "en": "Editorial Instant View reader, inline Visual view tab & Bot + App history"
+      "es": "Mejoras de navegación",
+      "en": "Navigation improvements"
     },
     "items": [
-      {
-        "kind": "new",
-        "es": "Selector superior en el lector: Lectura (Instant View) · Vista real (captura Chromium WebP dentro de la app con Móvil/PC) · Live.",
-        "en": "Top reader switcher: Read (Instant View) · Visual view (in-app Chromium WebP capture with Mobile/Desktop) · Live.",
-        "audience": "public"
-      },
       {
         "kind": "new",
         "es": "Controles rápidos en el lector: tamaño de texto A− / A+ guardado localmente y selector directo de fotos (No / Ligeras / Nítidas) sincronizado con Ajustes.",

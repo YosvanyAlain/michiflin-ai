@@ -867,6 +867,11 @@ function sanitize(html, hooks) {
     const href = anchor.getAttribute("href");
     anchor.removeAttribute("href");
     anchor.classList.add("link");
+    anchor.setAttribute('role','link');
+    anchor.tabIndex=0;
+    anchor.addEventListener('keydown',event=>{
+      if(event.key==='Enter'){event.preventDefault();hooks.href(href);}
+    });
     anchor.addEventListener("click", (event) => {
       event.preventDefault();
       hooks.href(href);
