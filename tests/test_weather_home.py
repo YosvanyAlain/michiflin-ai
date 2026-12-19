@@ -9,6 +9,7 @@ _real_state_save = state.save
 @pytest.fixture(autouse=True)
 def isolated_weather(monkeypatch):
     monkeypatch.setitem(state.data, "weather_home", {})
+    monkeypatch.setitem(state.data, "weather_shared", {})
     monkeypatch.setattr(state, "save", lambda: None)
     monkeypatch.setattr(config, "OWNER_ADDRESS", "owner@example.test")
     monkeypatch.setattr(config, "OWNER_BACKUP_ADDRESS", "")
@@ -247,3 +248,16 @@ def test_legacy_unselected_region_cleared_but_forecast_and_explicit_city_kept():
     record.update(city='Singapore',place_id=77,auto=True)
     chosen = weather_home.view('owner@example.test','es')
     assert chosen['city'] == 'Singapore' and chosen['auto']
+
+
+def test_latest_public_forecast_shared_only_for_same_place():
+    weather_home.remember("owner@example.test", sample(place_id=42, temp=20), at=100)
+    weather_home.remember("guest@example.test", sample(place_id=99, temp=30), at=200)
+    assert weather_home.view("owner@example.test", "es")["last"]["data"]["current"]["temp"] == 20
+    weather_home.remember("guest@example.test", sample(place_id=42, temp=28), at=300)
+    last = weather_home.view("owner@example.test", "en")["last"]
+    assert last["at"] == 300 and last["data"]["current"]["temp"] == 28
+    public = state.data["weather_shared"]["42"]["data"]
+    assert "query" not in public and "candidates" not in public and "address" not in public
+    weather_home.remember("guest@example.test", sample(place_id=42, temp=1), at=250)
+    assert weather_home.view("owner@example.test", "es")["last"]["at"] == 300

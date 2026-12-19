@@ -218,3 +218,11 @@ def test_anomaly_not_lost_when_owner_was_offline(monkeypatch):
     monkeypatch.setattr(rates_monitor, "_owner_notification", lambda *args: sent.append(args) or True)
     rates_monitor.record_health("", now + 60)
     assert len(sent) == 1 and sent[0][2] == "ok"
+
+
+def test_persisted_rates_do_not_regress_on_delayed_response(monkeypatch):
+    monkeypatch.setitem(state.data, 'eltoque', {})
+    monkeypatch.setattr(state, 'save', lambda: None)
+    assert rate_store.save_latest({'USD':400}, 300)
+    assert rate_store.save_latest({'USD':390}, 200)
+    assert rate_store.latest() == {'rates':{'USD':400.0}, 'at':300.0}

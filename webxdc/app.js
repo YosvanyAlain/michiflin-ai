@@ -1656,10 +1656,12 @@ function refreshSharedRates(quiet = true) {
   sharedRateRequestId = request.id;
   sharedRateRefresh = request.promise.then((data) => {
     rateDerivedApproved = data.derived_allowed === true;
-    store.set("rates", data);
+    const previous = store.get("rates", null);
+    if (!previous || !Number.isFinite(Number(previous.at)) || Number(previous.at) <= 0 ||
+        Number(previous.at) > now() + 300 || Number(data.at) >= Number(previous.at)) store.set("rates", data);
     saveRateObservation(data);
     bus.emit("rates");
-    return data;
+    return store.get("rates", data);
   }).catch((error) => {
     const saved = store.get("rates", null);
     if (saved && saved.rates) {
@@ -1714,14 +1716,17 @@ function weatherHome() {
 }
 
 function validWeatherLast(last) {
-  return !!(last && last.data && last.data.place && last.data.current && Number(last.at) > 0);
+  const at = Number(last && last.at);
+  return !!(last && last.data && last.data.place && last.data.current &&
+    Number.isFinite(at) && at > 0 && at <= now() + 300);
 }
 
 function saveWeatherHome(data) {
   if (!data || typeof data !== "object" || typeof data.city !== "string") return;
   const old = weatherHome();
-  if (validWeatherLast(old.last) && old.last.local_only &&
-      (!validWeatherLast(data.last) || Number(old.last.at) > Number(data.last.at))) data = { ...data, last: old.last };
+  if (validWeatherLast(old.last) &&
+      (!validWeatherLast(data.last) ||
+       (old.last.data.place.id === data.last.data.place.id && Number(old.last.at) > Number(data.last.at)))) data = { ...data, last: old.last };
   store.set("weatherHome", data);
   bus.emit("weather_home");
 }

@@ -100,6 +100,41 @@ def _localized(snapshot: Any, locale: str) -> dict[str, Any] | None:
     return result
 
 
+def _shared_last(place_id: int) -> dict[str, Any] | None:
+    """Public provider data only, keyed by stable place identity, never a name."""
+    if type(place_id) is not int or place_id <= 0:
+        return None
+    row = state.data.get("weather_shared", {}).get(str(place_id))
+    if not isinstance(row, dict) or not _localized(row.get("data"), "es"):
+        return None
+    if not 0 < _number(row.get("at")) <= time.time() + 300:
+        return None
+    return copy.deepcopy(row)
+
+
+def _publish(snapshot: dict[str, Any], timestamp: float) -> None:
+    place_id = snapshot.get("place", {}).get("id")
+    if type(place_id) is not int or place_id <= 0:
+        return
+    with state.lock:
+        rows = state.data.setdefault("weather_shared", {})
+        old = copy.deepcopy(rows)
+        previous = rows.get(str(place_id), {})
+        if _number(previous.get("at")) >= timestamp:
+            return
+        # Never publish a person's query or candidate selection history.
+        public = {key: copy.deepcopy(value) for key, value in snapshot.items()
+                  if key in {"place", "current", "days", "timezone", "as_of", "source"}}
+        rows[str(place_id)] = {"at": timestamp, "data": public}
+        while len(rows) > MAX_RECORDS:
+            rows.pop(min(rows, key=lambda key: _number(rows[key].get("at"))))
+        try:
+            state.save()
+        except (OSError, ValueError, TypeError):
+            state.data["weather_shared"] = old
+            raise WeatherHomeError("storage")
+
+
 def view(address: str, locale: str) -> dict[str, Any] | None:
     """Return only this currently authorized person's saved data; no network."""
     scope = _scope(address)
@@ -111,6 +146,13 @@ def view(address: str, locale: str) -> dict[str, Any] | None:
         if not isinstance(record, dict):
             raise WeatherHomeError("storage")
         last = record.get("last") if isinstance(record.get("last"), dict) else {}
+        personal = last.get("data") if isinstance(last.get("data"), dict) else {}
+        place_id = personal.get("place", {}).get("id") or record.get("place_id")
+        shared = _shared_last(place_id)
+        if shared and _number(shared.get("at")) > _number(last.get("at")):
+            last = {"at": shared["at"], "data": {**shared["data"],
+                    "query": personal.get("query") or record.get("city") or "",
+                    "candidates": copy.deepcopy(personal.get("candidates", []))}}
         snapshot = _localized(last.get("data"), locale)
         return {"city": str(record.get("city") or DEFAULT_CITY)[:120],
                 "place_id": record.get("place_id") if type(record.get("place_id")) is int else 0,
@@ -174,6 +216,7 @@ def remember(address: str, data: dict[str, Any], at: float | None = None) -> tup
         return timestamp, False
     try:
         snapshot = _snapshot(data)
+        _publish(snapshot, timestamp)
         def apply(record: dict[str, Any]) -> None:
             record["last"] = {"at": timestamp, "data": snapshot}
             if record.get("auto") is True and _same_default(record, snapshot):
@@ -290,6 +333,7 @@ def poll_once(at: float | None = None) -> bool:
                             record["last"] = {"at": time.time() if at is None else timestamp, "data": snapshot}
                             try:
                                 state.save()
+                                _publish(snapshot, record["last"]["at"])
                             except (OSError, TypeError, ValueError):
                                 record["last"] = previous
                 return True

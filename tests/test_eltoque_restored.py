@@ -80,3 +80,24 @@ def test_invalid_saved_timestamps_are_stale_and_refresh_on_entry(engine):
         page.wait_for_function("store.get('rates').rates.USD===390")
         assert page.locator('.convert-row input').is_disabled()
         assert errors == []
+
+
+@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
+def test_late_rate_response_never_replaces_newer_offline_snapshot(engine):
+    with browser_fixture('es', {'width': 390, 'height': 844}, engine=engine) as (page, errors):
+        page.evaluate('''() => {
+          store.set('rates',{rates:{USD:400},at:now(),stale:false});
+          const older=now()-120;
+          bridge.request=()=>({id:'late-test',promise:Promise.resolve({rates:{USD:390},at:older,stale:false})});
+          window.__lateRefresh=refreshSharedRates();
+        }''')
+        page.evaluate('window.__lateRefresh')
+        assert page.evaluate("store.get('rates').rates.USD") == 400
+        page.evaluate('''() => {
+          bridge.request=()=>({id:'offline-test',promise:Promise.reject(new Error('Offline'))});
+          window.__offlineRefresh=refreshSharedRates().catch(()=>{});
+        }''')
+        page.evaluate('window.__offlineRefresh')
+        assert page.evaluate("store.get('rates').rates.USD") == 400
+        assert page.evaluate("store.get('rates').stale")
+        assert errors == []

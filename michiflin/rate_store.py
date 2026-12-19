@@ -74,6 +74,8 @@ def save_latest(rates: dict[str, float], observed: float) -> bool:
     with state.lock:
         section = state.data.setdefault("eltoque", {})
         old = _entry(section.get("latest"))
+        if old and old["at"] > item["at"]:
+            return True
         if old and abs(old["at"] - item["at"]) < 1 and old["rates"] == item["rates"]:
             return True
         section["latest"] = item
