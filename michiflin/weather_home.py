@@ -232,10 +232,25 @@ def query(address: str, city: str, locale: str, place_id: int = 0) -> dict[str, 
     """Serialize weather fetches; manual requests are always deliberate."""
     with _fetch_lock:
         state.check_work_allowed()
-        data = tools.weather_data(city, locale, place_id)
+        with state.lock:
+            shared = _shared_last(place_id)
+        cached = bool(shared and time.time() - shared["at"] < 900)
+        stale = False
+        if cached:
+            data = _localized(shared["data"], locale)
+        else:
+            try:
+                data = tools.weather_data(city, locale, place_id)
+            except tools.WeatherError:
+                if not shared:
+                    raise
+                data = _localized(shared["data"], locale)
+                cached = stale = True
+        if cached:
+            data = {**data, "query": city, "candidates": [copy.deepcopy(data["place"])]}
         state.check_work_allowed()
-        at, saved = remember(address, data)
-    return {**data, "saved_at": at, "saved_on_bot": saved}
+        at, saved = remember(address, data, at=shared["at"] if cached else None)
+    return {**data, "saved_at": at, "saved_on_bot": saved, "stale": stale}
 
 
 def settings(address: str, action: str, value: Any = None) -> None:

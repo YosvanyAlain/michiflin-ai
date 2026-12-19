@@ -261,3 +261,15 @@ def test_latest_public_forecast_shared_only_for_same_place():
     assert "query" not in public and "candidates" not in public and "address" not in public
     weather_home.remember("guest@example.test", sample(place_id=42, temp=1), at=250)
     assert weather_home.view("owner@example.test", "es")["last"]["at"] == 300
+
+
+def test_shared_recent_place_avoids_duplicate_api_and_preserves_observation_time(monkeypatch):
+    import time
+    timestamp = time.time() - 60
+    weather_home.remember("owner@example.test", sample(place_id=42, temp=23), at=timestamp)
+    fetch = mock.Mock(side_effect=AssertionError("duplicate API call"))
+    monkeypatch.setattr(tools, "weather_data", fetch)
+    result = weather_home.query("guest@example.test", "La Habana, Cuba", "en", 42)
+    assert result["saved_at"] == timestamp and result["current"]["temp"] == 23
+    assert result["saved_on_bot"] and not result["stale"]
+    fetch.assert_not_called()
