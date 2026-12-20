@@ -12,6 +12,8 @@ from michiflin import config, miniapp, rate_store, rates_monitor, state, tools
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch):
+    monkeypatch.setattr(tools.published_rates, "refresh", lambda: None)
+    monkeypatch.setitem(state.data, "eltoque_public_table", None)
     monkeypatch.setitem(state.data, "eltoque", {})
     monkeypatch.setattr(state, "save", lambda: None)
     monkeypatch.setattr(config, "ELTOQUE_API_TOKEN", "synthetic-token")

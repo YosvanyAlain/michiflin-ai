@@ -2770,7 +2770,7 @@ button.card:active, .tile:active, .settings-tile:active, .utility-tile:active, .
   gap: 7px;
   width: 100%;
 }
-/* Prevent lonely orphan item when 4 rates (USD, EUR, MLC, TRX) are shown! */
+/* Keep short rows balanced; six informal currencies use a compact 3×2 grid. */
 .rate-banner .rate-banner-values[data-count="2"],
 .rate-banner .rate-banner-values[data-count="4"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4542,3 +4542,18 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
 .result-main b { overflow-wrap:anywhere; }
 .result-main:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; border-radius:var(--r-lg); }
 .reader-options > summary { min-height:44px; box-sizing:border-box; }
+
+.rate-full-name { color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.rates-market h3 { margin:4px 0 0; font-size:14px; }
+/* Keep the entire quote on one line even on a 320 px device: denomination
+   shares the header row, never steals width from the numeric value. */
+.rate-banner .rate-banner-values .rate-code { grid-column:1; grid-row:1; }
+.rate-banner .rate-banner-values .rate-unit { grid-column:2; grid-row:1; text-align:right; font-size:8px; }
+.rate-banner .rate-banner-values .rate-num {
+  grid-column:1 / -1; grid-row:2; white-space:nowrap;
+  overflow-wrap:normal; font-size:clamp(13px,3.7vw,19px);
+}
+@media (max-width:350px) {
+  .rate-banner .rate-banner-values > span.rate-pill { padding:7px; column-gap:2px; }
+  .rate-banner .rate-kicker { font-size:9px; letter-spacing:0; }
+}

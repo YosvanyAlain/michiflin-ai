@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 
 import requests
 
-from . import config, links, rate_store, state
+from . import config, links, rate_store, state, published_rates
 from .util import compact, local_time, tr, unlinked, host_of
 
 try:
@@ -1355,7 +1355,7 @@ def published_rates_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     have been reconciled; never repair a quote using a guessed multiplier.
     """
     return {**snapshot, "rates": {code: value for code, value in snapshot["rates"].items() if code != "MLC"},
-            "unavailable_rates": ["MLC"],
+            "unavailable_rates": ["MLC"], "published_table": published_rates.saved(),
             "verification_source": "https://eltoque.com/tasas-de-cambio-cuba/mercado-informal"}
 
 
@@ -1382,6 +1382,9 @@ def rates_snapshot() -> dict[str, Any]:
         return published_rates_snapshot({**previous, "stale": True, "error": str(exc), "retry_after": exc.retry_after,
                 "persisted": True, "source": "elTOQUE API"})
     at = rates_observed_at()
+    # An independent public-table read supplements a successful API query.
+    # Never use it to work around rejected credentials or API rate limits.
+    published_rates.refresh()
     saved = rate_store.save_latest(rates, at)
     return published_rates_snapshot({"rates": rates, "at": at, "stale": False, "error": "", "retry_after": None,
             "persisted": saved, "source": "elTOQUE API"})

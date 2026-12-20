@@ -1353,10 +1353,8 @@ async function sync(force, quiet = false) {
     saveCache();
     rateDerivedApproved = data.rates_derived_allowed === true;
     if (data.rates_summary && data.rates_summary.rates) {
-      const currentRates = store.get("rates", null);
-      if (!currentRates || Number(data.rates_summary.at) >= Number(currentRates.at)) {
-        store.set("rates", data.rates_summary); saveRateObservation(data.rates_summary);
-      }
+      store.set("rates", mergeRateEnvelope(store.get("rates", null), data.rates_summary));
+      saveRateObservation(informalRates(store.get("rates", null)));
     }
     if (data.feedback_summary) absorbFeedbackSummary(data.feedback_summary);
     if (data.weather_home) saveWeatherHome(data.weather_home);
@@ -1656,16 +1654,15 @@ function refreshSharedRates(quiet = true) {
   sharedRateRequestId = request.id;
   sharedRateRefresh = request.promise.then((data) => {
     rateDerivedApproved = data.derived_allowed === true;
-    const previous = store.get("rates", null);
-    if (!previous || !Number.isFinite(Number(previous.at)) || Number(previous.at) <= 0 ||
-        Number(previous.at) > now() + 300 || Number(data.at) >= Number(previous.at)) store.set("rates", data);
-    saveRateObservation(data);
+    store.set("rates", mergeRateEnvelope(store.get("rates", null), data));
+    saveRateObservation(informalRates(store.get("rates", data)));
     bus.emit("rates");
     return store.get("rates", data);
   }).catch((error) => {
     const saved = store.get("rates", null);
     if (saved && saved.rates) {
-      store.set("rates", { ...saved, stale: true });
+      store.set("rates", { ...saved, stale: true,
+        ...(saved.published_table ? {published_table:{...saved.published_table,stale:true}} : {}) });
       bus.emit("rates");
     }
     throw error;
@@ -1966,17 +1963,49 @@ function homeWeatherBanner() {
 }
 
 
+const INFORMAL_CODES = ["USD", "EUR", "ECU", "CAD", "MXN", "ZELLE", "CLA"];
+function publishedTable(data) {
+  const table = data && data.published_table;
+  return table && table.market === "informal" && table.rates &&
+    ["USD","EUR","CAD","MXN","ZELLE","CLA"].every(code => Number.isFinite(Number(table.rates[code])) && Number(table.rates[code]) > 0) ? table : null;
+}
+function informalRates(data) {
+  const table = publishedTable(data);
+  if (table) return { ...table, refresh_seconds: data.refresh_seconds, derived_allowed: data.derived_allowed };
+  return data ? { ...data, rates: Object.fromEntries(Object.entries(data.rates || {}).filter(([code]) => INFORMAL_CODES.includes(code))) } : null;
+}
+function visibleRateEntries(data) {
+  const table = publishedTable(data);
+  const api = Object.fromEntries(Object.entries(data.rates || {}).filter(([code]) => !table || !INFORMAL_CODES.includes(code)));
+  return { ...api, ...(informalRates(data)?.rates || {}) };
+}
+function mergeRateEnvelope(previous, incoming) {
+  const at = Number(previous && previous.at);
+  const base = !previous || !Number.isFinite(at) || at <= 0 || at > now()+300 || Number(incoming.at)>=at ? incoming : previous;
+  const oldTable = publishedTable(previous), newTable = publishedTable(incoming);
+  const table = newTable && (!oldTable || Number(newTable.at)>=Number(oldTable.at)) ? newTable : oldTable;
+  return table ? {...base,published_table:table} : base;
+}
+function rateQuote(data, code) {
+  if (!data) return null;
+  const table = publishedTable(data);
+  return table && Object.hasOwn(table.rates, code) ? { ...table, derived_allowed: data.derived_allowed, refresh_seconds: data.refresh_seconds } : data;
+}
+function rateName(code) {
+  return ({USD:t("rate_name_usd"),EUR:t("rate_name_eur"),ECU:t("rate_name_eur"),CAD:t("rate_name_cad"),MXN:t("rate_name_mxn"),ZELLE:t("rate_name_zelle"),CLA:t("rate_name_cla")})[code] || rateDisplayCode(code);
+}
+
 function homeRatesBanner() {
-  const data = store.get("rates", null);
+  const data = informalRates(store.get("rates", null));
   const valid = data && data.rates && typeof data.rates === "object";
   const stale = valid && rateDataStale(data);
-  const picks = valid ? ["USD", Number(data.rates.EUR) > 0 ? "EUR" : "ECU", "CAD", "MXN", "ZELLE", "CLA", "TRX"].filter((code) => Number.isFinite(Number(data.rates[code])) && Number(data.rates[code]) > 0) : [];
+  const picks = valid ? ["USD", Number(data.rates.EUR) > 0 ? "EUR" : "ECU", "CAD", "MXN", "ZELLE", "CLA"].filter((code) => Number.isFinite(Number(data.rates[code])) && Number(data.rates[code]) > 0) : [];
   return h("button", { class: `rate-banner${stale ? " is-stale" : ""}`, onclick: () => go("rates") },
     h("div", { class: "rate-banner-top" }, h("span", { class: "rate-kicker" }, icon("rates"), t("rates_banner_title")),
       h("span", { class: "rate-banner-brand" }, "elTOQUE · ", t("rates_open_tool"), icon("next"))),
     h("span", { class: "rate-banner-grid" },
       picks.length ? h("span", { class: "rate-banner-values", "data-count": String(picks.length) }, picks.map((code) =>
-        h("span", { class: "rate-pill" }, h("small", { class: "rate-code" }, rateDisplayCode(code)), h("b", { class: "rate-num" }, fmtRate(data.rates[code])), h("small", { class: "rate-unit" }, "CUP")))) :
+        h("span", { class: "rate-pill" }, h("small", { class: "rate-code", title: rateName(code) }, rateDisplayCode(code)), h("b", { class: "rate-num" }, fmtRate(data.rates[code])), h("small", { class: "rate-unit" }, "CUP")))) :
         h("span", { class: "rate-banner-empty" }, icon("rates", "rate-banner-empty-icon"), h("span", {}, t("rates_banner_empty"))),
       valid ? rateObservationChart(data) : null),
     h("span", { class: "rate-banner-foot" }, valid ? [t(stale ? "rates_saved_status" : "rates_live_status"), " · ", fmtTime(data.at), " · ", since(data.at)] : t("rates_banner_sub")));
@@ -3884,7 +3913,7 @@ VIEWS.rates = {
     let code = store.get("rates.code", "USD");
     let toCup = store.get("rates.toCup", true);
     const convert = () => {
-      const data = store.get("rates", null);
+      const data = rateQuote(store.get("rates", null), code);
       if (!rateDerivedApproved || !data || data.derived_allowed !== true || rateDataStale(data)
           || !data.rates || rateUnit(data, code) === "unknown" || !(Number(data.rates[code]) > 0)) {
         result.textContent = ""; return;
@@ -3903,27 +3932,40 @@ VIEWS.rates = {
     const draw = (data) => {
       if (!data || !data.rates) return;
       const order = ["USD", "EUR", "ECU", "MLC", "CAD", "MXN", "ZELLE", "CLA", "BTC", "USDT_TRC20", "TRX"];
-      const entries = Object.entries(data.rates).filter(([name, value]) => name !== "MLC" && Number.isFinite(Number(value)) && Number(value) > 0)
+      const entries = Object.entries(visibleRateEntries(data)).filter(([name, value]) => name !== "MLC" && Number.isFinite(Number(value)) && Number(value) > 0)
         .sort(([a], [b]) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)) || a.localeCompare(b));
       const convertible = entries.filter(([name]) => rateUnit(data, name) !== "unknown");
-      const stale = rateDataStale(data);
+      const fiat = informalRates(data), table = publishedTable(data);
+      if (!convertible.some(([name]) => name === code)) code = convertible.length ? convertible[0][0] : "";
+      const selectedQuote = rateQuote(data, code);
+      const stale = rateDataStale(selectedQuote);
+      const fiatEntries = entries.filter(([name])=>INFORMAL_CODES.includes(name));
+      const cryptoEntries = entries.filter(([name])=>!INFORMAL_CODES.includes(name));
+      const group = (items, quote, title) => items.length ? h("section", {class:"stack rates-market", "data-market":title},
+        h("h3",{},title), h("small",{class:"muted"},quote.source || "elTOQUE API", " · ", fmtTime(quote.at), " · ", t(rateDataStale(quote)?"rates_saved_status":"rates_live_status")),
+        h("div", {class:"rate-grid"},items.map(([name,value])=>h("div",{class:"card rate"},
+          h("small",{class:"muted"},rateLabel(quote,name)),
+          INFORMAL_CODES.includes(name)?h("small",{class:"rate-full-name"},rateName(name)):null,
+          h("b",{},fmtRate(value)), h("small",{class:"muted"},"CUP"))))) : null;
       fill(board,
         h("div", { class: "rates-summary" },
           h("div", { class: "row between wrap" }, h("span", { class: `rate-status ${stale ? "stale" : "fresh"}` }, h("i"), t(stale ? "rates_saved_status" : "rates_live_status")),
-            h("small", {}, fmtTime(data.at), " · ", since(data.at))),
+            h("small", {}, fmtTime(selectedQuote.at), " · ", since(selectedQuote.at))),
           h("strong", {}, "elTOQUE"),
-          h("small", {}, data.source || "elTOQUE", " · ", t("rates_reference_note"))),
+          h("small", {}, selectedQuote.source || "elTOQUE", " · ", t("rates_reference_note"))),
         h("p", { class: "note compact-note", "data-mlc-unverified": "" }, icon("info"), t("rates_mlc_unverified")),
-        stale ? h("p", { class: "note warn compact-note", role: "status" }, icon("alert"), t("rates_saved_status"), " · ", t("rates_consulted"), " ", fmtTime(data.at)) : null,
-        h("div", { class: "rate-grid" }, entries.map(([name, value]) => h("div", { class: "card rate" }, h("small", { class: "muted" }, rateLabel(data, name)),
-          h("b", {}, fmtRate(value)), h("small", { class: "muted" }, "CUP")))));
+        stale ? h("p", { class: "note warn compact-note", role: "status" }, icon("alert"), t("rates_saved_status"), " · ", t("rates_consulted"), " ", fmtTime(selectedQuote.at)) : null,
+        table ? null : h("p",{class:"note compact-note"},t("rates_table_unavailable")),
+        group(fiatEntries,fiat,t("rates_informal_group")),
+        group(cryptoEntries,data,t("rates_crypto_group")));
       if (!convertible.some(([name]) => name === code)) code = convertible.length ? convertible[0][0] : "";
-      const allowed = rateDerivedApproved && data.derived_allowed === true && !stale;
+      const canChoose = rateDerivedApproved && data.derived_allowed === true;
+      const allowed = canChoose && selectedQuote.derived_allowed === true && !stale;
       amountInput.disabled = !allowed || !convertible.length;
       swapButton.disabled = !allowed || !convertible.length;
       derivedNotice.hidden = allowed;
       if (!allowed) fill(derivedNotice, icon("info"), t(data.derived_allowed === true && stale ? "rates_calc_stale" : "rates_derived_disabled"));
-      fill(codes, allowed && convertible.length ? select(code, convertible.map(([name]) => [name, rateAmountLabel(data, name)]), (value) => { code = value; convert(); }) :
+      fill(codes, canChoose && convertible.length ? select(code, convertible.map(([name]) => [name, rateAmountLabel(data, name)]), (value) => { code = value; draw(store.get("rates", data)); }) :
         allowed ? h("small", { class: "muted" }, t("rates_no_convertible")) : null);
       convert();
     };

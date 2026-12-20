@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import threading
 import time
-from . import config, rate_store, state, tools
+from . import config, rate_store, state, tools, published_rates
 
 ALERT_INTERVAL = 6 * 3600
 SAFE_ERRORS = {"authorization", "rate_limit", "connection", "timeout", "http", "invalid", "empty", "storage"}
@@ -114,6 +114,7 @@ def poll_once() -> None:
     try:
         with state.guard_work(config.OWNER_ADDRESS):
             rates = tools.current_rates()
+            published_rates.refresh()
             if not rate_store.save_latest(rates, tools.rates_observed_at()):
                 raise tools.RateError("storage")
             yesterday = (datetime.now(config.LOCAL_ZONE).date() - timedelta(days=1)).isoformat()

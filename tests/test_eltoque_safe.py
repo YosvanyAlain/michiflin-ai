@@ -20,6 +20,8 @@ class Response:
 
 @pytest.fixture(autouse=True)
 def reset_rate_state(monkeypatch):
+    monkeypatch.setattr(tools.published_rates, "refresh", lambda: None)
+    monkeypatch.setitem(state.data, "eltoque_public_table", None)
     monkeypatch.setitem(state.data, "eltoque", {})
     monkeypatch.setattr(state, "save", lambda: None)
     tools._cache.clear()
