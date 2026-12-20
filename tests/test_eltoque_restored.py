@@ -14,7 +14,7 @@ def test_eltoque_apps_current_rates_refresh_and_history(engine, admin):
         page.locator('.tab[data-tab="apps"]:visible').click()
         page.locator('.tile-rates').click()
         page.locator('.rate-grid .rate').first.wait_for()
-        assert page.locator('.rate-grid .rate').count() == 3
+        assert page.locator('.rate-grid .rate').count() == 2
         assert page.evaluate('current.view') == 'rates'
         assert page.locator('.convert-row input').is_disabled()
         button = page.get_by_role('button', name=page.evaluate("t('refresh')"), exact=True)
@@ -101,3 +101,22 @@ def test_late_rate_response_never_replaces_newer_offline_snapshot(engine):
         assert page.evaluate("store.get('rates').rates.USD") == 400
         assert page.evaluate("store.get('rates').stale")
         assert errors == []
+
+
+@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
+def test_unverified_mlc_is_not_restored_from_old_offline_cache(engine):
+    with browser_fixture('es', {'width':390,'height':844}, engine=engine) as (page,errors):
+        page.evaluate("""() => {
+          store.set('rates',{rates:{USD:970,ECU:1020,MLC:18.6},at:now()-86400,stale:true,derived_allowed:true});
+          bridge.request=()=>({id:'offline-mlc',promise:Promise.reject(new Error('Offline'))});
+          go('home');
+        }""")
+        page.locator('.home-banner-dot').nth(1).click()
+        assert 'MLC' not in page.locator('.rate-banner-values').inner_text()
+        assert page.evaluate("store.get('rates').rates.MLC") == 18.6  # preserve raw evidence
+        page.evaluate("go('rates')")
+        page.locator('[data-mlc-unverified]').wait_for()
+        assert page.locator('.rate-grid .rate').count()==2
+        assert page.locator('.rate-grid').get_by_text('1 MLC',exact=True).count()==0
+        assert page.locator('.convert-row option[value=MLC]').count()==0
+        assert errors==[]

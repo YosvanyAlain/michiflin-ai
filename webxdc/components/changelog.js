@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.11";
+var APP_VERSION = "6.2.12";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,6 +14,7 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
+{"scope":"bot","version":"6.2.12","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Cotizaciones no confirmadas protegidas","en":"Unconfirmed quotes guarded"},"items":[{"kind":"fixed","audience":"public","es":"MLC no se muestra ni se convierte mientras el campo recibido no esté confirmado contra la tabla publicada de elTOQUE. La protección también cubre las copias guardadas sin conexión.","en":"MLC is not displayed or converted while the received field is unconfirmed against elTOQUE’s published table. This also protects offline saved copies."}]},
 {"scope":"bot","version":"6.2.11","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Clima compartido sin consultas duplicadas","en":"Shared weather without duplicate requests"},"items":[{"kind":"improved","audience":"public","es":"Las consultas de una misma ubicación reutilizan la información reciente y conservan su fecha original. Si el proveedor falla se conserva la copia guardada.","en":"Lookups for the same location reuse recent information with its original timestamp. A saved copy is retained if the provider fails."}]},
 {"scope":"bot","version":"6.2.10","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Información guardada más consistente","en":"More consistent saved information"},"items":[{"kind":"improved","audience":"public","es":"El clima comparte la última consulta de cada ubicación sin mezclar preferencias personales. Las respuestas antiguas de tasas ya no sustituyen datos más recientes.","en":"Weather shares the latest lookup for each location without mixing personal preferences. Older rate responses no longer replace newer data."}]},
 {"scope":"bot","version":"6.2.9","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Navegación centrada en el contenido","en":"Content-focused navigation"},"items":[{"kind":"improved","audience":"public","es":"Resultados identificados por su dominio y páginas sin selectores redundantes. Herramientas de página agrupadas en un menú opcional.","en":"Results identified by their domain and pages without redundant mode selectors. Page tools are grouped in an optional menu."}]},

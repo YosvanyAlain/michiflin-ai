@@ -311,6 +311,7 @@ var I18N_EN = {
     rates_banner_title: "Informal market",
     rates_banner_sub: "elTOQUE reference",
     rates_banner_empty: "Tap to see exchange rates",
+    rates_mlc_unverified: "MLC: no verified quote in elTOQUE’s published table. The unconfirmed API field is not used.",
     rates_live_status: "Last checked",
     rates_saved_status: "Last saved values",
     rates_saved_warning: "The data is not up to date. These are the last received and saved rates, not a current quote.",

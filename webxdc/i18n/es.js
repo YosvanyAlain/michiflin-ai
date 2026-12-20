@@ -311,6 +311,7 @@ var I18N_ES = {
     rates_banner_title: "Mercado informal",
     rates_banner_sub: "Referencia de elTOQUE",
     rates_banner_empty: "Toca para consultar las tasas",
+    rates_mlc_unverified: "MLC: sin cotización verificada en la tabla publicada de elTOQUE. No se usa el campo no confirmado de la API.",
     rates_live_status: "Última consulta",
     rates_saved_status: "Últimos datos guardados",
     rates_saved_warning: "La consulta no está actualizada. Estas son las últimas tasas recibidas y guardadas, no una cotización actual.",

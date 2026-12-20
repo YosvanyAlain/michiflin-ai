@@ -1347,6 +1347,18 @@ def rates_observed_at() -> float:
     return time.time() - max(0.0, time.monotonic() - hit[0]) if hit else time.time()
 
 
+def published_rates_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Quarantine MLC: API legacy field is not a verified published CUP quote.
+
+    Raw observations remain in rate_store and the API cache for diagnosis.
+    This rule must only be removed after the published table and denomination
+    have been reconciled; never repair a quote using a guessed multiplier.
+    """
+    return {**snapshot, "rates": {code: value for code, value in snapshot["rates"].items() if code != "MLC"},
+            "unavailable_rates": ["MLC"],
+            "verification_source": "https://eltoque.com/tasas-de-cambio-cuba/mercado-informal"}
+
+
 def saved_rates_snapshot() -> dict[str, Any] | None:
     """Read shared data without contacting the API (for the home banner)."""
     previous = rate_store.latest()
@@ -1354,9 +1366,9 @@ def saved_rates_snapshot() -> dict[str, Any] | None:
         return None
     health = rate_store.status()
     stale = bool(health.get("error")) or time.time() - previous["at"] > 2 * config.ELTOQUE_REFRESH_SECONDS
-    return {**previous, "units": rate_units(previous["rates"]), "stale": stale, "monitor": health,
+    return published_rates_snapshot({**previous, "units": rate_units(previous["rates"]), "stale": stale, "monitor": health,
             "persisted": True, "source": "elTOQUE API", "refresh_seconds": config.ELTOQUE_REFRESH_SECONDS,
-            "derived_allowed": config.ELTOQUE_DERIVED_CALCULATIONS}
+            "derived_allowed": config.ELTOQUE_DERIVED_CALCULATIONS})
 
 
 def rates_snapshot() -> dict[str, Any]:
@@ -1367,12 +1379,12 @@ def rates_snapshot() -> dict[str, Any]:
         previous = rate_store.latest()
         if not previous:
             raise
-        return {**previous, "stale": True, "error": str(exc), "retry_after": exc.retry_after,
-                "persisted": True, "source": "elTOQUE API"}
+        return published_rates_snapshot({**previous, "stale": True, "error": str(exc), "retry_after": exc.retry_after,
+                "persisted": True, "source": "elTOQUE API"})
     at = rates_observed_at()
     saved = rate_store.save_latest(rates, at)
-    return {"rates": rates, "at": at, "stale": False, "error": "", "retry_after": None,
-            "persisted": saved, "source": "elTOQUE API"}
+    return published_rates_snapshot({"rates": rates, "at": at, "stale": False, "error": "", "retry_after": None,
+            "persisted": saved, "source": "elTOQUE API"})
 
 
 def historical_rates(days: int = 7) -> dict[str, Any]:
@@ -1473,6 +1485,9 @@ def rate_text(argument: str, locale: str) -> str:
             return tr(locale, f"{shown} (unidad por confirmar)", f"{shown} (unit unconfirmed)")
         return f"1 {shown}"
 
+    if "MLC" in parts:
+        return tr(locale, "MLC: cotización no verificada contra la tabla publicada por elTOQUE. No se muestra ni se convierte el campo de la API hasta confirmar su correspondencia.",
+                  "MLC: quote not verified against elTOQUE's published table. The API field is not displayed or converted until reconciled.")
     if not parts:
         preferred = ["USD", "EUR", "ECU", "MLC", "ZELLE", "USDT", "USDT_TRC20", "CAD", "MXN", "BTC", "TRX"]
         ordered = [code for code in preferred if code in rates] + sorted(code for code in rates if code not in preferred)

@@ -1970,7 +1970,7 @@ function homeRatesBanner() {
   const data = store.get("rates", null);
   const valid = data && data.rates && typeof data.rates === "object";
   const stale = valid && rateDataStale(data);
-  const picks = valid ? ["USD", Number(data.rates.EUR) > 0 ? "EUR" : "ECU", "MLC", "CAD", "MXN", "TRX"].filter((code) => Number.isFinite(Number(data.rates[code])) && Number(data.rates[code]) > 0) : [];
+  const picks = valid ? ["USD", Number(data.rates.EUR) > 0 ? "EUR" : "ECU", "CAD", "MXN", "ZELLE", "CLA", "TRX"].filter((code) => Number.isFinite(Number(data.rates[code])) && Number(data.rates[code]) > 0) : [];
   return h("button", { class: `rate-banner${stale ? " is-stale" : ""}`, onclick: () => go("rates") },
     h("div", { class: "rate-banner-top" }, h("span", { class: "rate-kicker" }, icon("rates"), t("rates_banner_title")),
       h("span", { class: "rate-banner-brand" }, "elTOQUE · ", t("rates_open_tool"), icon("next"))),
@@ -3760,6 +3760,7 @@ function askBox({ placeholder, value = "", onsubmit, iconName = "search", label 
 }
 
 function rateUnit(_data, code) {
+  if (code === "MLC") return "unknown"; // not reconciled with the published table
   if (["BTC", "USDT", "USDT_TRC20"].includes(code)) return "usd_crypto";
   if (["USD", "EUR", "ECU", "MLC", "TRX", "CAD", "MXN", "CUP"].includes(code)) return "unit";
   return "unknown"; // do not extrapolate to future, undocumented suffixes
@@ -3795,7 +3796,7 @@ function rateHistory() {
     if (!history || !Array.isArray(history.history) || !history.history.length) {
       fill(body, h("p", { class: "muted small" }, t("history_no_data"))); return;
     }
-    const codes = [...new Set(history.history.flatMap((point) => Object.keys(point.rates || {})))];
+    const codes = [...new Set(history.history.flatMap((point) => Object.keys(point.rates || {})))].filter(code => code !== "MLC");
     if (!codes.includes(code)) code = codes[0] || "USD";
     const points = history.history.filter((point) => Number.isFinite(Number(point.rates && point.rates[code])) && Number(point.rates[code]) > 0)
       .map((point) => ({ date: point.date, value: Number(point.rates[code]), queried_at: point.queried_at }));
@@ -3902,7 +3903,7 @@ VIEWS.rates = {
     const draw = (data) => {
       if (!data || !data.rates) return;
       const order = ["USD", "EUR", "ECU", "MLC", "CAD", "MXN", "ZELLE", "CLA", "BTC", "USDT_TRC20", "TRX"];
-      const entries = Object.entries(data.rates).filter(([_name, value]) => Number.isFinite(Number(value)) && Number(value) > 0)
+      const entries = Object.entries(data.rates).filter(([name, value]) => name !== "MLC" && Number.isFinite(Number(value)) && Number(value) > 0)
         .sort(([a], [b]) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)) || a.localeCompare(b));
       const convertible = entries.filter(([name]) => rateUnit(data, name) !== "unknown");
       const stale = rateDataStale(data);
@@ -3912,6 +3913,7 @@ VIEWS.rates = {
             h("small", {}, fmtTime(data.at), " · ", since(data.at))),
           h("strong", {}, "elTOQUE"),
           h("small", {}, data.source || "elTOQUE", " · ", t("rates_reference_note"))),
+        h("p", { class: "note compact-note", "data-mlc-unverified": "" }, icon("info"), t("rates_mlc_unverified")),
         stale ? h("p", { class: "note warn compact-note", role: "status" }, icon("alert"), t("rates_saved_status"), " · ", t("rates_consulted"), " ", fmtTime(data.at)) : null,
         h("div", { class: "rate-grid" }, entries.map(([name, value]) => h("div", { class: "card rate" }, h("small", { class: "muted" }, rateLabel(data, name)),
           h("b", {}, fmtRate(value)), h("small", { class: "muted" }, "CUP")))));

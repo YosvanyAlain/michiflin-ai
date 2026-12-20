@@ -231,3 +231,14 @@ def test_derived_are_never_calculated_from_stale_data_or_unconfirmed_codes(monke
     monkeypatch.setattr(tools, "rates_snapshot", lambda: {"rates": {"ECU": 950, "USDT_OTHER": 100}, "at": time.time(), "stale": True})
     assert "pausada" in tools.rate_text("100 EUR", "es")
     assert "confirmada" in tools.rate_text("100 USDT_OTHER", "es")
+
+
+def test_publication_quarantine_preserves_raw_observation(monkeypatch):
+    raw = {"rates":{"USD":970.0,"ECU":1020.0,"MLC":18.6},"at":1000}
+    shown = tools.published_rates_snapshot(raw)
+    assert shown["rates"] == {"USD":970.0,"ECU":1020.0}
+    assert shown["unavailable_rates"] == ["MLC"]
+    assert raw["rates"]["MLC"] == 18.6
+    monkeypatch.setattr(tools,"rates_snapshot",lambda:shown)
+    assert "no verificada" in tools.rate_text("MLC","es")
+    assert "no verificada" in tools.rate_text("100 USD MLC","es")
