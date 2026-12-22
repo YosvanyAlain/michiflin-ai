@@ -52,6 +52,117 @@ def site_of(url: str) -> str:
     return "host:" + host
 
 
+# Domains a named site's session may legitimately hold cookies for. A
+# storage state captured while browsing can also contain third-party and
+# identity-provider cookies; those must not be stored under, or delivered
+# to, another site. The only IdP exception is explicit and exact-host:
+# YouTube sign-in sets cookies on accounts.google.com, but a .google.com
+# domain cookie would also be sent to unrelated Google services, so it is
+# dropped like any other foreign cookie.
+SITE_DOMAINS: dict[str, tuple[str, ...]] = {
+    "youtube": ("youtube.com", "youtu.be", "youtube-nocookie.com"),
+    "facebook": ("facebook.com", "fb.watch"),
+    "tiktok": ("tiktok.com",),
+    "instagram": ("instagram.com",),
+    "deepseek": ("deepseek.com",),
+    "arena": ("arena.ai",),
+    "zai": ("z.ai",),
+}
+IDP_HOSTS: dict[str, tuple[str, ...]] = {
+    "youtube": ("accounts.google.com",),
+}
+# Multi-label public suffixes a domain cookie must never be scoped to:
+# .co.uk would be sent to every site under it. Without a full public
+# suffix list this is a conservative denylist for the common cases, on top
+# of the structural rules in _cookie_belongs.
+_PUBLIC_SUFFIXES = frozenset({
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au",
+    "co.nz", "com.br", "com.mx", "com.ar", "com.co", "com.pe", "com.ve",
+    "co.jp", "co.kr", "co.in", "com.cn", "com.tw", "com.hk", "com.sg",
+    "co.za", "com.tr", "com.pl", "com.ru", "com.ua", "github.io",
+    "appspot.com", "herokuapp.com", "netlify.app", "vercel.app",
+})
+
+
+def _normalise_domain(value: Any) -> tuple[str, bool]:
+    """(domain, had_leading_dot); domain is "" when malformed."""
+    raw = str(value or "").strip().lower()
+    leading_dot = raw.startswith(".")
+    if raw.startswith(".."):
+        return "", leading_dot
+    domain = raw[1:] if leading_dot else raw
+    domain = domain.rstrip(".")
+    try:
+        domain = domain.encode("idna").decode("ascii")
+    except UnicodeError:
+        return "", leading_dot
+    if len(domain) > 253 or not re.fullmatch(r"[a-z0-9.-]+", domain) or ".." in domain:
+        return "", leading_dot
+    if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+               for label in domain.split(".")):
+        return "", leading_dot
+    return domain, leading_dot
+
+
+def _cookie_belongs(domain: str, leading_dot: bool, site: str) -> bool:
+    """True when a cookie scoped to ``domain`` belongs to ``site``'s session.
+
+    For an exact-host site only cookies that would actually be sent to
+    that host are kept: host-only cookies for the host itself, and domain
+    cookies (leading dot) scoped to a parent domain that is not a public
+    suffix. A cookie scoped to a subdomain is dropped: it is never sent
+    to the site host, and keeping it would leak it to that subdomain.
+    For a named site, cookies scoped to the service's own domains or
+    their subdomains are kept, plus the explicit exact-host IdP list.
+    """
+    if not domain or domain in _PUBLIC_SUFFIXES or "." not in domain:
+        return False
+    if site.startswith("host:"):
+        host = site[5:]
+        if domain == host:
+            return True
+        return leading_dot and host.endswith("." + domain)
+    if domain in IDP_HOSTS.get(site, ()):
+        return True
+    return any(domain == base or domain.endswith("." + base)
+               for base in SITE_DOMAINS.get(site, ()))
+
+
+def _origin_belongs(origin: Any, site: str) -> bool:
+    try:
+        parsed = urlsplit(str(origin or ""))
+        host = (parsed.hostname or "").rstrip(".").lower().encode("idna").decode("ascii")
+    except (ValueError, UnicodeError):
+        return False
+    if parsed.scheme.lower() != "https" or not host:
+        return False
+    if site.startswith("host:"):
+        return host == site[5:]
+    if host in IDP_HOSTS.get(site, ()):
+        return True
+    return any(host == base or host.endswith("." + base)
+               for base in SITE_DOMAINS.get(site, ()))
+
+
+def filter_storage(storage: dict[str, Any], site: str) -> dict[str, Any]:
+    """Copy of a storage state holding only ``site``'s cookies and origins.
+
+    Applied when saving and when loading, so a state stored before this
+    filtering existed is cleaned on its way out as well. Unknown extra
+    fields are dropped rather than carried along.
+    """
+    cookies = []
+    for cookie in storage.get("cookies") or []:
+        if not isinstance(cookie, dict):
+            continue
+        domain, leading_dot = _normalise_domain(cookie.get("domain"))
+        if _cookie_belongs(domain, leading_dot, site):
+            cookies.append(cookie)
+    origins = [origin for origin in storage.get("origins") or []
+               if isinstance(origin, dict) and _origin_belongs(origin.get("origin"), site)]
+    return {"cookies": cookies, "origins": origins}
+
+
 def valid_site(site: str) -> bool:
     if site in {"youtube", "facebook", "tiktok", "instagram", "deepseek", "arena", "zai"}:
         return True
@@ -109,10 +220,11 @@ def load(owner: str, site: str) -> dict[str, Any] | None:
                 previous = load(owner, legacy)
                 if previous is not None:
                     save(owner, site, previous)
-                    if load(owner, site) != previous:
+                    expected = filter_storage(previous, site)
+                    if load(owner, site) != expected:
                         raise VaultError("vault")
                     _path(owner, legacy).unlink(missing_ok=True)
-                    return previous
+                    return expected
             return None
         if target.stat().st_size > MAX_STATE_BYTES * 2:
             raise ValueError("oversized")
@@ -123,7 +235,9 @@ def load(owner: str, site: str) -> dict[str, Any] | None:
         state = value.get("storage")
         if not isinstance(state, dict) or not isinstance(state.get("cookies"), list) or not isinstance(state.get("origins"), list):
             raise ValueError("format")
-        return state
+        # Clean on the way out too: states stored before per-site filtering
+        # may still hold other sites' cookies.
+        return filter_storage(state, site)
     except (OSError, ValueError, TypeError, InvalidToken):
         raise VaultError("vault") from None
 
@@ -138,6 +252,11 @@ def save(owner: str, site: str, storage: dict[str, Any]) -> None:
         raise VaultError("format") from None
     if len(plain) > MAX_STATE_BYTES:
         raise VaultError("too_large")
+    # Only this site's cookies/origins are stored; foreign and IdP cookies
+    # captured while browsing never enter another site's session.
+    plain = json.dumps({"owner": _identity(owner), "site": site,
+                        "storage": filter_storage(storage, site)},
+                       separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     target = _path(owner, site)
     cipher = _cipher(owner, site)
     try:

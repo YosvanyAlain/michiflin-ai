@@ -1,6 +1,8 @@
 """Environment configuration. Every value has a safe default."""
 from __future__ import annotations
 
+import collections
+import math
 import os
 import re
 import time
@@ -35,6 +37,78 @@ def env_bool(name: str, default: str = "0") -> bool:
 
 def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in env(name, default).split(",") if item.strip()]
+
+
+# WEB_SESSION_KEY encrypts every saved browser session and personal API
+# vault, with fast HKDF/SHA-256 derivation: a human phrase of 32 characters
+# is brute-forceable offline from a leaked backup. Validate at startup and
+# fail closed; an absent key stays allowed (those features then refuse to
+# store anything, as before). The key itself is never printed or logged.
+WEB_SESSION_KEY_GUIDE = (
+    "generate one with: python3 -c \"import secrets; "
+    "print(secrets.token_urlsafe(48))\"  (or: openssl rand -base64 48). "
+    "Keep it stable: rotating it makes previously saved browser sessions "
+    "and personal API vaults unreadable."
+)
+
+
+def web_session_key_problem(value: str) -> str:
+    """Why ``value`` is too weak as WEB_SESSION_KEY, or "" when acceptable.
+
+    Heuristic, not a proof of randomness: length, alphabet, distinct
+    characters, Shannon entropy estimate, periodicity and character-class
+    mix. It rejects phrases, repetitions and sequences that a length-only
+    check accepted; a generated token passes with wide margin.
+    """
+    value = (value or "").strip()
+    if not value:
+        return ""  # not configured: vault features fail closed on their own
+    if len(value) < 32:
+        return "it has fewer than 32 characters"
+    if any(character.isspace() for character in value):
+        return "it contains whitespace, like a passphrase"
+    if not re.fullmatch(r"[A-Za-z0-9+/=_-]+", value):
+        return "it is not a base64/base64url/hex token"
+    # A short period repeated (abcabc..., fixture-only-key-fixture-...) has
+    # only the period's entropy, however long the result is.
+    for period in range(1, len(value) // 2 + 1):
+        if value == (value[:period] * (len(value) // period + 1))[:len(value)]:
+            return "it is a short pattern repeated"
+    # Long ascending runs (abcd..., 0123...) are a sequence, not randomness.
+    run = longest = 1
+    for previous, current in zip(value, value[1:]):
+        run = run + 1 if ord(current) - ord(previous) == 1 else 1
+        longest = max(longest, run)
+    if longest >= 10:
+        return "it contains long ascending sequences"
+    is_hex = bool(re.fullmatch(r"[0-9a-fA-F]+", value))
+    if is_hex and len(value) < 64:
+        return "a hex key needs at least 64 characters (32 bytes)"
+    distinct = len(set(value))
+    if distinct < (12 if is_hex else 20):
+        return "it uses too few distinct characters"
+    counts = collections.Counter(value)
+    entropy = -sum((count / len(value)) * math.log2(count / len(value))
+                   for count in counts.values()) * len(value)
+    if entropy < 160:
+        return "its estimated entropy is below 160 bits"
+    classes = sum(bool(re.search(pattern, value)) for pattern in
+                  (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
+    if not is_hex and classes < 3:
+        return "it mixes too few character classes"
+    return ""
+
+
+def validate_web_session_key(value: str | None = None) -> None:
+    """Fail closed at startup on a weak WEB_SESSION_KEY, without echoing it."""
+    problem = web_session_key_problem(env("WEB_SESSION_KEY") if value is None else value)
+    if problem:
+        raise RuntimeError(
+            f"WEB_SESSION_KEY is too weak ({problem}); refusing to start. "
+            + WEB_SESSION_KEY_GUIDE)
+
+
+validate_web_session_key()
 
 
 # Access control: an empty allow-list locks the bot. The backup administrator

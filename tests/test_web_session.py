@@ -32,7 +32,7 @@ ALICE = "alice@example.org"
 BOB = "bob@example.org"
 
 
-def storage(value: str, host: str = "fixture.example") -> dict:
+def storage(value: str, host: str = ".youtube.com") -> dict:
     return {"cookies": [{"name": "demo_session", "value": value, "domain": host, "path": "/", "expires": -1,
                          "httpOnly": True, "secure": True, "sameSite": "Lax"}] if value else [], "origins": []}
 
@@ -107,7 +107,7 @@ class VaultAndBridgeTests(unittest.TestCase):
 
     def test_cookie_conversion_filters_injection_and_retains_secure_cookie(self):
         jar = Path(self.temp.name) / "cookies.txt"
-        item = storage("test-cookie")
+        item = storage("test-cookie", "fixture.example")
         item["cookies"].append({"name": "bad\nname", "value": "oops", "domain": "fixture.example", "path": "/"})
         self.assertEqual(media_worker.cookies_from(item, str(jar)), 1)
         text = jar.read_text()
@@ -1073,8 +1073,8 @@ class RealSandboxTests(unittest.TestCase):
                      mock.patch.object(config, "MIN_FREE_DISK_BYTES", 16_000_000), \
                      mock.patch.dict(os.environ, {"WEB_SESSION_KEY": "fixture-only-key-" * 4}):
                     url = "https://fixture.example/secure"
-                    web_vault.save(ALICE, "host:fixture.example", storage("alice"))
-                    web_vault.save(BOB, "host:fixture.example", storage("bob"))
+                    web_vault.save(ALICE, "host:fixture.example", storage("alice", "fixture.example"))
+                    web_vault.save(BOB, "host:fixture.example", storage("bob", "fixture.example"))
                     with state.person(BOB):
                         with self.assertRaises(ValueError):
                             private_media.inspect(url, private_media.storage_for(url))

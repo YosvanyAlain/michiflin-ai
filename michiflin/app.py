@@ -1074,6 +1074,7 @@ def on_init(bot: Any, args: Any) -> None:
 
 
 def main() -> None:
+    config.validate_web_session_key()  # fail closed before anything starts
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     for handler in logging.getLogger().handlers:
         handler.addFilter(_Redact())
