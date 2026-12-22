@@ -189,6 +189,25 @@ AI_TIMEOUT = env_int("AI_TIMEOUT", 75)
 AI_MAX_OUTPUT_TOKENS = env_int("AI_MAX_OUTPUT_TOKENS", 6000)
 # Coder runs code only inside an isolated sandbox (sudo + namespaces); 0 keeps it to writing files.
 CODE_RUN = env("CODE_RUN", "1") != "0"
+# Aggregate sandbox limits, on top of the per-process rlimits in coder_jail.
+# CODER_CGROUP_MODE: "auto" uses a cgroup v2 subtree when the host delegates
+# the memory/cpu/pids controllers and otherwise degrades to rlimits alone
+# (logged once, visible in coder_jail.limits_status()); "require" fails
+# closed without it; "off" never tries. CODER_WORK_MB > 0 runs /work on a
+# quota tmpfs (bytes + inodes) copied in/out, so a runaway command cannot
+# fill the host disk; 0 restores the legacy bind mount without a byte quota.
+CODER_CGROUP_MODE = env("CODER_CGROUP_MODE", "auto").lower()
+if CODER_CGROUP_MODE not in {"auto", "require", "off"}:
+    raise RuntimeError(f"invalid CODER_CGROUP_MODE={CODER_CGROUP_MODE!r}; refusing to start")
+CODER_MEMORY_MB = max(256, min(16384, env_int("CODER_MEMORY_MB", 2048)))
+CODER_CPU_PERCENT = max(25, min(800, env_int("CODER_CPU_PERCENT", 200)))
+CODER_WORK_MB = max(0, min(8192, env_int("CODER_WORK_MB", 512)))
+CODER_WORK_INODES = max(1024, min(1_000_000, env_int("CODER_WORK_INODES", 65536)))
+# Where the short-lived sandbox cgroup is created; point it at a delegated
+# subtree (e.g. a systemd service cgroup) when the root is not writable.
+CODER_CGROUP_ROOT = env("CODER_CGROUP_ROOT", "/sys/fs/cgroup")
+if not CODER_CGROUP_ROOT.startswith("/") or ".." in CODER_CGROUP_ROOT.split("/"):
+    raise RuntimeError(f"invalid CODER_CGROUP_ROOT={CODER_CGROUP_ROOT!r}; refusing to start")
 # Live status notices: seconds before the first notice, minimum gap between edits, edit cap.
 STATUS_DELAY = env_int("STATUS_DELAY", 4)
 STATUS_EDIT_SECONDS = env_int("STATUS_EDIT_SECONDS", 12)
