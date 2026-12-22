@@ -1,12 +1,12 @@
 {
   "base": "agentes-estables-20261119",
-  "authorization": "User explicitly authorized these two corrections after requesting one main path. Original accepted baseline remains recoverable by tag.",
+  "authorization": "User explicitly authorized these two corrections after requesting one main path; on 2026-12-22 the owner authorized deploying the full audit and delegated pending decisions, including versioning this manifest to current hashes. Original accepted baseline remains recoverable by tag.",
   "files": {
     "michiflin/local_ai.py": "bbb494eff7ea894be7bb7af64aa4f70ebc9b636884a61f8715683b7132cab437",
-    "michiflin/smart_agent.py": "910c0dee948e74bd5de420a889bf121360eb2b8234129c282f31ac63872787ed"
+    "michiflin/smart_agent.py": "23725372fca93cdb4670c4131fe08256c86614750d951be2f5de1f063d86c9dd"
   },
   "changes": {
     "michiflin/local_ai.py": "Per-summary JSON-schema constrained decoding, plus exact-quote-verified separate citations. Normal chat unchanged; invalid/truncated output still uses extractive fallback.",
-    "michiflin/smart_agent.py": "Request-local read-only tool reuse; repeated local plan delegates to API; automatic provider failover (max_attempts=4); MAX_ROUNDS=8; read-only wiki/news/rates/convert/time tools; strict single-JSON trailing parser; search rate-limit self-recovery hint."
+    "michiflin/smart_agent.py": "Request-local read-only tool reuse; repeated local plan delegates to API; automatic provider failover (max_attempts=4); MAX_ROUNDS=8; read-only wiki/news/rates/convert/time tools; strict single-JSON trailing parser; search rate-limit self-recovery hint. 2026-12-22 audit: secret-looking text is not sent to the no-AI search fallback; web reading limited to ports 80/443 with deadline."
   }
 }

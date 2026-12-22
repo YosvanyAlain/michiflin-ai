@@ -43,18 +43,19 @@
   },
   "function_source_sha256": {
     "michiflin/ai.py": {
-      "_allowance": "328178005910ce29f92aa9f895771629104fe3d2aa265440304441ec0f4b6075",
+      "_allowance": "fda3f1e0af870b045d463a4fbdfbdf45ee8f156d7bfd6889bfe3cc697843fd51",
       "_settle": "84334f0f6892269d882eb97e7a4e74c8144318cc2c3b10c336421bda725ce159",
       "complete": "113bc836b5970305ed0698ebb511102d053d436ac3de4fb31e819ce5b9dc1374",
-      "complete_exact": "b5f5b460487741422995f031918e7c7bb9efc15ea2ad1f427cbf6c500aac0e04"
+      "complete_exact": "0ac7d519eb0008e136745e9bc55f933e93875070d775d4d42ff50dc423ad8834"
     },
     "michiflin/miniapp.py": {
       "op_ask": "271e6bcab6b31f4e1967d82c3cf6e40c4d6d5dd6db875e9846ec69840487850c"
     },
     "michiflin/images.py": {
       "generate": "32d150d4dd10834af1e0d22b73c164eb24aed34e97eacc0327313656c4e7ef63",
-      "_generate": "7355eed4ff237e5eb1e69fe5bd69b1009190ae28de42aa2668ba1566c31a6909"
+      "_generate": "fdee4027ca132f0d2ea0bed624009e1c9629928a3192de1edce9575fbc81e9fd"
     }
   },
-  "fingerprint_note": "Original AST hashes are retained for provenance (Python 3.13); function_source_sha256 hashes exact source segments from the accepted revision and works across Python 3.12/3.13."
+  "fingerprint_note": "Original AST hashes are retained for provenance (Python 3.13); function_source_sha256 hashes exact source segments from the accepted revision and works across Python 3.12/3.13.",
+  "version_note": "2026-12-22 deployment version (owner-authorized audit deployment): function_source_sha256 refreshed to current code for ai.py:_allowance, ai.py:complete_exact and images.py:_generate (per-attempt AI charging and hardened image generation from the audit); smart_agent.py refreshed in stable-maintenance-profile.json and agent.py in deployed-agents-profile.json. Original 20261119 baseline name/source_revision retained for provenance."
 }
