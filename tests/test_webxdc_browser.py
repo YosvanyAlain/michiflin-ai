@@ -217,6 +217,8 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
         relax_served_copy(root)  # WebKit ignores bypass_csp; harness copy only
         (root / "webxdc.js").write_text(BRIDGE, encoding="utf-8")
 
+        personal_lock = threading.Lock()
+
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
             def log_message(self, _format: str, *_args: object) -> None:
                 pass
@@ -243,7 +245,10 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
                             if suffix == "/chat/completions":
                                 return {"choices": [{"message": {"content": "SIMULATED personal answer"}, "finish_reason": "stop"}], "usage": {"total_tokens": 3}}
                             raise personal_ai.PersonalError("unsupported")
-                        with mock.patch.object(personal_ai, "_request", side_effect=fake_provider):
+                        # mock.patch is process-global: serialize personal
+                        # dispatch so a status call cannot restore the real
+                        # _request while add is discovering models.
+                        with personal_lock, mock.patch.object(personal_ai, "_request", side_effect=fake_provider):
                             result = miniapp.OPS[request["op"]](7, request.get("args", {}), request.get("lang", "es"))
                     else:
                         result = miniapp.OPS[request["op"]](7, request.get("args", {}), request.get("lang", "es"))
@@ -1380,6 +1385,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                     page.get_by_role("button", name="Agregar API personal" if language == "es" else "Add personal API", exact=True).click()
                     page.locator("#sheet").get_by_role("button", name="Confirmar" if language == "es" else "Confirm").click()
                     page.get_by_text("Synthetic", exact=True).first.wait_for(state="visible", timeout=15000)
+                    page.wait_for_function("JSON.stringify(cache.models||{}).includes('simulated-chat')", timeout=15000)
                     self.assertEqual(page.locator('#view input[type="password"]').input_value(), "")
                     updates = json.dumps(page.evaluate("window.__sentUpdates"))
                     local = json.dumps(page.evaluate("Object.values(localStorage)"))
@@ -1484,7 +1490,9 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             relax_served_copy(root)  # WebKit ignores bypass_csp; harness copy only
             (root / "webxdc.js").write_text(BRIDGE, encoding="utf-8")
 
-            class QuietHandler(http.server.SimpleHTTPRequestHandler):
+            personal_lock = threading.Lock()
+
+        class QuietHandler(http.server.SimpleHTTPRequestHandler):
                 def log_message(self, _format: str, *_args: object) -> None:
                     pass
 

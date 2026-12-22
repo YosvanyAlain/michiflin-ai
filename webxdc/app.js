@@ -2534,10 +2534,10 @@ VIEWS.personal_ai = {
   render(main) {
     const holder = h("div", { class: "stack personal-providers" }, loading());
     const form = h("div", { class: "card stack" });
-    const name = field({ placeholder: t("personal_name"), maxlength: 48 });
-    const base = field({ type: "url", placeholder: "https://api.example.com/v1", maxlength: 1000 });
-    const key = field({ type: "password", placeholder: t("personal_key"), maxlength: 1024, autocomplete: "new-password" });
-    const daily = field({ type: "number", min: 0, max: 100000, value: "0" });
+    const name = field({ placeholder: t("personal_name"), "aria-label": t("personal_name"), maxlength: 48 });
+    const base = field({ type: "url", placeholder: "https://api.example.com/v1", "aria-label": t("personal_url"), maxlength: 1000 });
+    const key = field({ type: "password", placeholder: t("personal_key"), "aria-label": t("personal_key"), maxlength: 1024, autocomplete: "new-password" });
+    const daily = field({ type: "number", min: 0, max: 100000, value: "0", "aria-label": t("personal_daily") });
     let protocol = "auto";
     const kind = select(protocol, [["auto", t("personal_auto")], ["openai", "OpenAI-compatible"],
       ["gemini", "Gemini"], ["anthropic", "Anthropic"]], (value) => { protocol = value; });
