@@ -137,7 +137,7 @@ def test_document_csp_covers_own_resources_only():
     # worker. WebKit ignores bypass_csp, so the harness serves its own
     # copy of the document with the CSP meta stripped instead of
     # weakening the production policy above.
-    from tests.browser_harness import relax_served_copy, strip_document_csp
+    from tests.browser_harness import strip_document_csp
     stripped = strip_document_csp(html)
     assert "Content-Security-Policy" not in stripped
     assert "Content-Security-Policy" in html  # production untouched
@@ -306,6 +306,9 @@ def test_inline_notice_is_provisional_until_paint_even_during_view_fade():
     # Coder/chat/download replies can land while the view is still fading
     # in (viewReady false). They must still enter pending-paint so no badge
     # shows before the reply paints, and leaving publishes them unread.
-    assert "item.observeInPlace = !!(item.unread && inline && samePlace(target) && resultsVisible());" in app
+    # The same holds while the boot mark is fading out (app unlocked, reply
+    # on screen); a real cover (sheet/intro/hidden) still badges at once.
+    assert "item.observeInPlace = !!(item.unread && inline && samePlace(target) && (resultsVisible() || coveredOnlyByLeavingBoot()));" in app
+    assert 'boot.classList.contains("is-leaving")' in app
     assert "item.observeInPlace = !!(item.unread && inline && samePlace(target));" not in app
     assert "item.observeInPlace = !!(item.unread && inline && viewVisible);" not in app

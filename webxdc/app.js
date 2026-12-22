@@ -814,6 +814,16 @@ function resultsVisible() {
   const sheet = $("#sheet");
   return document.visibilityState !== "hidden" && !$("#boot-mark") && !$(".intro-overlay") && (!sheet || sheet.hidden);
 }
+function coveredOnlyByLeavingBoot() {
+  // The boot mark fades out non-blocking for ~190 ms after the app unlocks
+  // (is-leaving: opacity to 0, pointer-events none). A reply landing in that
+  // window is already on screen, so it is provisional like a view fade: no
+  // badge, but acknowledgement still waits until the mark is really gone.
+  // A sheet, introduction or hidden document on top is a real cover instead.
+  const boot = $("#boot-mark"), sheet = $("#sheet");
+  return !!boot && boot.classList.contains("is-leaving") &&
+    document.visibilityState !== "hidden" && !$(".intro-overlay") && (!sheet || sheet.hidden);
+}
 function viewReady() {
   const main = $("#view");
   return !!main && !main.classList.contains("enter") && Number(getComputedStyle(main).opacity) >= 0.5;
@@ -981,7 +991,7 @@ function markInlineVisibleNoticesRead() {
   scheduleInPlaceNoticeRead();
 }
 
-function confirmPendingNoticePaint(id) {
+function confirmPendingNoticePaint(id, retries = 30) {
   const revision = renderRevision;
   requestAnimationFrame(() => {
     if (!pendingNoticePaint.has(id)) return;
@@ -996,7 +1006,14 @@ function confirmPendingNoticePaint(id) {
         read = store.set("notices", list);
       }
       if (read) bus.emit("notices");
-      else {
+      else if (retries && entry && entry.unread && revision === renderRevision && samePlace(entry.target) && coveredOnlyByLeavingBoot()) {
+        // Still under the fading boot mark: keep the badge suppressed and
+        // recheck after it is removed, instead of publishing the badge for
+        // a reply that is already on screen. Leaving or backgrounding
+        // clears pendingNoticePaint, which publishes it unread as usual.
+        pendingNoticePaint.add(id);
+        confirmPendingNoticePaint(id, retries - 1);
+      } else {
         // Covered after arrival (sheet opened during the fade): hand the
         // notice to the deferred reveal instead of losing it.
         if (entry && entry.unread && !resultsVisible() && samePlace(entry.target)) {
@@ -1062,8 +1079,10 @@ function notice(text, kind = "info", options = {}) {
   // is provisional. Suppress its badge until the two-frame paint check
   // runs or the person leaves, which publishes it unread. Covered by a
   // sheet/splash/hidden document it is NOT provisional: the badge counts
-  // at once and the deferred reveal below owns acknowledgement.
-  item.observeInPlace = !!(item.unread && inline && samePlace(target) && resultsVisible());
+  // at once and the deferred reveal below owns acknowledgement. The boot
+  // mark already fading out is the exception: the app is unlocked and the
+  // reply is on screen, so it stays provisional until the mark is gone.
+  item.observeInPlace = !!(item.unread && inline && samePlace(target) && (resultsVisible() || coveredOnlyByLeavingBoot()));
   const provisional = item.observeInPlace;
   if (provisional) pendingNoticePaint.add(item.id);
   list.unshift(item);

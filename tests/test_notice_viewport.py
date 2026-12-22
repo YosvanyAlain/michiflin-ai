@@ -389,6 +389,38 @@ def test_leaving_before_inline_reply_paints_keeps_it_unread(engine, feature):
 
 
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_reply_during_boot_fade_out_has_no_badge_and_reads_when_it_clears(engine):
+    with browser_fixture("es", {"width": 1280, "height": 800}, engine=engine) as (page, errors):
+        page.wait_for_function("cache.at>0&&!syncing")
+        page.evaluate("window.__delay=60000;go('translate')")
+        page.wait_for_function("viewReady()")
+        page.locator("#view textarea").fill("Hola")
+        page.get_by_role("button", name="Traducir", exact=True).click()
+        rid = page.evaluate("Object.entries(bridge.pending()).find(([,x])=>x.op==='translate')[0]")
+        # Deterministic boot fade-out: the app is unlocked and the reply is
+        # on screen, but the leaving boot mark is still in the DOM. It must
+        # not publish a badge, nor be read, until the mark is really gone.
+        before = page.evaluate("""id=>{document.querySelector('#boot-mark')?.remove();
+          const boot=document.createElement('div');boot.id='boot-mark';
+          boot.className='boot-splash is-leaving';document.body.append(boot);
+          window.__listener({serial:bridge.serial+1,payload:{t:'res',re:id,ok:true,
+            data:{text:'Respuesta durante el arranque',detected:'es'}}});
+          const item=store.get('notices',[]).find(n=>n.resultId===id);
+          return {visible:!!(item&&elementInView(noticeNode(item))),unread:!!(item&&item.unread),
+            badge:Array.from(document.querySelectorAll('#notifications-toggle .notification-count')).some(n=>!n.hidden)};}""", rid)
+        assert before["visible"] and before["unread"]
+        assert not before["badge"]
+        page.wait_for_timeout(150)
+        assert page.evaluate("id=>store.get('notices',[]).some(n=>n.unread&&n.resultId===id)", rid)
+        assert page.locator('#notifications-toggle .notification-count').is_hidden()
+        page.evaluate("document.querySelector('#boot-mark').remove()")
+        page.wait_for_function("id=>!store.get('notices',[]).some(n=>n.unread&&n.resultId===id)", arg=rid)
+        assert page.locator('#notifications-toggle .notification-count').is_hidden()
+        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='translate').length") == 1
+        assert errors == []
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_reopen_before_the_first_frame_recovers_the_unread_reply(engine):
     with browser_fixture("es", {"width": 1280, "height": 800}, engine=engine) as (page, errors):
         page.wait_for_function("cache.at>0&&!syncing")
