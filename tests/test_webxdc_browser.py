@@ -1492,7 +1492,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
 
             personal_lock = threading.Lock()
 
-        class QuietHandler(http.server.SimpleHTTPRequestHandler):
+            class QuietHandler(http.server.SimpleHTTPRequestHandler):
                 def log_message(self, _format: str, *_args: object) -> None:
                     pass
 
