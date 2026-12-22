@@ -109,6 +109,9 @@ def session() -> requests.Session:
     # held a Session for the same identity. Never send that stale jar's cookies.
     if current is None or getattr(_local, "identity", None) != identity or current.cookies is not jar:
         current = requests.Session()
+        # Never inherit ~/.netrc credentials or CA-bundle overrides from the
+        # environment: the gateway is the only sanctioned egress path.
+        current.trust_env = False
         current.headers.update(HEADERS)
         current.cookies = jar
         _local.session = current
@@ -277,7 +280,7 @@ def fetch(url: str, *, retry_blocked: bool = True, **kwargs: Any) -> requests.Re
             return request("GET", url, proxy=True, **kwargs)
         return response
     except requests.RequestException:
-        if not WEB_PROXY:
+        if not WEB_PROXY or not retry_blocked:
             raise
         return request("GET", url, proxy=True, **kwargs)
 

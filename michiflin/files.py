@@ -237,7 +237,7 @@ def _dropbox(url: str) -> str:
 
 
 def _mediafire(url: str, *, stop_on_block: bool = False) -> str:
-    response = net.fetch(url, timeout=(15, 30), retry_blocked=not stop_on_block, stream=stop_on_block)
+    response = net.fetch(url, timeout=(15, 30), retry_blocked=not stop_on_block, stream=True)
     try:
         _check_probe_response(response, stop_on_block)
         if stop_on_block:
@@ -254,7 +254,11 @@ def _mediafire(url: str, *, stop_on_block: bool = False) -> str:
             if reader._challenge_markup(text):
                 raise ProbeBlocked("challenge", str(response.url or ""))
         else:
-            text = response.text
+            # Bounded read: a hostile or broken share page must not load an
+            # unbounded body into RAM (the gateway budget is per-request).
+            from . import reader
+            text = reader.decode_page(net.read_limited(response, 1_000_000),
+                                      response.headers.get("Content-Type", ""))
         match = re.search(r'href="(https://download\d*\.mediafire\.com/[^"]+)"', text) or re.search(r'"(https://download\d*\.mediafire\.com/[^"]+)"', text)
         return match.group(1) if match else url
     finally:

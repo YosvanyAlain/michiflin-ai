@@ -266,7 +266,18 @@ def _context(browser: Any, device: str, block_heavy: bool = False, proxy: str = 
     cookies = []
     for cookie in net.cookie_jar():
         if cookie.domain:
-            cookies.append({"name": cookie.name, "value": cookie.value, "domain": cookie.domain, "path": cookie.path or "/"})
+            # Preserve the flags requests parsed: dropping Secure/HttpOnly
+            # would make a session cookie JS-readable and sendable over HTTP.
+            rest = {str(k).lower(): v for k, v in (getattr(cookie, "_rest", None) or {}).items()}
+            item = {"name": cookie.name, "value": cookie.value, "domain": cookie.domain,
+                    "path": cookie.path or "/", "secure": bool(cookie.secure),
+                    "httpOnly": "httponly" in rest}
+            if cookie.expires:
+                item["expires"] = float(cookie.expires)
+            same_site = str(rest.get("samesite") or "").strip().capitalize()
+            if same_site in {"Strict", "Lax", "None"}:
+                item["sameSite"] = same_site
+            cookies.append(item)
     if cookies:
         try:
             context.add_cookies(cookies)
