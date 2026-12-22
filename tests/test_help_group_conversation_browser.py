@@ -18,7 +18,7 @@ def test_two_clients_converse_reply_react_and_keep_identity(group):
       };go('community');
     }'''
     with browser_fixture('es',{'width':390,'height':844},delivery_handler=handler) as (a,ae):
-        context=a.context.browser.new_context(viewport={'width':390,'height':844},locale='es')
+        context=a.context.browser.new_context(viewport={'width':390,'height':844},locale='es',bypass_csp=True)
         try:
             b=context.new_page();be=[];b.on('pageerror',lambda e:be.append(str(e)));b.add_init_script("window.__fixtureAdmin=true;localStorage.setItem('mf.tour_done','true');localStorage.setItem('mf.changelog.seen',JSON.stringify("+repr(__version__)+"));");b.goto(a.url);b.wait_for_function("cache.at>0 && !syncing && viewReady() && window.__michiflinStartupDone===true")
             a.evaluate("window.qaIdentity='owner@x.org'");b.evaluate("window.qaIdentity='reader@x.org'")

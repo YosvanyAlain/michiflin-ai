@@ -133,6 +133,11 @@ def test_document_csp_covers_own_resources_only():
     assert directives["script-src"] == ["'self'", "'unsafe-inline'"]
     assert directives["style-src"] == ["'self'", "'unsafe-inline'"]
     assert "'unsafe-eval'" not in meta.group(1)
+    # The Playwright harness evaluates strings and spawns the archive
+    # worker; it bypasses CSP in the test context instead of weakening
+    # the production policy above.
+    for harness in ("test_webxdc_browser.py", "test_filekit_store.py"):
+        assert "bypass_csp=True" in (ROOT / "tests" / harness).read_text()
     assert "http:" not in meta.group(1) and "https:" not in meta.group(1)
     assert "*" not in meta.group(1)
     # Own resources: package scripts/styles/avatar are 'self'; reader and

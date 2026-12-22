@@ -262,7 +262,7 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
         try:
             with sync_playwright() as playwright:
                 browser = getattr(playwright, engine).launch(**({"args": ["--no-sandbox"]} if engine == "chromium" else {}))
-                page = browser.new_page(viewport=viewport, locale=language, has_touch=touch)
+                page = browser.new_page(viewport=viewport, locale=language, has_touch=touch, bypass_csp=True)  # harness evaluate/wait_for_function vs production CSP
                 page.add_init_script(f"window.__fixtureAdmin = true; window.__realAccess = {str(real_access).lower()}; window.__realPersonal = {str(real_personal).lower()}; window.__realFilekit = {str(real_filekit).lower()}; window.__realDelivery = {str(bool(delivery_handler)).lower()}; window.__realOfficial = {str(bool(official_handler)).lower()};")
                 if not show_tour and (not legacy_package or is_stable):
                     from michiflin import __version__ as _cur_ver
@@ -498,7 +498,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(args=["--no-sandbox"])
             try:
-                page = browser.new_page(viewport={"width": 480, "height": 760})
+                page = browser.new_page(viewport={"width": 480, "height": 760}, bypass_csp=True)
                 page.set_content('''<!doctype html><style>body {margin:0}
                   #slider {position:absolute;left:20px;top:25px;width:220px}
                   #hold {position:absolute;left:20px;top:90px;width:150px;height:50px}
@@ -1495,7 +1495,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                     # In headless mode Playwright may use the separately installed
                     # chromium-headless-shell even when the full browser is absent.
                     browser = playwright.chromium.launch(args=["--no-sandbox"])
-                    page = browser.new_page(viewport={"width": 390, "height": 844})
+                    page = browser.new_page(viewport={"width": 390, "height": 844}, bypass_csp=True)
                     page.add_init_script("localStorage.setItem('mf.tour_done','true');localStorage.setItem('mf.changelog.seen',JSON.stringify('" + __version__ + ":v19'))")
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(f"http://127.0.0.1:{server.server_port}/index.html", wait_until="domcontentloaded")

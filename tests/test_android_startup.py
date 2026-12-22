@@ -106,7 +106,7 @@ def test_packaged_script_failure_has_independent_local_recovery(packaged_app):
     (root / 'app.js').write_text('const invalid = ;')
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
-        page = browser.new_page(locale='en', viewport={'width':360,'height':800})
+        page = browser.new_page(locale='en', viewport={'width':360,'height':800}, bypass_csp=True)
         page.goto(url)
         page.locator('#startup-recovery:not([hidden])').wait_for()
         assert 'could not start' in page.locator('#startup-recovery').inner_text()
@@ -121,7 +121,7 @@ def test_actual_old_chromium_engine_with_packaged_app(packaged_app):
     _root, url = packaged_app
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=executable, args=['--no-sandbox'])
-        page = browser.new_page(locale='es', viewport={'width':360,'height':800}, is_mobile=True, has_touch=True)
+        page = browser.new_page(locale='es', viewport={'width':360,'height':800}, is_mobile=True, has_touch=True, bypass_csp=True)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(url)
@@ -150,7 +150,7 @@ def test_host_listener_failure_keeps_local_interface_usable(packaged_app):
     (root / 'webxdc.js').write_text(BRIDGE + ";window.webxdc.setUpdateListener=()=>{throw Error('host unavailable')};")
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
-        page = browser.new_page(locale='es', viewport={'width':360,'height':800})
+        page = browser.new_page(locale='es', viewport={'width':360,'height':800}, bypass_csp=True)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(url)

@@ -96,7 +96,7 @@ def test_packaged_client_has_no_archive_worker(packaged_app,engine):
     with sync_playwright() as playwright:
         browser=getattr(playwright,engine).launch(**({'args':['--no-sandbox']} if engine=='chromium' else {}))
         try:
-            page=browser.new_page();page.goto(url,wait_until='domcontentloaded')
+            page=browser.new_page(bypass_csp=True);page.goto(url,wait_until='domcontentloaded')
             page.wait_for_function('window.__michiflinStartupDone')
             assert page.evaluate("typeof FileKitStore==='undefined' && typeof FileKitJoin==='undefined'")
             assert not list(_root.rglob('*.wasm'))

@@ -29,7 +29,7 @@ def page_fixture(engine="chromium"):
     try:
         with sync_playwright() as pw:
             browser = getattr(pw, engine).launch()
-            page = browser.new_page()
+            page = browser.new_page(bypass_csp=True)  # harness worker/evaluate vs production CSP
             page.goto(f"http://127.0.0.1:{server.server_port}/")
             try:
                 yield page
