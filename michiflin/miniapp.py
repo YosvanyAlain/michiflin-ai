@@ -282,11 +282,20 @@ def request_app(chat_id: int, locale: str, *, recover: bool = False) -> int:
         bound = [e for e in _bound_apps(chat_id) if str(e.get("addr") or "").casefold() == sender]
         if bound:
             existing = latest_instance(chat_id)
-            if not recover or existing:
+            if not recover:
                 point_to_app(chat_id, locale)
                 return existing
-            # Explicit recovery only; preserve old local data and bindings.
-            return send_app(chat_id, locale, updated=True)
+            # A message present in the bot's mailbox does not prove that a new
+            # device has it. Only an explicit recovery may send another copy;
+            # preserve every older instance and deduplicate consecutive asks.
+            marker = (chat_id, app_build())
+            if time.time() - _upgraded.get(marker, 0.0) < UPGRADE_GAP:
+                point_to_app(chat_id, locale)
+                return existing
+            new_id = send_app(chat_id, locale, updated=True)
+            if new_id:
+                _upgraded[marker] = time.time()
+            return new_id
         if _registered_app_for_sender(chat_id) and not _authorized_retired_app_for_sender(chat_id):
             point_to_app(chat_id, locale)
             return 0

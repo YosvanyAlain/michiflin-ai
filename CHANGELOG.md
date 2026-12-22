@@ -2,6 +2,10 @@
 
 ## 6.2.14 (2026-12-03)
 
+### Server-side device recovery hotfix
+- Explicit `/app recuperar` or `/app recover` can deliver a fresh copy when the bot still retains the earlier message but a replacement device does not have it. Existing copies and local data remain untouched; consecutive recovery requests are deduplicated and all access checks remain in force.
+- The 6.2.14 client package is unchanged; this fix does not retire existing miniapps.
+
 - Reorganized bilingual help, verified destinations and updated Help Group and offline-tool descriptions.
 - More consistent settings labels, accessible onboarding and role-aware interface controls.
 - Expanded controlled interface regression coverage without destructive production actions.

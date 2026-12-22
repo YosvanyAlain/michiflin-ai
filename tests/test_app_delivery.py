@@ -521,3 +521,62 @@ def test_retired_packages_do_not_regain_access(app_state, monkeypatch, old):
     assert not miniapp.discloses_infobars({'build':old, 'epoch':'test-epoch'})
     monkeypatch.setattr(config, 'BOT_EPOCH', 'unrelated-epoch')
     assert not miniapp.compatible_build({'build':old, 'epoch':'test-epoch'})
+
+
+@pytest.mark.parametrize('existing', [0, 100])
+def test_explicit_device_recovery_sends_copy_even_when_server_retains_message(app_state, monkeypatch, existing):
+    app_state.update(build='new-build')
+    original = dict(app_state)
+    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: existing)
+    send = mock.Mock(return_value=201)
+    monkeypatch.setattr(chat, 'send', send)
+    assert miniapp.request_app(CHAT, 'es', recover=True) == 201
+    send.assert_called_once()
+    assert send.call_args.kwargs['viewtype'] == 'Webxdc'
+    assert state.data['apps']['100'] == original
+    assert set(state.data['apps']) == {'100', '201'}
+
+
+def test_consecutive_explicit_recoveries_send_one_copy(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 201)
+    send = mock.Mock(return_value=201)
+    monkeypatch.setattr(chat, 'send', send)
+    assert miniapp.request_app(CHAT, 'es', recover=True) == 201
+    assert miniapp.request_app(CHAT, 'es', recover=True) == 201
+    assert sum(c.kwargs.get('viewtype') == 'Webxdc' for c in send.call_args_list) == 1
+
+
+def test_failed_explicit_recovery_does_not_claim_success_or_block_a_later_attempt(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 100)
+    monkeypatch.setattr(miniapp, 'send_app', send := mock.Mock(side_effect=[0, 201]))
+    assert miniapp.request_app(CHAT, 'es', recover=True) == 0
+    assert miniapp.request_app(CHAT, 'es', recover=True) == 201
+    assert send.call_count == 2
+    assert set(state.data['apps']) == {'100'}
+
+
+@pytest.mark.parametrize('allowed,verified', [(False, True), (True, False), (False, False)])
+def test_recovery_never_bypasses_current_access_or_verified_binding(app_state, monkeypatch, allowed, verified):
+    app_state.update(build='new-build')
+    monkeypatch.setattr(admin, 'is_allowed', lambda _addr: allowed)
+    monkeypatch.setattr(miniapp, '_verified_binding', lambda _entry: verified)
+    monkeypatch.setattr(miniapp, 'send_app', send := mock.Mock())
+    assert miniapp.request_app(CHAT, 'es', recover=True) == 0
+    send.assert_not_called()
+
+
+def test_recovery_does_not_reactivate_a_revoked_historical_binding(app_state, monkeypatch):
+    monkeypatch.setattr(miniapp.access, 'bound_allowed', lambda _entry: False)
+    monkeypatch.setattr(miniapp, 'send_app', send := mock.Mock())
+    monkeypatch.setattr(chat, 'send', mock.Mock(return_value=202))
+    assert miniapp.request_app(CHAT, 'es', recover=True) == 0
+    send.assert_not_called()
+
+
+def test_recovery_command_forwards_explicit_flag(app_state, monkeypatch):
+    from michiflin import commands
+    monkeypatch.setattr(miniapp, 'request_app', request := mock.Mock(return_value=201))
+    commands.cmd_app(CHAT, ['recuperar'], '', 'es')
+    request.assert_called_once_with(CHAT, 'es', recover=True)
