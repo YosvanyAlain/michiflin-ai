@@ -1,21 +1,26 @@
-deltabot-cli>=9.1,<10
+# Pinned exactly: production installs must be reproducible. Update by
+# bumping here, regenerating requirements.lock (see its header) and
+# running the offline suites before deploying.
+deltabot-cli==9.1.0
 # Keep the RPC client and server on the same schema; newer servers may remove fields.
 deltachat2==2.58.0
 deltachat-rpc-server==2.58.0
-requests>=2.31
-ddgs>=9,<11
-yt-dlp[default]>=2025.10.1
-cryptography>=50.0.0
-defusedxml>=0.7.1,<1
-pypdf>=5,<7
-beautifulsoup4>=4.12,<5
-lxml>=5
-Pillow>=10
-qrcode>=7.4,<9
+requests==2.34.2
+ddgs==9.16.1
+yt-dlp[default]==2026.12.12
+cryptography==51.0.1
+defusedxml==0.7.1
+pypdf==6.21.4
+beautifulsoup4==4.15.0
+lxml==6.2.1
+Pillow==13.0.0
+qrcode==8.3.1
 # IndexedDB session export requires Playwright 1.51 or newer.
-playwright>=1.51
-PySocks>=1.7
-gradio_client>=1.5
+playwright==1.66.1
+PySocks==1.7.1
+gradio_client==2.7.2
+# Cuba keeps UTC-4 through 2027; the runner image may ship older tzdata.
+tzdata==2026.6
 
 # Optional server-side runtime adapters.
-websocket-client>=1.8,<2
+websocket-client==1.9.2

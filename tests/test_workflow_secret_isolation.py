@@ -77,3 +77,18 @@ def test_install_steps_blank_every_job_secret():
                 if any(marker in header for marker in INSTALL_MARKERS):
                     missing = secrets - _blanked_vars(step)
                     assert not missing, f"{workflow}:{job} step {header!r} leaks {sorted(missing)}"
+
+
+def test_dependencies_are_pinned_and_installed_with_hashes():
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    for line in requirements.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            assert "==" in line and ">=" not in line, f"unpinned dependency: {line}"
+    lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
+    assert lock.count("--hash=sha256:") >= 50
+    for workflow in ("michiflin.yml", "tests.yml"):
+        text = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+        assert "--pre" not in text, f"{workflow} installs prereleases"
+        assert "pip install -U" not in text
+        assert "--require-hashes -r requirements.lock" in text
