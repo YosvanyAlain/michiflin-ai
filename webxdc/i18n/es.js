@@ -215,6 +215,7 @@ var I18N_ES = {
     kit_err_QuotaExceededError: "No hay espacio suficiente para guardar la copia.",
     kit_err_secure_random_unavailable: "El cliente no ofrece azar seguro; esta función se bloqueó.",
     kit_err_secret_invalid: "No se pudo proteger el contenido. Actualiza y vuelve a intentar.",
+    kit_err_secret_expired: "La protección caducó o ya se usó. Actualiza y vuelve a intentarlo.",
     kit_err_invalid_password: "La contraseña no es válida.",
     kit_err_wrong_password: "Contraseña incorrecta o archivo cifrado incompatible.",
     kit_err_input_limit: "Los archivos superan el presupuesto de memoria elegido.",

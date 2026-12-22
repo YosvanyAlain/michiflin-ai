@@ -215,6 +215,7 @@ var I18N_EN = {
     kit_err_QuotaExceededError: "There is not enough space to save the copy.",
     kit_err_secure_random_unavailable: "The client does not provide secure randomness; this function was blocked.",
     kit_err_secret_invalid: "The content could not be protected. Refresh and try again.",
+    kit_err_secret_expired: "The protection expired or was already used. Refresh and try again.",
     kit_err_invalid_password: "The password is invalid.",
     kit_err_wrong_password: "Wrong password or incompatible encrypted archive.",
     kit_err_input_limit: "The files exceed the selected memory budget.",

@@ -3,6 +3,14 @@
 The enclosing miniapp checks instance, sender, grant, identity epoch and live
 session. Passwords and file bytes use process- or request-ephemeral envelopes;
 metadata such as file names remains visible to the encrypted chat's updates.
+
+Envelope v2 binds each sealed payload to one purpose, the authenticated
+sender, a short expiry and a hash of the cleartext operation arguments
+(recomputed here, never trusted from the envelope). Legacy v1 envelopes are
+accepted only when the enclosing miniapp verified that the instance is the
+registered previous build (``_filekit_build == "previous"``, injected from
+the server-side binding after stripping any client-supplied value); replies
+to that build stay v1, while the current build always receives v2 replies.
 """
 from __future__ import annotations
 
@@ -39,10 +47,48 @@ def _selected(args: dict[str, Any]) -> list[str]:
     return values
 
 
-def _password(args: dict[str, Any]) -> str:
-    if "password" in args:  # Never accept plaintext passwords in persisted updates.
-        raise filekit.FileKitError("invalid_password")
-    return filekit_crypto.decrypt(args["secret"]) if args.get("secret") else ""
+def _context(action: str, fields: list[str], paths: list[str] | None = None) -> list[str]:
+    """Operation context bound into envelope v2; mirrored by webxdc/filekit.js."""
+    context = [action, *fields]
+    if paths is not None:
+        context += [str(len(paths)), *paths]
+    return context
+
+
+class _Envelopes:
+    """Per-request envelope policy derived from the verified instance build."""
+
+    def __init__(self, sender: str, args: dict[str, Any]) -> None:
+        self.sender = sender
+        build = args.get("_filekit_build")
+        self.build = build if build in ("current", "previous") else ""
+        self.allow_legacy = self.build == "previous"
+        # The previous build cannot open v2 replies; the current build must
+        # not be downgraded to v1. Without a verified build (direct internal
+        # calls), the client's explicit capability claim decides.
+        self.reply_version = 1 if self.allow_legacy else (
+            2 if self.build == "current" or args.get("replyVersion") == 2 else 1)
+
+    def password(self, args: dict[str, Any], purpose: str, context: list[str]) -> str:
+        if "password" in args:  # Never accept plaintext passwords in persisted updates.
+            raise filekit.FileKitError("invalid_password")
+        if not args.get("secret"):
+            return ""
+        return filekit_crypto.decrypt(args["secret"], purpose=purpose, context=context,
+                                      sender=self.sender, allow_legacy=self.allow_legacy)
+
+    def secret(self, args: dict[str, Any], purpose: str, context: list[str]) -> str:
+        return filekit_crypto.decrypt(args.get("secret"), purpose=purpose, context=context,
+                                      sender=self.sender, allow_legacy=self.allow_legacy)
+
+    def sealed_text(self, args: dict[str, Any], purpose: str, context: list[str]) -> str:
+        return filekit_crypto.decrypt_text(args.get("sealed"), purpose=purpose, context=context,
+                                           sender=self.sender, allow_legacy=self.allow_legacy)
+
+    def reply(self, args: dict[str, Any], purpose: str, context: list[str], raw: bytes) -> dict[str, Any]:
+        return filekit_crypto.encrypt_reply(args.get("replyKey"), raw, purpose=purpose,
+                                            context=context, sender=self.sender,
+                                            version=self.reply_version)
 
 
 def _text_bytes(raw: bytes) -> str:
@@ -75,12 +121,13 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
     if not sender or not isinstance(args, dict):
         raise filekit.FileKitError("not_authorized")
     action = _string(args, "action", limit=40)
+    envelopes = _Envelopes(sender, args)
     space = filekit.Workspace(sender)
     if action == "list":
         view = space.view()
         settings = mail_profiles.effective_settings(sender, {"part_mb": int(state.setting("part_mb"))})
         part_mib = settings["part_mb"]
-        return {**view, "key": filekit_crypto.public_key(), "previewBytes": _PREVIEW_BYTES,
+        return {**view, "key": filekit_crypto.public_key(sender), "previewBytes": _PREVIEW_BYTES,
                 "textBytes": _TEXT_BYTES, "partMiB": part_mib,
                 "storage": "temporary", "archive": "sandbox_required", "rarNative": filekit_rar_native.available()}
     if action == "mkdir":
@@ -111,16 +158,17 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
         part_mib = settings["part_mb"]
         if size > part_mib * config.MIB:
             raise filekit.FileKitError("import_part_limit")
-        digest = filekit_crypto.decrypt(args.get("secret"))
-        return filekit_transfer.prepare_import(sender, _string(args, "folder", ""),
-                                               _string(args, "name", limit=255), size, digest)
+        folder, name = _string(args, "folder", ""), _string(args, "name", limit=255)
+        digest = envelopes.secret(args, "import-digest", _context(action, [folder, name, str(size)]))
+        return filekit_transfer.prepare_import(sender, folder, name, size, digest)
     elif action == "import_job":
         filekit_transfer.import_job(space, _string(args, "job", limit=128),
                                     _string(args, "folder", ""), _string(args, "name", limit=255))
         return {"changed": True}
     elif action == "read":
-        entry, raw = _read(space, _string(args, "path"), _PREVIEW_BYTES)
-        return {"sealed": filekit_crypto.encrypt_reply(args.get("replyKey"), raw),
+        path = _string(args, "path")
+        entry, raw = _read(space, path, _PREVIEW_BYTES)
+        return {"sealed": envelopes.reply(args, "read-reply", _context(action, [path]), raw),
                 "size": entry["size"], "mime": entry["mime"], "version": entry["blob"]}
     elif action == "write":
         path = _string(args, "path")
@@ -129,7 +177,7 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
             raise filekit.FileKitError("edit_conflict")
         entry, old = _read(space, path, _TEXT_BYTES)
         _text_bytes(old)  # Refuse to reinterpret arbitrary binary as editable text.
-        content = filekit_crypto.decrypt_text(args.get("sealed"))
+        content = envelopes.sealed_text(args, "write-text", _context(action, [path, expected]))
         raw = content.encode("utf-8")
         if len(raw) > _TEXT_BYTES:
             raise filekit.FileKitError("text_limit")
@@ -156,25 +204,30 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
                 raise filekit.FileKitError("invalid_file")
         return {"job": job["id"]}
     elif action == "join_raw":
+        paths = _selected(args)
+        folder, name = _string(args, "folder", ""), _string(args, "name", limit=255)
         try:
-            protected = json.loads(filekit_crypto.decrypt_text(args.get("sealed")))
+            protected = json.loads(envelopes.sealed_text(
+                args, "join-hash", _context(action, [folder, name], paths)))
         except ValueError:
             raise filekit.FileKitError("invalid_hash") from None
         if not isinstance(protected, dict):
             raise filekit.FileKitError("invalid_hash")
-        filekit_join_remote.join(space, _selected(args), folder=_string(args, "folder", ""),
-                                 name=_string(args, "name", limit=255), sha256=protected.get("sha256", ""))
+        filekit_join_remote.join(space, paths, folder=folder,
+                                 name=name, sha256=protected.get("sha256", ""))
         return {"changed": True}
     elif action == "rar_list":
         started = monotonic()
-        password = _password(args)
+        paths, first = _selected(args), _string(args, "first")
+        context = _context(action, [first], paths)
+        password = envelopes.password(args, "rar-list-password", context)
         try:
-            result = filekit_rar_native.inspect(space, _selected(args), _string(args, "first"), password)
+            result = filekit_rar_native.inspect(space, paths, first, password)
             raw = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             if len(raw) > 300_000:
                 raise filekit.FileKitError("listing_limit")
             # Member names, sizes and the version token are not persisted in clear.
-            sealed = filekit_crypto.encrypt_reply(args.get("replyKey"), raw)
+            sealed = envelopes.reply(args, "rar-list-reply", context, raw)
         finally:
             password = ""
         delay = _RAR_LIST_MIN_SECONDS - (monotonic() - started)
@@ -183,20 +236,23 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
         state.check_work_allowed()  # maintenance/cancellation still wins during the bounded delay
         return {"sealed": sealed}
     elif action == "rar_extract":
-        password = _password(args)
+        paths, first = _selected(args), _string(args, "first")
+        folder, name = _string(args, "folder", ""), _string(args, "name", limit=255)
+        context = _context(action, [folder, name, first], paths)
+        password = envelopes.password(args, "rar-extract-password", context)
         try:
             # Selection and version travel in an encrypted envelope, just like
             # the password. Never accept a cleartext member list as a fallback.
-            payload = filekit_crypto.decrypt_text(args.get("sealed"))
+            payload = envelopes.sealed_text(args, "rar-selection", context)
             try:
                 selection = json.loads(payload)
             except ValueError:
                 raise filekit.FileKitError("invalid_path") from None
             if not isinstance(selection, dict):
                 raise filekit.FileKitError("invalid_path")
-            filekit_rar_native.extract(space, _selected(args), _string(args, "first"), password,
+            filekit_rar_native.extract(space, paths, first, password,
                                        selection.get("members"), selection.get("version"),
-                                       folder=_string(args, "folder", ""), name=_string(args, "name", limit=255))
+                                       folder=folder, name=name)
         finally:
             password = ""
         return {"changed": True}
@@ -207,18 +263,24 @@ def dispatch(chat_id: int, args: dict[str, Any], locale: str) -> dict[str, Any]:
         volume = args.get("volumeBytes", 0)
         if type(volume) is not int or volume < 0 or volume > 512 * config.MIB:
             raise filekit.FileKitError("invalid_volume")
-        password = _password(args)
+        paths = _selected(args)
+        password = envelopes.password(
+            args, "archive-create-password",
+            _context(action, [folder, output_name, fmt, str(volume)], paths))
         try:
-            filekit_archive.archive(space, "create", _selected(args), folder=folder, name=output_name,
+            filekit_archive.archive(space, "create", paths, folder=folder, name=output_name,
                                     format=fmt, password=password, volume_bytes=volume)
         finally:
             password = ""  # Python strings cannot be reliably zeroed; never persist or log them.
         return {"changed": True}
     elif action == "archive_extract":
-        password = _password(args)
+        paths, first = _selected(args), _string(args, "first")
+        folder, name = _string(args, "folder", ""), _string(args, "name", limit=255)
+        password = envelopes.password(
+            args, "archive-extract-password", _context(action, [folder, name, first], paths))
         try:
-            filekit_archive.archive(space, "extract", _selected(args), first=_string(args, "first"),
-                                    folder=_string(args, "folder", ""), name=_string(args, "name", limit=255), password=password)
+            filekit_archive.archive(space, "extract", paths, first=first,
+                                    folder=folder, name=name, password=password)
         finally:
             password = ""
         return {"changed": True}

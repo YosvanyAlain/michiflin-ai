@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -25,21 +26,44 @@ def public(private):
     return private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
-def seal(text):
-    info = filekit_crypto.public_key()
+OWNER = "owner@example.invalid"
+
+
+def context_hash(fields):
+    digest = hashlib.sha256()
+    for field in fields:
+        raw = str(field).encode()
+        digest.update(len(raw).to_bytes(4, "big") + raw)
+    return digest.hexdigest()
+
+
+def seal(text, purpose, context, sender=OWNER):
+    """Seal one envelope v2 exactly as the current mini-app does."""
+    info = filekit_crypto.public_key(sender)
     private = X25519PrivateKey.generate()
     shared = private.exchange(X25519PublicKey.from_public_bytes(base64.b64decode(info["publicKey"])))
     nonce = b"\x42" * 12
-    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=nonce, info=b"michiflin-filekit-password-v1").derive(shared)
-    ciphertext = ChaCha20Poly1305(key).encrypt(nonce, text.encode(), b"michiflin-filekit-password-v1|" + info["keyId"].encode())
-    return {"keyId": info["keyId"], "ephemeral": enc(public(private)), "nonce": enc(nonce), "ciphertext": enc(ciphertext)}
+    exp = int(time.time()) + 1800
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=nonce,
+               info=f"michiflin-filekit/v2/{purpose}".encode()).derive(shared)
+    aad = (f"michiflin-filekit/v2|{purpose}|{info['keyId']}|{info['sender']}|{exp}|"
+           f"{context_hash(context)}").encode()
+    ciphertext = ChaCha20Poly1305(key).encrypt(nonce, text.encode(), aad)
+    return {"v": 2, "purpose": purpose, "keyId": info["keyId"], "sender": info["sender"],
+            "exp": exp, "ephemeral": enc(public(private)), "nonce": enc(nonce),
+            "ciphertext": enc(ciphertext)}
 
 
-def decrypt_reply(private, envelope):
+def decrypt_reply(private, envelope, purpose, context, sender=OWNER):
+    assert envelope["v"] == 2 and envelope["purpose"] == purpose
+    assert envelope["sender"] == filekit_crypto.sender_tag(sender)
     peer = X25519PublicKey.from_public_bytes(base64.b64decode(envelope["ephemeral"]))
     nonce = base64.b64decode(envelope["nonce"])
-    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=nonce, info=b"michiflin-filekit-reply-v1").derive(private.exchange(peer))
-    return ChaCha20Poly1305(key).decrypt(nonce, base64.b64decode(envelope["ciphertext"]), b"michiflin-filekit-reply-v1|" + enc(public(private)).encode())
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=nonce,
+               info=f"michiflin-filekit/v2/{purpose}".encode()).derive(private.exchange(peer))
+    aad = (f"michiflin-filekit/v2|{purpose}|{enc(public(private))}|{envelope['sender']}|"
+           f"{envelope['exp']}|{context_hash(context)}").encode()
+    return ChaCha20Poly1305(key).decrypt(nonce, base64.b64decode(envelope["ciphertext"]), aad)
 
 
 class FileKitApiTests(unittest.TestCase):
@@ -64,6 +88,9 @@ class FileKitApiTests(unittest.TestCase):
         filekit_transfer._pending.clear()
 
     def call(self, action, **args):
+        # Simulate the server-verified current-build instance binding that
+        # miniapp.handle injects; envelope v1 is refused for this build.
+        args.setdefault("_filekit_build", "current")
         return miniapp.op_filekit(31, {"action": action, **args}, "es")
 
     def test_list_mutations_history_and_sender_isolation(self):
@@ -98,19 +125,21 @@ class FileKitApiTests(unittest.TestCase):
 
     def test_encrypted_read_edit_and_concurrent_write_guard(self):
         private = X25519PrivateKey.generate()
-        result = self.call("read", path="/doc.txt", replyKey=enc(public(private)))
+        result = self.call("read", path="/doc.txt", replyKey=enc(public(private)), replyVersion=2)
         self.assertNotIn("antes", str(result))
-        self.assertEqual(decrypt_reply(private, result["sealed"]), b"antes")
-        encrypted = seal("después\ntexto")
+        self.assertEqual(decrypt_reply(private, result["sealed"], "read-reply", ["read", "/doc.txt"]), b"antes")
+        encrypted = seal("después\ntexto", "write-text", ["write", "/doc.txt", result["version"]])
         self.call("write", path="/doc.txt", version=result["version"], sealed=encrypted)
         self.assertEqual(self.space.content("/doc.txt")[1].read_bytes(), "después\ntexto".encode())
         with self.assertRaisesRegex(miniapp.AppError, "otra ventana"):
-            self.call("write", path="/doc.txt", version=result["version"], sealed=seal("perdida"))
+            self.call("write", path="/doc.txt", version=result["version"],
+                      sealed=seal("perdida", "write-text", ["write", "/doc.txt", result["version"]]))
         self.assertEqual(self.space.content("/doc.txt")[1].read_bytes(), "después\ntexto".encode())
         self.space.put("", [{"path": "binary.dat", "source": io.BytesIO(b"\xff\x00")}])
         item, _ = self.space.content("/binary.dat")
         with self.assertRaisesRegex(miniapp.AppError, "UTF-8"):
-            self.call("write", path="/binary.dat", version=item["blob"], sealed=seal("incorrecto"))
+            self.call("write", path="/binary.dat", version=item["blob"],
+                      sealed=seal("incorrecto", "write-text", ["write", "/binary.dat", item["blob"]]))
         self.assertEqual(self.space.content("/binary.dat")[1].read_bytes(), b"\xff\x00")
 
     def test_remote_raw_join_keeps_full_hash_encrypted(self):
@@ -118,7 +147,8 @@ class FileKitApiTests(unittest.TestCase):
                             {"path": "unido.rar.002", "source": io.BytesIO(b"dos")}])
         digest = hashlib.sha256(b"unodos").hexdigest()
         args = {"paths": ["/unido.rar.002", "/unido.rar.001"], "folder": "", "name": "unido.rar",
-                "sealed": seal(json.dumps({"sha256": digest}))}
+                "sealed": seal(json.dumps({"sha256": digest}), "join-hash",
+                               ["join_raw", "", "unido.rar", "2", "/unido.rar.002", "/unido.rar.001"])}
         self.assertNotIn(digest, str(args))
         self.call("join_raw", **args)
         self.assertEqual(self.space.content('/unido.rar')[1].read_bytes(), b"unodos")
@@ -133,7 +163,9 @@ class FileKitApiTests(unittest.TestCase):
              mock.patch.object(filekit_api, "monotonic", side_effect=[100.0, 100.1]), \
              mock.patch.object(filekit_api, "sleep") as wait:
             result = self.call("rar_list", **request)
-            self.assertEqual(json.loads(decrypt_reply(private, result["sealed"])), listing)
+            self.assertEqual(json.loads(decrypt_reply(
+                private, result["sealed"], "rar-list-reply",
+                ["rar_list", "/doc.txt", "1", "/doc.txt"])), listing)
             self.assertAlmostEqual(wait.call_args.args[0], 0.25)
         # Slow listings already outlive the transition and need no extra delay.
         with mock.patch.object(filekit_api.filekit_rar_native, "inspect", return_value=listing), \
@@ -156,14 +188,20 @@ class FileKitApiTests(unittest.TestCase):
         with mock.patch.object(filekit_api.filekit_rar_native, "inspect", return_value=listing) as inspect, \
              mock.patch.object(filekit_api.filekit_rar_native, "extract", return_value={}) as extract:
             result = self.call("rar_list", paths=["/doc.txt"], first="/doc.txt",
-                               secret=seal("clave-sintetica"), replyKey=enc(public(private)))
+                               secret=seal("clave-sintetica", "rar-list-password",
+                                    ["rar_list", "/doc.txt", "1", "/doc.txt"]),
+                        replyKey=enc(public(private)), replyVersion=2)
             self.assertNotIn("nombre-privado", str(result))
             self.assertNotIn("clave-sintetica", str(result))
-            self.assertEqual(json.loads(decrypt_reply(private, result["sealed"])), listing)
+            self.assertEqual(json.loads(decrypt_reply(
+                private, result["sealed"], "rar-list-reply",
+                ["rar_list", "/doc.txt", "1", "/doc.txt"])), listing)
             self.assertEqual(inspect.call_args.args[1:], (["/doc.txt"], "/doc.txt", "clave-sintetica"))
             choice = json.dumps({"members": ["nombre-privado.txt"], "version": listing["version"]})
+            extract_ctx = ["rar_extract", "", "salida", "/doc.txt", "1", "/doc.txt"]
             request = {"paths": ["/doc.txt"], "first": "/doc.txt", "folder": "", "name": "salida",
-                       "secret": seal("clave-sintetica"), "sealed": seal(choice)}
+                       "secret": seal("clave-sintetica", "rar-extract-password", extract_ctx),
+                       "sealed": seal(choice, "rar-selection", extract_ctx)}
             self.assertNotIn("nombre-privado", str(request))
             self.assertNotIn("clave-sintetica", str(request))
             self.assertEqual(self.call("rar_extract", **request), {"changed": True})
@@ -176,7 +214,9 @@ class FileKitApiTests(unittest.TestCase):
                           replyKey=enc(public(private)))
 
     def test_prepare_import_and_queue_handoff_are_explicit(self):
-        draft = self.call("prepare_import", folder="", name="copia.txt", size=5, secret=seal(hashlib.sha256(b"antes").hexdigest()))
+        draft = self.call("prepare_import", folder="", name="copia.txt", size=5,
+                          secret=seal(hashlib.sha256(b"antes").hexdigest(), "import-digest",
+                                      ["prepare_import", "", "copia.txt", "5"]))
         self.assertTrue(filekit_transfer.is_import_caption(draft["caption"]))
         with mock.patch.object(filekit_api.queue, "enqueue_local", return_value=({"id": "55"}, "")) as enqueue:
             self.assertEqual(self.call("send", path="/doc.txt", partMiB=4), {"job": "55"})
@@ -184,7 +224,9 @@ class FileKitApiTests(unittest.TestCase):
             self.assertEqual(call.args[0], 31)
             self.assertEqual(call.args[2:], ("doc.txt", 5, "text/plain", "es", 4))
         with mock.patch.object(state, "setting", return_value=20), self.assertRaisesRegex(miniapp.AppError, "divídela"):
-            self.call("prepare_import", folder="", name="muy-grande", size=21 * 1024 * 1024, secret=seal("a" * 64))
+            self.call("prepare_import", folder="", name="muy-grande", size=21 * 1024 * 1024,
+                      secret=seal("a" * 64, "import-digest",
+                                  ["prepare_import", "", "muy-grande", str(21 * 1024 * 1024)]))
         with self.assertRaisesRegex(miniapp.AppError, "contraseña"):
             self.call("archive_create", paths=["/doc.txt"], name="x.zip", format="zip", password="not-allowed")
 

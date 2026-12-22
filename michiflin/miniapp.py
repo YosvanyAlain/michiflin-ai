@@ -129,6 +129,22 @@ def compatible_build(entry: dict[str, Any]) -> bool:
     return bool(previous and value == previous)
 
 
+def filekit_build_class(entry: dict[str, Any]) -> str:
+    """Classify a verified instance build for filekit envelope policy.
+
+    "current" is this exact package; "previous" is a registered earlier
+    build that compatible_build still admits (the only build allowed to use
+    legacy v1 envelopes, and the only one that receives v1 replies). When no
+    previous build is registered, v1 acceptance is dormant and retiring that
+    registration is what retires v1. Anything else classifies as "".
+    """
+    if entry.get("epoch") != config.BOT_EPOCH:
+        return ""
+    if entry.get("build") == app_build():
+        return "current"
+    return "previous" if compatible_build(entry) else ""
+
+
 def discloses_infobars(entry: dict[str, Any]) -> bool:
     """Only packages with the specific graphical-browser warning can hide it."""
     value = entry.get("build")
@@ -1164,6 +1180,7 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
         actual_args.pop("_collab_scope", None)  # never trust a client-supplied project identity
         actual_args.pop("_collab_task", None)
         actual_args.pop("_app_instance_id", None)
+        actual_args.pop("_filekit_build", None)  # envelope policy is server-verified, never from the app
         actual_args.pop("_book_scope", None)  # never trust a client-supplied pagination identity
         if op == "books":
             binding = [instance_id, admitted_entry.get("chat"), address, admitted_entry.get("epoch"),
@@ -1176,6 +1193,8 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
                               "Official connections require the current app in a verified, encrypted one-to-one chat."))
         if op in {"reinstall", "hello", "repair"}:
             actual_args["_app_instance_id"] = instance_id  # verified server context, never from the app
+        if op == "filekit":
+            actual_args["_filekit_build"] = filekit_build_class(admitted_entry)
         inline_key: tuple[int, str, str] | None = None
         if op in {"hello", "repair", "models", "ask", "image", "code", "personal_ai"}:
             from . import live_web

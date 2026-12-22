@@ -75,7 +75,7 @@ def error_text(code: str, locale: str) -> str:
         "memory_unavailable": ("No hay suficiente memoria segura ahora; inténtalo más tarde.", "There is not enough safe memory now; try again later."),
         "archive_timeout": ("El archivador tardó demasiado y se detuvo sin guardar resultados.", "The archiver timed out and stopped without saving results."),
         "secret_invalid": ("No se pudo proteger la contraseña; inténtalo de nuevo.", "The password could not be protected; try again."),
-        "secret_expired": ("El servidor se reinició; actualiza y vuelve a introducir la contraseña.", "The server restarted; refresh and enter the password again."),
+        "secret_expired": ("La protección caducó o ya se usó; actualiza y vuelve a intentarlo.", "The protection expired or was already used; refresh and try again."),
         "import_expired": ("La autorización de importación caducó o ya se usó; inicia otra desde el kit.", "The import authorization expired or was already used; start another from the kit."),
         "import_part_limit": ("La copia supera el tamaño configurado por parte; divídela antes de enviarla al bot.", "The copy exceeds the configured per-part size; split it before sending it to the bot."),
         "job_active": ("Espera a que la descarga esté lista o terminada; no se tocaron trabajos activos.", "Wait for the download to be ready or finished; active jobs were not touched."),

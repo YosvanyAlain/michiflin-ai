@@ -1,5 +1,4 @@
 """Fase 3c: filekit/documents hardening (synthetic, offline)."""
-import io
 import zipfile
 from types import SimpleNamespace
 
@@ -10,7 +9,9 @@ from michiflin import documents, filekit, filekit_crypto, filekit_transfer
 
 def test_non_ascii_key_id_is_clean_error():
     with pytest.raises(filekit.FileKitError):
-        filekit_crypto.decrypt({"keyId": "áéí", "ephemeral": "!", "nonce": "!", "ciphertext": "!"})
+        filekit_crypto.decrypt({"keyId": "áéí", "ephemeral": "!", "nonce": "!", "ciphertext": "!"},
+                               purpose="archive-extract-password", context=["archive_extract"],
+                               sender="a@example.org")
 
 
 def test_mime_is_sanitized_and_capped():

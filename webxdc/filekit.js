@@ -239,7 +239,8 @@ const FileKitUI = (() => {
                   if (info.partMiB && blob.size > 1048576 * info.partMiB)
                     throw new Error("import_part_limit");
                   const digest = await FileKitCrypto.hashBlob(blob),
-                    secret = FileKitCrypto.seal(info.key, digest),
+                    secret = FileKitCrypto.seal(info.key, digest, "import-digest",
+                      ["prepare_import", destination, filename, String(blob.size)]),
                     draft = await remote("prepare_import", {
                       folder: destination,
                       name: filename,
@@ -795,6 +796,9 @@ const FileKitUI = (() => {
                                     JSON.stringify({
                                       sha256: digest,
                                     }),
+                                    "join-hash",
+                                    ["join_raw", destination, name,
+                                     String(paths.length), ...paths],
                                   );
                                   ((hash.value = ""),
                                     closeSheet(),
@@ -1123,8 +1127,11 @@ const FileKitUI = (() => {
                 const result = await remote("read", {
                     path: entry.path,
                     replyKey: reply.publicKey,
+                    replyVersion: 2,
                   }),
-                  raw = FileKitCrypto.openReply(reply, result.sealed);
+                  raw = FileKitCrypto.openReply(
+                    reply, result.sealed, "read-reply", ["read", entry.path],
+                    view.key && view.key.sender);
                 ((blob = new Blob([raw], {
                   type: result.mime || mimeOf(entry.path),
                 })),
@@ -1234,6 +1241,8 @@ const FileKitUI = (() => {
                                 const sealed = FileKitCrypto.sealText(
                                   view.key,
                                   text,
+                                  "write-text",
+                                  ["write", entry.path, version],
                                 );
                                 await remote("write", {
                                   path: entry.path,
@@ -1422,10 +1431,20 @@ const FileKitUI = (() => {
                         )
                       )
                         return void toast(t("kit_rar_only_files"), "bad");
-                      let sealedPass = null;
+                      let sealedPass = null,
+                        sealedPassExtract = null;
                       try {
-                        pass &&
-                          (sealedPass = FileKitCrypto.seal(view.key, pass));
+                        if (pass) {
+                          // One single-use envelope per step: the listing
+                          // envelope cannot be replayed for the extraction.
+                          sealedPass = FileKitCrypto.seal(
+                            view.key, pass, "rar-list-password",
+                            ["rar_list", chosen, String(paths.length), ...paths]);
+                          sealedPassExtract = FileKitCrypto.seal(
+                            view.key, pass, "rar-extract-password",
+                            ["rar_extract", destination, name, chosen,
+                             String(paths.length), ...paths]);
+                        }
                       } catch (error) {
                         return void toast(message(error), "bad");
                       }
@@ -1446,6 +1465,7 @@ const FileKitUI = (() => {
                                   paths: paths,
                                   first: chosen,
                                   replyKey: reply.publicKey,
+                                  replyVersion: 2,
                                   ...(sealedPass
                                     ? {
                                         secret: sealedPass,
@@ -1455,6 +1475,10 @@ const FileKitUI = (() => {
                                 raw = FileKitCrypto.openReply(
                                   reply,
                                   result.sealed,
+                                  "rar-list-reply",
+                                  ["rar_list", chosen,
+                                   String(paths.length), ...paths],
+                                  view.key && view.key.sender,
                                 );
                               try {
                                 listing = JSON.parse(
@@ -1565,6 +1589,10 @@ const FileKitUI = (() => {
                                       members: members,
                                       version: listing.version,
                                     }),
+                                    "rar-selection",
+                                    ["rar_extract", args.folder, args.name,
+                                     args.first, String(args.paths.length),
+                                     ...args.paths],
                                   );
                                 } catch (error) {
                                   return void toast(message(error), "bad");
@@ -1624,7 +1652,7 @@ const FileKitUI = (() => {
                                 ),
                                 go,
                               ]));
-                          })(listing, args, sealedPass);
+                          })(listing, args, sealedPassExtract);
                         } catch (error) {
                           toast(message(error), "bad");
                         }
@@ -1640,23 +1668,31 @@ const FileKitUI = (() => {
                               folder: destination,
                               name: name,
                             };
-                            (pass &&
-                              (args.secret = FileKitCrypto.seal(
-                                view.key,
-                                pass,
-                              )),
+                            if ("create" === action) {
+                              Object.assign(args, {
+                                format: format.value,
+                                volumeBytes: 1048576 * amount,
+                              });
+                              if (pass)
+                                args.secret = FileKitCrypto.seal(
+                                  view.key, pass, "archive-create-password",
+                                  ["archive_create", destination, name,
+                                   format.value, String(1048576 * amount),
+                                   String(paths.length), ...paths]);
+                            } else {
+                              args.first = chosen;
+                              if (pass)
+                                args.secret = FileKitCrypto.seal(
+                                  view.key, pass, "archive-extract-password",
+                                  ["archive_extract", destination, name, chosen,
+                                   String(paths.length), ...paths]);
+                            }
+                            await remote(
                               "create" === action
-                                ? Object.assign(args, {
-                                    format: format.value,
-                                    volumeBytes: 1048576 * amount,
-                                  })
-                                : (args.first = chosen),
-                              await remote(
-                                "create" === action
-                                  ? "archive_create"
-                                  : "archive_extract",
-                                args,
-                              ));
+                                ? "archive_create"
+                                : "archive_extract",
+                              args,
+                            );
                           }
                         },
                         !0,
