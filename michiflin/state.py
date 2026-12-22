@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import threading
 import time
 from typing import Any
 
 from contextlib import contextmanager
+from pathlib import Path
 
 from . import access, config
 from .config import CONFIG_DIR, DEFAULTS, LEGACY_STATE_FILE, STATE_FILE
@@ -263,19 +265,26 @@ def save() -> None:
         else:
             data["sent"] = [item for item in data["sent"] if now - item[0] < 86400][-2000:]
         _prune_usage()
-        temporary = STATE_FILE.with_suffix(".tmp")
         # Notes, saved links, job URLs and per-person settings are personal
-        # content: never leave them readable to other accounts on the host.
+        # content: unique 0600 temp, fsync before and after the atomic rename.
         payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        descriptor, name = tempfile.mkstemp(prefix=".state-", suffix=".tmp", dir=STATE_FILE.parent)
+        temporary = Path(name)
         try:
+            os.fchmod(descriptor, 0o600)
             with os.fdopen(descriptor, "wb") as handle:
                 handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            temporary.replace(STATE_FILE)
+            dir_fd = os.open(STATE_FILE.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
-        os.chmod(temporary, 0o600)  # an older temporary file may predate this rule
-        temporary.replace(STATE_FILE)
 
 
 def load() -> bool:

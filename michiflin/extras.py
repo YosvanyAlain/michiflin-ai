@@ -129,6 +129,7 @@ def _translation_status(response: requests.Response, provider: str) -> None:
                 pass
         if not math.isfinite(delay):
             delay = 300.0
+        delay = min(delay, 3600.0)
         with _TRANSLATION_LOCK:
             _TRANSLATION_BACKOFF[provider] = max(_TRANSLATION_BACKOFF.get(provider, 0.0), time.monotonic() + delay)
         raise _TranslationFailure("rate_limited")

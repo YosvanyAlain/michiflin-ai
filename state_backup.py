@@ -207,8 +207,22 @@ def safely_extract(data: bytes, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         members = tar.getmembers()
+        if len(members) > 200_000:
+            raise ValueError("backup has too many members")
         root = destination.resolve()
+        seen: set[str] = set()
+        total = 0
         for member in members:
+            normalized = os.path.normpath(member.name)
+            if normalized in seen:
+                raise ValueError("backup contains duplicate paths")
+            seen.add(normalized)
+            if member.isfile():
+                if member.size < 0 or member.size > MAX_RELEASE_BACKUP_BYTES:
+                    raise ValueError("backup member is too large")
+                total += member.size
+                if total > MAX_RELEASE_BACKUP_BYTES:
+                    raise ValueError("backup expands beyond the limit")
             target = (destination / member.name).resolve()
             if target != root and root not in target.parents:
                 raise ValueError("backup contains an unsafe path")
@@ -499,10 +513,12 @@ def _verify_plaintext(plaintext: bytes) -> None:
         if not state_dir.is_dir():
             raise ValueError("backup is missing its state directory")
         state_json = state_dir / "michiflin-state.json"
+        has_state = False
         if state_json.exists():
             with state_json.open("r", encoding="utf-8") as handle:
                 if not isinstance(json.load(handle), dict):
                     raise ValueError("invalid state metadata")
+            has_state = True
         accounts = state_dir / "accounts"
         manifest = accounts / "accounts.toml"
         if manifest.exists():
@@ -514,6 +530,9 @@ def _verify_plaintext(plaintext: bytes) -> None:
                 database = accounts / folder / "dc.db"
                 if not database.is_file() or not _is_sqlite(database):
                     raise ValueError("account database is missing or invalid")
+        if not has_state and not manifest.exists():
+            # An empty/wrong CONFIG_DIR must never verify as a good snapshot.
+            raise ValueError("backup has no state metadata or account manifest")
         for path in state_dir.rglob("*"):
             if path.is_file() and _is_sqlite(path):
                 with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)) as connection:

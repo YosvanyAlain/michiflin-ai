@@ -47,6 +47,8 @@ def _cached(key: str, seconds: int, producer: Callable[[], Any]) -> Any:
     value = producer()
     if value:
         _cache[key] = (time.monotonic(), value)
+        while len(_cache) > 256:
+            _cache.pop(next(iter(_cache)))
     return value
 
 

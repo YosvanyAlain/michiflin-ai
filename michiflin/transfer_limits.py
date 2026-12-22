@@ -25,6 +25,10 @@ def queue_budget() -> int:
 
 
 def maximum(address: str, method: str='chat', provider: int | None=None) -> int:
+    if provider is not None:
+        provider = max(0, int(provider))
+    if method not in ('chat', 'link'):
+        method = 'chat'
     if not config.TRANSFER_DYNAMIC_LIMITS:
         return min(config.MAX_FILE_BYTES,provider) if provider is not None else config.MAX_FILE_BYTES
     from . import admin
