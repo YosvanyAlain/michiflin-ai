@@ -218,6 +218,9 @@ def handle_feedback(address: str, args: dict[str, Any], locale: str = "es") -> d
             if not is_owner and ticket.get("uid") != uid:
                 raise CommunityError(tr(locale, "Sin permiso para responder este ticket.",
                                         "No permission to reply to this ticket."))
+            if not is_owner and ticket.get("status") != "open":
+                raise CommunityError(tr(locale, "Este ticket está cerrado.",
+                                        "This ticket is closed."))
             # Materialize the old read positions BEFORE advancing the content revision.
             ticket["admin_read_revision"] = _feedback_read_revision(ticket, True)
             ticket["user_read_revision"] = _feedback_read_revision(ticket, False)
@@ -267,7 +270,8 @@ def handle_feedback(address: str, args: dict[str, Any], locale: str = "es") -> d
                                         "Only the administrator can clear all tickets."))
             cleared = len(items)
             fb["items"] = []
-            fb["seq"] = 0
+            # Keep seq monotonic: reusing FB-001 would let a stale push or UI
+            # point at a different person's new ticket.
             state.save()
             return {"ok": True, "cleared": cleared}
 

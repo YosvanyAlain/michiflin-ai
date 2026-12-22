@@ -585,9 +585,9 @@ def _admit(rid: str, retry: int, instance_id: int = 0) -> str:
         known = seen.get(rid)
         if known is None:
             owner = _seen_owner(instance_id)
-            reserve = SEEN_ADMIN_RESERVE if config.INVITE_AUTO_ACCESS and admin.is_admin(owner) else 0
+            reserve = SEEN_ADMIN_RESERVE if admin.is_admin(owner) else 0
             counts = _count_seen(seen)
-            person_full = bool(config.INVITE_AUTO_ACCESS and owner and not admin.is_admin(owner)
+            person_full = bool(owner and not admin.is_admin(owner)
                                and counts.get(owner, 0) >= SEEN_PER_PERSON)
             if len(seen) >= SEEN_LIMIT + reserve or person_full:
                 now = time.time()
@@ -596,7 +596,7 @@ def _admit(rid: str, retry: int, instance_id: int = 0) -> str:
                         seen.pop(key, None)
                 _seen_ref = None
                 counts = _count_seen(seen)
-                person_full = bool(config.INVITE_AUTO_ACCESS and owner and not admin.is_admin(owner)
+                person_full = bool(owner and not admin.is_admin(owner)
                                    and counts.get(owner, 0) >= SEEN_PER_PERSON)
                 if len(seen) >= SEEN_LIMIT + reserve or person_full:
                     return "full"  # never forget a recent potentially paid request
@@ -756,39 +756,42 @@ def on_status_update(msg_id: int, *, from_event: bool = False) -> None:
         if not updates:
             return
         for update in updates:
-            serial = int(update.get("serial", 0))
-            payload = update.get("payload")
-            try:
-                if handover.hold_update(payload, BOOT_SESSION):
-                    handover.remember("updates", f"{msg_id}:{serial}",
-                                      {"instance_id": msg_id, "serial": serial,
-                                       "request_id": str(payload.get("id") or "")[:40]})
-                    entry["serial"] = max(int(entry.get("serial", 0)), serial)
-                    continue
-            except (handover.FenceNotReady, OSError, TypeError, ValueError) as exc:
-                log.warning("handover update deferred: %s", exc.__class__.__name__)
-                return  # unread update can be retried after the marker is ready
-            entry["serial"] = max(int(entry.get("serial", 0)), serial)
-            if isinstance(payload, dict):
-                if payload.get("t") == "req_chunk":
-                    address = str(entry.get("addr", "")).strip().lower()
-                    if (not address or not admin.is_allowed(address) or not config.service_access_allowed(address)
-                            or not compatible_build(entry)):
-                        continue
-                    payload = _request_piece(entry, payload)
-                if isinstance(payload, dict) and payload.get("t") == "req":
-                    entry["active"] = time.time()
-                    # The UI chooses its own language per instance. Remember the
-                    # most recently observed language for future chat notices;
-                    # do not change the device or any other instance's settings.
-                    address = str(entry.get("addr", "")).strip().lower()
-                    language = payload.get("lang")
-                    if (isinstance(language, str) and language in {"es", "en"} and address and access.bound_allowed(entry)
-                            and admin.is_allowed(address) and config.service_access_allowed(address)):
-                        with state.lock:
-                            entry["locale"] = language
-                            entry["language_observed"] = True
-                    _route(msg_id, dict(entry), payload)
+          try:
+              serial = int(update.get("serial", 0))
+              payload = update.get("payload")
+              try:
+                  if handover.hold_update(payload, BOOT_SESSION):
+                      handover.remember("updates", f"{msg_id}:{serial}",
+                                        {"instance_id": msg_id, "serial": serial,
+                                         "request_id": str(payload.get("id") or "")[:40]})
+                      entry["serial"] = max(int(entry.get("serial", 0)), serial)
+                      continue
+              except (handover.FenceNotReady, OSError, TypeError, ValueError) as exc:
+                  log.warning("handover update deferred: %s", exc.__class__.__name__)
+                  return  # unread update can be retried after the marker is ready
+              entry["serial"] = max(int(entry.get("serial", 0)), serial)
+              if isinstance(payload, dict):
+                  if payload.get("t") == "req_chunk":
+                      address = str(entry.get("addr", "")).strip().lower()
+                      if (not address or not admin.is_allowed(address) or not config.service_access_allowed(address)
+                              or not compatible_build(entry)):
+                          continue
+                      payload = _request_piece(entry, payload)
+                  if isinstance(payload, dict) and payload.get("t") == "req":
+                      entry["active"] = time.time()
+                      # The UI chooses its own language per instance. Remember the
+                      # most recently observed language for future chat notices;
+                      # do not change the device or any other instance's settings.
+                      address = str(entry.get("addr", "")).strip().lower()
+                      language = payload.get("lang")
+                      if (isinstance(language, str) and language in {"es", "en"} and address and access.bound_allowed(entry)
+                              and admin.is_allowed(address) and config.service_access_allowed(address)):
+                          with state.lock:
+                              entry["locale"] = language
+                              entry["language_observed"] = True
+                      _route(msg_id, dict(entry), payload)
+          except Exception as exc:
+              log.warning("webxdc update skipped: %s", exc.__class__.__name__)
         state.save()
 
 
@@ -866,10 +869,12 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
     op = str(request.get("op", ""))
     if op in OFFICIAL_ACCOUNT_OPS and not _official_private(instance_id, entry):
         return  # never admit, acknowledge or replay sensitive account data
-    try:
-        retry = int(request.get("retry") or 0)
-    except (TypeError, ValueError):
-        retry = 0
+    raw_retry = request.get("retry")
+    retry = raw_retry if type(raw_retry) is int and 0 <= raw_retry <= 1000 else 0
+    address = str(entry.get("addr", "")).strip().lower()
+    authorized = bool(address and access.bound_allowed(entry) and admin.is_allowed(address))
+    if not authorized:
+        return  # never burn anti-replay ledger entries for revoked instances
     verdict = _admit(rid, retry, instance_id)
     if verdict == "new" and op in OFFICIAL_ACCOUNT_OPS:
         # Mark the cached answer independently of the operation claimed by a
@@ -878,9 +883,7 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
             if rid in _answers:
                 _answers[rid]["official_entry"] = _official_snapshot(entry)
     args = request.get("args") if isinstance(request.get("args"), dict) else {}
-    locale = request.get("lang") if request.get("lang") in {"es", "en"} else "es"
-    address = str(entry.get("addr", "")).strip().lower()
-    authorized = bool(address and access.bound_allowed(entry) and admin.is_allowed(address))
+    locale = request.get("lang") if isinstance(request.get("lang"), str) and request.get("lang") in {"es", "en"} else "es"
     # The state backup can be older than an already charged request. A new,
     # process-only session token makes even an *unseen* stale request fail
     # closed after restart/restore instead of assuming the ledger is complete.
@@ -1366,6 +1369,12 @@ def respond(instance_id: int, rid: str, data: Any, error: str = "", *, code: str
         body["code"] = code
     text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     size = len(text.encode("utf-8"))
+    if size > ANSWER_ITEM_BYTES:
+        # Never chunk an unbounded response into hundreds of status updates.
+        body = {"t": "res", "re": rid, "ok": False, "data": None,
+                "error": "La respuesta es demasiado grande. / The response is too large."}
+        text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+        size = len(text.encode("utf-8"))
     with _answers_lock:
         item = _answers.setdefault(rid, {"ts": time.time(), "acked": 0.0})
         item.update(state="done", ts=time.time(), body=None, body_size=0)
@@ -1422,8 +1431,13 @@ def sweep_forever() -> None:
                     threading.Thread(target=maintenance.sync_profile, name="maintenance-profile", daemon=True).start()
                 last_profile_check = now
             with state.lock:
-                keys = [int(key) for key, entry in _apps().items()
-                        if first or now - float(entry.get("active", 0)) < 86400 or now - float(entry.get("sent", 0)) < 172800]
+                keys = []
+                for key, entry in _apps().items():
+                    try:
+                        if first or now - float(entry.get("active", 0)) < 86400 or now - float(entry.get("sent", 0)) < 172800:
+                            keys.append(int(key))
+                    except (TypeError, ValueError):
+                        continue  # one corrupt entry must not starve the sweep
             for msg_id in keys:
                 lock = _instance_locks.setdefault(msg_id, threading.Lock())
                 if not lock.locked():
@@ -1501,6 +1515,9 @@ def _on_health(kind: str, spanish: str, english: str) -> None:
     noisy = _is_noisy_model_churn(spanish, english)
     for chat_id, address in chats.items():
         if noisy:
+            push(chat_id, "models_stale", {"models_changed": True}, "")
+            continue
+        if not admin.is_admin(address):
             push(chat_id, "models_stale", {"models_changed": True}, "")
             continue
         notification = tr(state.setting("language") if state.setting("language") != "auto" else "es", spanish, english) if address == config.OWNER_ADDRESS.casefold() else ""
