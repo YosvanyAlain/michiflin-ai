@@ -44,6 +44,19 @@ class EgressError(Exception):
     pass
 
 
+# Explicit special-purpose ranges, so the decision does not depend solely on
+# ipaddress.is_global semantics, which have changed between Python versions.
+_SPECIAL = tuple(ipaddress.ip_network(cidr) for cidr in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.31.196.0/24",
+    "192.52.193.0/24", "192.88.99.0/24", "192.168.0.0/16", "192.175.48.0/24",
+    "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+    "255.255.255.255/32", "::1/128", "64:ff9b::/96", "64:ff9b:1::/48",
+    "100::/64", "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20",
+    "5f00::/16", "fc00::/7", "fe80::/10", "ff00::/8",
+))
+
+
 def _public(value: str) -> bool:
     try:
         address = ipaddress.ip_address(value.split("%", 1)[0])
@@ -58,6 +71,8 @@ def _public(value: str) -> bool:
         if (address not in ipaddress.ip_network("2000::/3") or address.sixtofour is not None
                 or address.teredo is not None):
             return False
+    if any(address.version == net.version and address in net for net in _SPECIAL):
+        return False
     return bool(address.is_global and not (address.is_reserved or address.is_multicast or address.is_unspecified))
 
 

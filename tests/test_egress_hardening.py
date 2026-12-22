@@ -86,3 +86,20 @@ def test_cookie_flags_survive_requests_to_chromium(monkeypatch):
         assert item["secure"] is True
         assert item["httpOnly"] is True
         assert item["sameSite"] == "Lax"
+
+
+@pytest.mark.parametrize("address", [
+    "169.254.169.254", "198.18.0.1", "192.0.0.1", "192.0.2.1", "198.51.100.1",
+    "203.0.113.1", "240.0.0.1", "255.255.255.255", "0.0.0.1", "100.64.0.1",
+    "::1", "fe80::1", "fc00::1", "ff02::1", "2001:db8::1", "3fff::1",
+    "64:ff9b::a9fe:a9fe", "2002:7f00:1::", "::ffff:169.254.169.254",
+])
+def test_special_ranges_are_never_public(address):
+    from michiflin import egress
+    assert egress._public(address) is False
+
+
+@pytest.mark.parametrize("address", ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"])
+def test_global_addresses_stay_public(address):
+    from michiflin import egress
+    assert egress._public(address) is True
