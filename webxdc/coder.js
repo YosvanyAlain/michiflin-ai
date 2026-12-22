@@ -378,7 +378,7 @@ VIEWS.coder = {
   title: () => t("coder"),
   render(main) {
     const body = h("div", { class: "stack" });
-    const area = autosize(h("textarea", { class: "input", rows: 3 }));
+    const area = autosize(h("textarea", { class: "input", rows: 3, "aria-label": t("coder_hint") }));
     const pickRow = h("div", { class: "row wrap" });
     const drawPicker = () => {
       const options = coderModels();
@@ -386,7 +386,7 @@ VIEWS.coder = {
         options.unshift([prefs.coderModel, t("coder_model_unavailable")]);
       }
       fill(pickRow, h("small", { class: "muted" }, t("coder_model")),
-        select(prefs.coderModel || "", [["", t("auto")], ...options], (value) => { prefs.coderModel = value; savePrefs(); drawPicker(); }), quotaChip("code"),
+        select(prefs.coderModel || "", [["", t("auto")], ...options], (value) => { prefs.coderModel = value; savePrefs(); drawPicker(); }, t("coder_model")), quotaChip("code"),
         prefs.coderModel && prefs.coderModel.startsWith("personal-") ? h("small", { class: "muted" }, t("coder_personal_cost")) : null);
     };
     const send = () => {

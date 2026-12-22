@@ -98,7 +98,7 @@ window.LocalUtilities = {
     if (!match) return root;
     const [key, title, hint] = match;
 
-    const input = h("textarea", { class: "input", rows: 3, maxlength: 100000, placeholder: key === "json" ? '{"clave": "valor"}' : t(hint) });
+    const input = h("textarea", { class: "input", rows: 3, maxlength: 100000, placeholder: key === "json" ? '{"clave": "valor"}' : t(hint), "aria-label": t(hint) });
     const swatch = key === "color" ? h("div", { class: "color-swatch", hidden: true }) : null;
     const qrPreview = key === "qr" ? h("div", { class: "util-qr-box", hidden: true }) : null;
     const result = h("pre", { class: "local-tool-result", tabindex: "0" });

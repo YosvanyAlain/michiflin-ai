@@ -270,7 +270,7 @@ small { font-size: 12.5px; }
 .btn.primary:hover { background: var(--accent-strong); }
 /* Tonal sits between primary and ghost: it carries the accent without
    competing with the one action that should win the screen. */
-.btn.tonal { background: var(--accent-soft); color: var(--accent); }
+.btn.tonal { background: var(--accent-soft); color: var(--accent-strong); }
 .btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
 .btn.ghost:hover { background: var(--surface-2); }
 .btn.danger { background: #b4234f; color: #fff; } /* fixed fill: --danger is a text tint in dark */
@@ -314,7 +314,7 @@ select.input { padding-right: 8px; }
   background: var(--surface-2); color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
 }
 .mode-btn .ic { width: 15px; height: 15px; }
-.mode-btn.on { background: var(--accent-soft); color: var(--accent); }
+.mode-btn.on { background: var(--accent-soft); color: var(--accent-strong); }
 .search-field .input { border: 0; background: transparent; padding: 8px 2px; box-shadow: none; }
 .card .search-field { box-shadow: none; background: var(--surface-2); }
 
@@ -336,7 +336,7 @@ select.input { padding-right: 8px; }
   border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); font-size: 13px; line-height: 1.3;
 }
 .chip .ic { width: 15px; height: 15px; }
-.chip.action { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 650; }
+.chip.action { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; font-weight: 650; }
 /* On dark surfaces the plain accent on its own 16% tint lands just under AA. */
 :root[data-theme="dark"] .chip.action { color: var(--accent-strong); }
 @media (prefers-color-scheme: dark) {
@@ -348,7 +348,7 @@ select.input { padding-right: 8px; }
 .chip.subtle { background: transparent; color: var(--muted); }
 .chip.on { background: var(--accent); color: #fff; border-color: transparent; }
 .chip.big { padding: 10px 16px; font-size: 15px; }
-.chip.tonal { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.chip.tonal { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
 button.chip { transition: transform 0.12s; }
 button.chip:active { transform: scale(0.96); }
 .tag { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--surface-2); color: var(--muted); }
@@ -363,6 +363,7 @@ button.chip:active { transform: scale(0.96); }
   appearance: none; -webkit-appearance: none; position: relative; flex: none;
   width: 46px; height: 28px; margin: 0; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); transition: background 0.2s;
 }
+.switch::before { content: ""; position: absolute; inset: -8px 0; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.2s; }
 .switch:checked { background: var(--accent); }
 .switch:checked::after { transform: translateX(18px); }
@@ -1991,10 +1992,10 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 
 
 /* Consistent control sizes across the miniapp */
-.btn.tiny { min-height: 30px; padding: 0 9px; font-size: 12px; border-radius: 10px; }
+.btn.tiny { min-height: 36px; padding: 0 10px; font-size: 12px; border-radius: 10px; }
 .btn.wide { width: 100%; justify-content: center; }
-.chip { min-height: 32px; padding: 4px 11px; font-size: 12.5px; }
-.chip.big { min-height: 36px; padding: 6px 12px; }
+.chip { min-height: 36px; padding: 4px 11px; font-size: 12.5px; }
+.chip.big { min-height: 40px; padding: 6px 12px; }
 .tile { min-height: 86px; }
 .list-row { min-height: 48px; }
 .search-field .btn.primary { min-height: 42px; min-width: 42px; border-radius: 999px; padding: 0 14px; }
@@ -2141,7 +2142,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 
 /* Condition-driven weather banner skins (home + shared scene art) */
 .weather-banner[data-weather-scene="clear"][data-weather-day="1"] {
-  background: linear-gradient(125deg, #1a7a9c, #2aa0c0 45%, #4ec4d9);
+  background: linear-gradient(125deg, #146c8c, #1b7f9e 45%, #227f96);
 }
 .weather-banner[data-weather-scene="clear"][data-weather-day="0"],
 .weather-banner[data-weather-scene="clear"].at-night,
@@ -2149,13 +2150,13 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
   background: linear-gradient(125deg, #0b1a33, #1a3358 55%, #2a4a72);
 }
 .weather-banner[data-weather-scene="partly"][data-weather-day="1"] {
-  background: linear-gradient(125deg, #2f7fa3, #4a9bb8 50%, #7eb8c9);
+  background: linear-gradient(125deg, #256b87, #337891 50%, #3f7489);
 }
 .weather-banner[data-weather-scene="cloudy"] {
-  background: linear-gradient(125deg, #4a5d6a, #5f7382 55%, #7a8d9a);
+  background: linear-gradient(125deg, #42545f, #526672 55%, #5f7280);
 }
 .weather-banner[data-weather-scene="fog"] {
-  background: linear-gradient(125deg, #6b757c, #8a949c 50%, #a8b2b8);
+  background: linear-gradient(125deg, #57616a, #626c74 50%, #6a747d);
 }
 .weather-banner[data-weather-scene="rain"] {
   background: linear-gradient(125deg, #1f4a62, #2b6480 50%, #3a7a96);
@@ -2164,7 +2165,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
   background: linear-gradient(125deg, #163a50, #1f5570 45%, #2a6a88);
 }
 .weather-banner[data-weather-scene="snow"] {
-  background: linear-gradient(125deg, #5b6f88, #7f93ab 50%, #a8b9cc);
+  background: linear-gradient(125deg, #4d6076, #5d7189 50%, #5f748c);
 }
 .weather-banner[data-weather-scene="storm"] {
   background: linear-gradient(125deg, #1a2438, #2a3550 40%, #3d2a55);
@@ -4430,7 +4431,7 @@ html[data-boot-theme="dark"] .boot-track {
     animation: none !important;
   }
   .boot-track::after { width: 100%; }
-  #boot-mark.boot-splash, .tour-dot { transition: none; }
+  #boot-mark.boot-splash, .tour-dot::after { transition: none; }
   button.card:active, .tile:active, .settings-tile:active, .utility-tile:active, .btn:active, .tabs .tab:active { transform: none; }
 }
 

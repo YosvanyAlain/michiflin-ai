@@ -86,6 +86,10 @@ let activeNoticeId = "";
 let deferredNoticeId = "";
 let renderRevision = 0;
 let pendingNoticeFocus = null;
+// Set only by explicit navigation (go/swap/back/tab): renderView then moves
+// focus to the view title so screen readers announce the new view instead
+// of dropping focus to <body> when the old view is replaced.
+let pendingTitleFocus = false;
 // Persist unread state immediately; defer its badge until a visible reply or
 // Home row has survived an actual paint. Navigation exposes it immediately.
 const pendingNoticePaint = new Set();
@@ -164,6 +168,8 @@ function chrome() {
     h("span", { class: "tab-icon" }, icon(tab.icon), h("i", { class: "tab-badge", hidden: true })), h("span", {}, t("tab_" + tab.id)));
   fill($("#rail"), h("div", { class: "rail-brand" }, icon("apps"), h("span", {}, "Michiflin ", h("b", {}, "AI"))), ...TABS.map(button));
   fill($("#tabs"), ...TABS.filter((tab) => tab.id !== "settings").map(button));
+  $("#rail").setAttribute("aria-label", t("nav_primary"));
+  $("#tabs").setAttribute("aria-label", t("nav_primary"));
   fill($("#back"), icon("back"));
   $("#back").setAttribute("aria-label", t("back"));
   $("#back").onclick = back;
@@ -261,6 +267,7 @@ function installPendingNoticeNavigation(main, tab) {
 }
 
 function goTab(tab) {
+  pendingTitleFocus = true;
   trail = [];
   activeNoticeId = "";
   current = { view: tab, params: {} };
@@ -275,6 +282,7 @@ function goTab(tab) {
 }
 
 function go(view, params = {}) {
+  pendingTitleFocus = true;
   trail.push({ ...current, scroll: $("#view").scrollTop });
   activeNoticeId = "";
   current = { view, params };
@@ -282,12 +290,14 @@ function go(view, params = {}) {
 }
 
 function swap(view, params = {}) {
+  pendingTitleFocus = true;
   activeNoticeId = "";
   current = { view, params };
   render();
 }
 
 function back() {
+  pendingTitleFocus = true;
   const previous = trail.pop();
   activeNoticeId = "";
   current = previous || { view: VIEWS[current.view].tab || "home", params: {} };
@@ -370,6 +380,10 @@ function renderView(scroll = 0) {
     runRender();
   }
   installPendingNoticeNavigation(main, tab);
+  if (pendingTitleFocus) {
+    pendingTitleFocus = false;
+    try { $("#title").focus({ preventScroll: true }); } catch (_) { $("#title").focus(); }
+  }
   main.scrollTop = scroll;
   if (hadPendingPaint) refreshNoticePaint();
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -468,11 +482,13 @@ function section(title, ...children) {
 // Settings is where people come looking for one specific switch, so the
 // secondary groups start folded. Everything stays one tap away instead of
 // three screenfuls down, and the choice is remembered per group.
+let foldSerial = 0;
 function foldSection(title, ...children) {
   const key = "fold." + title;
   const open = store.get(key, false);
-  const body = h("div", { class: "fold-body" }, ...children.filter(Boolean));
-  const head = h("button", { class: "fold-head", type: "button", "aria-expanded": String(open) },
+  const bodyId = "fold-body-" + (++foldSerial);
+  const body = h("div", { class: "fold-body", id: bodyId }, ...children.filter(Boolean));
+  const head = h("button", { class: "fold-head", type: "button", "aria-expanded": String(open), "aria-controls": bodyId },
     h("span", { class: "section-title" }, title), icon("down", "caret"));
   const box = h("section", { class: open ? "section fold open" : "section fold" }, head, body);
   head.onclick = () => {
@@ -509,17 +525,25 @@ function headRow(title, ...tools) {
   return h("div", { class: "head-row" }, h("h3", { class: "section-title" }, title), h("div", { class: "row" }, ...tools));
 }
 
-function bar(value, total, extra = "") {
-  const ratio = total > 0 ? Math.min(1, value / total) : 0;
-  return h("div", { class: `bar ${extra}` }, h("i", { style: `width:${(ratio * 100).toFixed(1)}%` }));
+function bar(value, total, extra = "", label = "") {
+  const ratio = total > 0 ? Math.min(1, Math.max(0, value / total)) : 0;
+  const pct = Math.round(ratio * 100);
+  return h("div", { class: `bar ${extra}`, role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100",
+    "aria-valuenow": String(pct), "aria-valuetext": pct + "%", "aria-label": label || null },
+    h("i", { style: `width:${(ratio * 100).toFixed(1)}%` }));
 }
 
 function field(props) {
-  return h("input", Object.assign({ class: "input", autocomplete: "off", autocapitalize: "off", spellcheck: false }, props));
+  // A placeholder alone is not a reliable accessible name (it vanishes while
+  // typing and some readers skip it): mirror it into aria-label unless the
+  // caller supplied a better label.
+  const labelled = props && props.placeholder && !props["aria-label"]
+    ? { "aria-label": props.placeholder } : {};
+  return h("input", Object.assign({ class: "input", autocomplete: "off", autocapitalize: "off", spellcheck: false }, labelled, props));
 }
 
-function select(value, options, onchange) {
-  return h("select", { class: "input", onchange: (event) => onchange(event.target.value) },
+function select(value, options, onchange, label = "") {
+  return h("select", { class: "input", "aria-label": label || null, onchange: (event) => onchange(event.target.value) },
     options.map(([key, label]) => h("option", { value: key, selected: key === value }, label)));
 }
 
@@ -527,16 +551,33 @@ function segmented(value, options, onchange) {
   const root = h("div", { class: "segmented", role: "tablist" });
   options.forEach(([key, label, iconName]) => add(root, h("button", {
     class: key === value ? "on" : "", role: "tab", "aria-selected": String(key === value),
+    tabindex: key === value ? "0" : "-1",
     onclick: () => {
       root.querySelectorAll("button").forEach((node) => {
         const selected = node.dataset.key === key;
         node.classList.toggle("on", selected);
         node.setAttribute("aria-selected", String(selected));
+        node.tabIndex = selected ? 0 : -1;
       });
       onchange(key);
     },
     "data-key": key,
   }, iconName ? icon(iconName) : null, label)));
+  // Roving tabindex + arrow/Home/End keys (automatic activation, as a click).
+  // The tabpanel half of the tabs pattern is still pending: these controls
+  // switch sections in place rather than owning a labelled panel element.
+  root.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const buttons = [...root.querySelectorAll("button")];
+    const at = buttons.indexOf(document.activeElement);
+    if (at < 0 || !buttons.length) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0
+      : event.key === "End" ? buttons.length - 1
+      : (at + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+    buttons[next].click();
+  });
   return root;
 }
 
@@ -2810,7 +2851,7 @@ VIEWS.chat = {
     main.classList.add("chat-view");
     const meta = h("div", { class: "chips chat-meta" });
     const list = h("div", { class: "messages" });
-    const area = autosize(h("textarea", { class: "input", rows: 1, maxlength: "6000", placeholder: t("ask_placeholder"), enterkeyhint: "send" }));
+    const area = autosize(h("textarea", { class: "input", rows: 1, maxlength: "6000", placeholder: t("ask_placeholder"), "aria-label": t("ask_placeholder"), enterkeyhint: "send" }));
     const tray = h("div", { class: "attach-tray" });
     let attached = null;
     const drawTray = () => fill(tray, attached ? h("div", { class: "attach-chip" }, attachmentLine(attached),
@@ -2848,6 +2889,12 @@ VIEWS.chat = {
     }, "tiny"));
     let firstDraw = true;
     const drawList = () => {
+      // Rebuilding the bubbles must not drop keyboard focus to <body>:
+      // remember which focusable control of which message had it.
+      const active = document.activeElement;
+      const activeBubble = active && list.contains(active) ? active.closest("[data-message-id]") : null;
+      const activeIndex = activeBubble
+        ? [...activeBubble.querySelectorAll("button, a[href], input, textarea, select, [tabindex]")].indexOf(active) : -1;
       const follow = firstDraw || main.scrollHeight - main.scrollTop - main.clientHeight < 140;
       firstDraw = false;
       const items = messages(space);
@@ -2860,6 +2907,13 @@ VIEWS.chat = {
         return node;
       }) : [chatIntro(space, submit)]),
         ...missing.map((item) => h("p", { class: "note warn", role: "status", "data-notice-id": item.id }, item.text, " · ", t("notification_expired"))));
+      if (activeBubble && activeIndex >= 0) {
+        const restored = [...list.querySelectorAll("[data-message-id]")]
+          .find((node) => node.dataset.messageId === activeBubble.dataset.messageId);
+        const target = restored
+          && [...restored.querySelectorAll("button, a[href], input, textarea, select, [tabindex]")][activeIndex];
+        if (target) target.focus({ preventScroll: true });
+      }
       // Follow new content only if already near the end, or on first opening.
       // The guard prevents a delayed frame from scrolling a different view.
       if (follow && (items.length || missing.length)) requestAnimationFrame(() => { if (list.isConnected) main.scrollTop = main.scrollHeight; });
@@ -3074,7 +3128,7 @@ VIEWS.images = {
   tab: "ai",
   title: () => t("tile_images"),
   render(main) {
-    const area = autosize(h("textarea", { class: "input", rows: 2, placeholder: t("images_placeholder") }));
+    const area = autosize(h("textarea", { class: "input", rows: 2, placeholder: t("images_placeholder"), "aria-label": t("images_placeholder") }));
     const quotas = h("div", { class: "chips" });
     const waiting = h("div", { class: "stack" });
     const failures = h("div", { class: "stack" });
@@ -4235,11 +4289,11 @@ VIEWS.translate = {
       error: selectedMemory ? resultMemoErrors.get(openingNoticeKey) : selectedSaved.error,
       rid: selected.resultId, noticeId: selected.id,
     } : null;
-    const area = autosize(h("textarea", { class: "input", rows: 4, placeholder: t("translate_placeholder"), value: store.get("tr.text", "") }));
+    const area = autosize(h("textarea", { class: "input", rows: 4, placeholder: t("translate_placeholder"), "aria-label": t("translate_placeholder"), value: store.get("tr.text", "") }));
     const output = h("div", { class: "card translation" }, h("p", { class: "muted" }, t("translate_hint")));
     const pickers = h("div", { class: "row lang-row" });
     const drawPickers = () => fill(pickers,
-      select(source, [["auto", t("detect")], ...LANGS.map((code) => [code, langName(code)])], (value) => { source = value; store.set("tr.source", value); }),
+      select(source, [["auto", t("detect")], ...LANGS.map((code) => [code, langName(code)])], (value) => { source = value; store.set("tr.source", value); }, t("translate_source")),
       iconButton("swap", t("swap"), () => {
         if (source === "auto") return;
         [source, target] = [target, source];
@@ -4247,7 +4301,7 @@ VIEWS.translate = {
         store.set("tr.target", target);
         drawPickers();
       }),
-      select(target, LANGS.map((code) => [code, langName(code)]), (value) => { target = value; store.set("tr.target", value); }));
+      select(target, LANGS.map((code) => [code, langName(code)]), (value) => { target = value; store.set("tr.target", value); }, t("translate_target")));
     const showTranslation = (record) => {
       if (!record) return;
       if (record.error) fill(output, failure(record.error));
@@ -5158,7 +5212,7 @@ function usageSection(box, usage, privateMode = false, preserveHistory = false) 
     drawSorts();
     toolbar = h("div", { class: "u-toolbar" },
       people.length >= 3 ? h("input", {
-        type: "search", class: "input u-search", placeholder: t("usage_filter_ph"),
+        type: "search", class: "input u-search", placeholder: t("usage_filter_ph"), "aria-label": t("usage_filter_ph"),
         oninput: (ev) => { query = ev.target.value || ""; renderBody(); },
       }) : null,
       sortRow);

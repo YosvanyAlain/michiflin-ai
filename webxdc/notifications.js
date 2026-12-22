@@ -63,7 +63,7 @@ function notificationCenter() {
     const hiddenToggle = h("button", { class: "btn ghost small", "data-center-focus": "hidden", "aria-pressed": String(showHidden),
       onclick: () => { showHidden = !showHidden; draw(); } }, icon("eye"), t(showHidden ? "notification_visible" : "notification_hidden_tab"));
     const filter = select(category, [["all", t("notification_all")], ...TABS.map(tab => [tab.id, t("tab_" + tab.id)]), ["community", t("community_title")], ["feedback", t("feedback_title")]], value => { category = value; draw(); });
-    filter.setAttribute("aria-label", t("notification_all"));
+    filter.setAttribute("aria-label", t("notification_filter"));
     filter.dataset.centerFocus = "category";
     const rows = visibleRows();
     const change = (id, remove = false) => {

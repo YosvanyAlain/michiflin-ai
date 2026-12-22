@@ -14,13 +14,18 @@
 .tour-icon { width: 44px; height: 44px; border-radius: 13px; }
 .quick-tour h3 { margin: 2px 0 0; font-size: 18px; letter-spacing: -.015em; }
 .tour-copy { margin: 0; color: var(--muted); line-height: 1.5; font-size: 14px; }
-.tour-dots { display: flex; justify-content: center; gap: 7px; padding: 2px 0; }
+.tour-dots { display: flex; justify-content: center; gap: 2px; padding: 2px 0; }
 .tour-dot {
-  width: 8px; height: 8px; padding: 0; border: 0; border-radius: 999px;
-  background: var(--border); cursor: pointer;
+  position: relative; width: 24px; height: 24px; padding: 0; border: 0;
+  background: transparent; cursor: pointer;
+}
+.tour-dot::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px;
+  border-radius: 999px; background: var(--border);
+  transform: translate(-50%, -50%);
   transition: width .2s ease, background-color .2s ease;
 }
-.tour-dot.active { width: 22px; background: var(--accent, #0e8577); }
+.tour-dot.active::after { width: 22px; background: var(--accent, #0e8577); }
 .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
 .settings-whatsnew {
@@ -44,10 +49,16 @@
 .cl-badge {
   flex: 0 0 auto; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
   padding: 2px 7px; border-radius: 999px; margin-top: 2px;
-  background: color-mix(in srgb, var(--accent, #0e8577) 15%, transparent); color: var(--accent, #0e8577);
+  background: color-mix(in srgb, var(--accent, #0e8577) 15%, transparent); color: var(--accent-strong, #0a6a60);
 }
-.cl-badge[data-kind="improved"] { background: rgba(59, 130, 246, .15); color: #3b82f6; }
-.cl-badge[data-kind="fixed"] { background: rgba(245, 158, 11, .16); color: #d97706; }
+.cl-badge[data-kind="improved"] { background: rgba(59, 130, 246, .15); color: #1d4ed8; }
+.cl-badge[data-kind="fixed"] { background: rgba(245, 158, 11, .16); color: #92400e; }
+:root[data-theme="dark"] .cl-badge[data-kind="improved"] { color: #93c5fd; }
+:root[data-theme="dark"] .cl-badge[data-kind="fixed"] { color: #fbbf24; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .cl-badge[data-kind="improved"] { color: #93c5fd; }
+  :root[data-theme="system"] .cl-badge[data-kind="fixed"] { color: #fbbf24; }
+}
 .whatsnew-sheet { display: flex; flex-direction: column; gap: 10px; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
 
 .help-hero { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }

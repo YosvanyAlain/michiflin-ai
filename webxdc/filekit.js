@@ -138,6 +138,9 @@ const FileKitUI = (() => {
         note = h("p", {
           class: "kit-note",
         }),
+        quotaBox = h("div", {
+          class: "chips kit-quota",
+        }),
         importHint = h("p", {
           class: "muted small",
         }),
@@ -993,8 +996,58 @@ const FileKitUI = (() => {
               ),
             fill(tree, ...nodes));
         },
+        drawQuota = () => {
+          // Additive server field (view.quota from "list"): older bots omit
+          // it and the row simply stays empty. Numbers are re-validated so a
+          // malformed payload can never render NaN or a negative quota.
+          const quota = view.quota,
+            num = (value) =>
+              Number.isFinite(Number(value)) && Number(value) > 0
+                ? Number(value)
+                : 0;
+          if (!quota || "object" != typeof quota) return fill(quotaBox);
+          const stored = num(quota.storedBytes),
+            maxStored = num(quota.maxStoredBytes),
+            entries = num(quota.entries),
+            maxEntries = num(quota.maxEntries),
+            ops = num(quota.opsToday),
+            opsLimit = num(quota.opsLimit),
+            warn = (used, max) => max > 0 && used / max >= 0.9,
+            chip = (bad, text) =>
+              h(
+                "span",
+                { class: bad ? "chip warn" : "chip" },
+                icon("folder"),
+                text,
+              );
+          fill(
+            quotaBox,
+            chip(
+              warn(stored, maxStored),
+              maxStored
+                ? t("kit_quota_storage", {
+                    used: fmtSize(stored),
+                    max: fmtSize(maxStored),
+                  })
+                : t("kit_quota_used", { used: fmtSize(stored) }),
+            ),
+            maxEntries
+              ? chip(
+                  warn(entries, maxEntries),
+                  t("kit_quota_entries", { n: entries, m: maxEntries }),
+                )
+              : null,
+            opsLimit
+              ? chip(
+                  warn(ops, opsLimit),
+                  t("kit_quota_ops", { n: ops, m: opsLimit }),
+                )
+              : null,
+          );
+        },
         draw = () => {
           ((note.textContent = t("kit_remote_note")),
+            drawQuota(),
             (importHint.textContent = `${t("kit_import_remote_hint")} ${t(
               "kit_upload_limit",
               {
@@ -1819,6 +1872,7 @@ const FileKitUI = (() => {
             ),
           ),
           note,
+          quotaBox,
           importHint,
           status,
           card(
