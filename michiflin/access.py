@@ -85,10 +85,18 @@ def restore_policy() -> None:
     from . import state
     with state.lock:
         policy = state.data.get("invite_policy", {})
-        if not isinstance(policy, dict):
+        if not isinstance(policy, dict) or not set(policy) <= {"closed", "until"}:
             policy = {"closed": True}
-        closed = policy.get("closed", False)
+        # A malformed or partial policy must close, never open indefinitely:
+        # only an explicit {"closed": false, ...} written by set_owner_only
+        # may reopen, and only until its deadline.
+        closed = policy.get("closed", True) if policy else False
         if type(closed) is not bool:
+            closed = True
+        if policy and "closed" not in policy:
+            # {"until": ...} alone is not a reopening written by
+            # set_owner_only; never let it open a window.
+            policy = {"closed": True}
             closed = True
         try:
             until = max(0.0, float(policy.get("until") or 0))

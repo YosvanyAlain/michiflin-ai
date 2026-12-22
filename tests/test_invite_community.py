@@ -444,3 +444,44 @@ def test_admission_rejection_is_observable_without_leaking_address(caplog):
         assert not community.admit_from_securejoin(rpc, 1, 15)
     assert "secure-join admission rejected: banned" in caplog.text
     assert ALICE not in caplog.text
+
+
+def test_admission_result_classifies_transient_and_terminal():
+    rpc = Rpc()
+    rpc.contact.is_verified = False
+    admitted, reason, retryable = community.admit_result(rpc, 1, 15)
+    assert (admitted, reason, retryable) == (False, "contact_unverified", True)
+    rpc.contact.is_verified = True
+    assert community.admit_result(rpc, 1, 15) == (True, "", False)
+    assert community.revoke(ALICE, block=True)
+    admitted, reason, retryable = community.admit_result(rpc, 1, 15)
+    assert (admitted, reason, retryable) == (False, "banned", False)
+
+
+def test_banned_key_with_new_address_is_refused_before_accepting_chat():
+    rpc = Rpc()
+    assert community.admit_from_securejoin(rpc, 1, 15)
+    assert community.revoke(ALICE, block=True)
+    other = Rpc(address=BOB)
+    other.info.is_contact_request = True
+    admitted, reason, _ = community.admit_result(other, 1, 15)
+    assert not admitted and reason == "banned"
+    assert not other.accepted  # no side effect for a refused guest
+    assert not admin.is_allowed(BOB)
+
+
+def test_revoking_relay_alias_revokes_the_grant():
+    rpc = Rpc()
+    assert community.admit_from_securejoin(rpc, 1, 15)
+    alias = "alice-relay@example.invalid"
+    state.data["invitees"][ALICE]["aliases"] = [alias]
+    assert community.revoke(alias, block=True)
+    assert not admin.is_allowed(ALICE)
+    assert state.data["invitees"][ALICE]["banned"] is True
+
+
+@pytest.mark.parametrize("policy", [{"foo": 1}, {"until": 9999999999}, {"closed": "yes"}, ["closed"]])
+def test_malformed_invite_policy_closes_instead_of_opening(policy):
+    state.data["invite_policy"] = policy
+    access.restore_policy()
+    assert access.snapshot()["owner_only"] is True

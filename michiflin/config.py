@@ -23,6 +23,16 @@ def env_int(name: str, default: int) -> int:
         return default
 
 
+def env_bool(name: str, default: str = "0") -> bool:
+    """Strict boolean for access gates: a typo must not silently open access."""
+    value = env(name, default).lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off", ""}:
+        return False
+    raise RuntimeError(f"invalid {name}={value!r}; refusing to start")
+
+
 def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in env(name, default).split(",") if item.strip()]
 
@@ -31,6 +41,8 @@ def env_list(name: str, default: str = "") -> list[str]:
 # is an explicit exception; arbitrary allow-listed guests are never admins.
 _EMAIL_RE = re.compile(r"[^\s@]{1,128}@[^\s@]{1,255}")
 OWNER_ADDRESS = env("OWNER_ADDRESS").lower()
+if OWNER_ADDRESS and not _EMAIL_RE.fullmatch(OWNER_ADDRESS):
+    raise RuntimeError("invalid OWNER_ADDRESS; refusing to start")
 OWNER_BACKUP_ADDRESS = env("OWNER_BACKUP_ADDRESS").lower()
 if OWNER_BACKUP_ADDRESS and not _EMAIL_RE.fullmatch(OWNER_BACKUP_ADDRESS):
     raise RuntimeError("invalid OWNER_BACKUP_ADDRESS; refusing to start")
@@ -39,7 +51,7 @@ OWNER_EXTRA_ADDRESSES: tuple[str, ...] = tuple(dict.fromkeys(
 ))
 if any(not _EMAIL_RE.fullmatch(item) for item in OWNER_EXTRA_ADDRESSES):
     raise RuntimeError("invalid OWNER_EXTRA_ADDRESSES; refusing to start")
-MAINTENANCE_MODE = env("MAINTENANCE_MODE", "0").lower() in {"1", "true", "yes", "on"}
+MAINTENANCE_MODE = env_bool("MAINTENANCE_MODE")
 # Explicit, expiring QA exception; never an administrator or an admission grant.
 MAINTENANCE_TEST_ADDRESS = env("MAINTENANCE_TEST_ADDRESS").lower()
 MAINTENANCE_TEST_UNTIL = env_int("MAINTENANCE_TEST_UNTIL", 0)
@@ -58,10 +70,10 @@ MAINTENANCE_BROADCAST_EN = env("MAINTENANCE_BROADCAST_EN")
 # Fail closed by default: a deployment that forgets OWNER_ONLY stays
 # owner-only instead of opening to the allow-list. Production sets it
 # explicitly in the workflow, so this changes no live behaviour.
-OWNER_ONLY = env("OWNER_ONLY", "1").lower() in {"1", "true", "yes", "on"}
+OWNER_ONLY = env_bool("OWNER_ONLY", "1")
 # Separate opt-in: a completed, directly verified SecureJoin automatically
 # admits that key as an ordinary user. It never grants administrative powers.
-INVITE_AUTO_ACCESS = env("INVITE_AUTO_ACCESS", "0").lower() in {"1", "true", "yes", "on"}
+INVITE_AUTO_ACCESS = env_bool("INVITE_AUTO_ACCESS")
 # Opt-in weakens identity authentication: a permitted email can rotate keys
 # without proving ownership of its previously verified key.
 EMAIL_KEY_RECOVERY = env("EMAIL_KEY_RECOVERY", "0").lower() in {"1", "true", "yes", "on"}

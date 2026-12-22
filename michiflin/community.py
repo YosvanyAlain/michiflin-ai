@@ -27,6 +27,10 @@ _ADDRESS = re.compile(r"[^\s@]{1,128}@[^\s@]{1,255}")
 log = logging.getLogger("michiflin")
 
 
+_RETRYABLE = {"contact_unverified", "chat_invalid", "contact_request_stuck", "key_missing"}
+_local = threading.local()
+
+
 def _reject(reason: str) -> bool:
     """Make a silent admission refusal observable to the owner.
 
@@ -34,8 +38,23 @@ def _reject(reason: str) -> bool:
     Registros buffer): never the address, key or invitation. The guest still
     receives nothing, so no access-mode information leaks to them.
     """
-    log.warning("secure-join admission rejected: %s", reason)
+    _local.reason = reason
+    if reason != "owner_admin":  # the owner joining is not an incident
+        log.warning("secure-join admission rejected: %s", reason)
     return False
+
+
+def admit_result(rpc: Any, account: int, contact_id: int) -> tuple[bool, str, bool]:
+    """(admitted, reason_code, retryable) for the welcome worker.
+
+    Several refusals are plausibly transient at the progress=1000 instant
+    (contact metadata, chat encryption view or fingerprint not yet visible
+    in the core), so the caller retries those instead of dropping the guest.
+    """
+    _local.reason = ""
+    admitted = admit_from_securejoin(rpc, account, contact_id)
+    reason = "" if admitted else getattr(_local, "reason", "") or "unknown"
+    return admitted, reason, reason in _RETRYABLE
 
 
 class CheckpointError(RuntimeError):
@@ -114,8 +133,9 @@ def stamp(address: str) -> str:
 
 def addresses() -> list[str]:
     with state.lock:
-        names = list(_records())
-    return sorted(name for name in names if _valid_entry(_records().get(name)))
+        records = _records()
+        return sorted(name for name, entry in records.items()
+                      if name not in _pending and _valid_entry(entry))
 
 
 def blocked_addresses() -> list[str]:
@@ -219,16 +239,27 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
     if (chat_id <= 9 or str(kind) != "Single" or info.is_encrypted is not True or info.is_self_talk is not False
             or len(members) != 1 or int(members[0]) != int(contact_id)):
         return _reject("chat_invalid")
+    fingerprint = identity_guard.contact_fingerprint(rpc, account, int(contact_id))
+    digest = identity_guard._key_digest(fingerprint)
+    if not digest:
+        return _reject("key_missing")
+    if key_banned(fingerprint):
+        return _reject("banned")
+    # Decide before any side effect: a refused guest's chat is not accepted.
+    with _transition:
+        mode = access.snapshot()
+        if mode["private_mode"] and not (config.maintenance_test_allowed(address) and not mode["owner_only"]):
+            return _reject("private_mode")
+        with state.lock:
+            previous = _records().get(address)
+            if isinstance(previous, dict) and previous.get("banned") is True:
+                return _reject("banned")
     # SecureJoin, not a mere incoming message, is the reason to accept a request.
     if getattr(info, "is_contact_request", False):
         rpc.accept_chat(account, chat_id)
         info = rpc.get_basic_chat_info(account, chat_id)
         if info.is_contact_request is not False:
             return _reject("contact_request_stuck")
-    fingerprint = identity_guard.contact_fingerprint(rpc, account, int(contact_id))
-    digest = identity_guard._key_digest(fingerprint)
-    if not digest:
-        return _reject("key_missing")
     with _transition:
         mode = access.snapshot()
         if mode["private_mode"] and not (config.maintenance_test_allowed(address) and not mode["owner_only"]):
@@ -278,7 +309,7 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
 
 def revoke(address: str, *, block: bool = False) -> bool:
     """Invalidate a grant without deleting messages, jobs or personal data."""
-    address = _address(address)
+    address = canonical_address(address)  # revoking a relay alias revokes the grant
     if not _ADDRESS.fullmatch(address) or config.is_owner_admin(address):
         return False
     with _transition:
@@ -304,7 +335,7 @@ def revoke(address: str, *, block: bool = False) -> bool:
 
 def unblock(address: str) -> bool:
     """Remove an explicit ban; a new verified SecureJoin is still required."""
-    address = _address(address)
+    address = canonical_address(address)
     if not _ADDRESS.fullmatch(address) or config.is_owner_admin(address):
         return False
     with _transition:

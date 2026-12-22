@@ -272,6 +272,14 @@ def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
     # not proof that this message came from the intended owner.
     if not identity_guard.authorized_chat(bot.rpc, accid, int(msg.chat_id), address,
                                           contact_id=int(msg.from_id), message=msg):
+        # In invitation mode this is where a not-yet-admitted guest lands.
+        # Record and alert (throttled) instead of consuming it invisibly;
+        # the guest still receives no reply and no read receipt.
+        if config.INVITE_AUTO_ACCESS and not config.is_owner_admin(address):
+            log.warning("message refused: identity_unverified in chat %s", msg.chat_id)
+            if admin.record_attempt(address, kind="message", reason="identity_unverified"):
+                if not admin.alert_admins(admin.alert_text(address, text)):
+                    admin.alert_failed(address, "message", "identity_unverified")
         return None
     from . import community
     address = community.canonical_address(address)
@@ -595,14 +603,25 @@ def _welcome(bot: Any, accid: int, contact_id: int) -> bool:
             chat.bind(bot, accid)
         address = str(bot.rpc.get_contact(accid, contact_id).address or "").lower()
         if config.INVITE_AUTO_ACCESS and not config.is_owner_admin(address):
-            if not community.admit_from_securejoin(bot.rpc, accid, contact_id):
+            admitted, reason, retryable = community.admit_result(bot.rpc, accid, contact_id)
+            if not admitted:
+                if retryable:
+                    return False  # metadata may not be visible in the core yet
+                if reason != "owner_admin" and admin.record_attempt(
+                        address, kind="admission", reason=reason):
+                    if not admin.alert_admins(
+                            f"🛡️ Invitación rechazada: {address}\nMotivo: {reason}. "
+                            "Revisa Registros; si el acceso está abierto, pide que repita la invitación."):
+                        admin.alert_failed(address, "admission", reason)
                 return True
         if not admin.is_allowed(address):
+            log.warning("secure-join welcome refused: not_allowed")
             return True
         chat_id = int(bot.rpc.create_chat_by_contact_id(accid, contact_id))
         if not identity_guard.authorized_chat(bot.rpc, accid, chat_id, address, contact_id=contact_id,
                                               allow_rotation=config.EMAIL_KEY_RECOVERY and (not config.INVITE_AUTO_ACCESS or config.is_owner_admin(address))):
-            return True
+            log.warning("secure-join welcome refused: identity_unverified")
+            return False  # grant exists; core identity view may still be settling
         if config.EMAIL_KEY_RECOVERY and (not config.INVITE_AUTO_ACCESS or config.is_owner_admin(address)):
             info = bot.rpc.get_basic_chat_info(accid, chat_id)
             if getattr(info, "is_contact_request", False):
@@ -626,7 +645,7 @@ def _submit_welcome(bot: Any, accid: int, contact_id: int) -> None:
         return
     def run() -> None:
         try:
-            for delay in (0, 5, 20):
+            for delay in (0, 5, 20, 60):
                 if delay and _draining.wait(delay):
                     return
                 if _welcome(bot, accid, contact_id):
@@ -928,7 +947,8 @@ def _refuse(address: str, text: str, chat_id: int, contact_id: int = 0) -> None:
     """Unknown contacts get no reply: the attempt is logged, admins are alerted and the contact is blocked."""
     log.warning("message from an unauthorized contact in chat %s", chat_id)
     if admin.record_attempt(address, text):
-        admin.alert_admins(admin.alert_text(address, text))
+        if not admin.alert_admins(admin.alert_text(address, text)):
+            admin.alert_failed(address)
     admin.block_unknown(address, contact_id)
 
 

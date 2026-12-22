@@ -123,8 +123,12 @@ def seen(address: str) -> None:
     _activity[address.lower()] = time.time()
 
 
-def record_attempt(address: str, text: str) -> bool:
-    """Log a message from an unknown contact; True when the admins should be alerted now."""
+def record_attempt(address: str, text: str = "", *, kind: str = "message", reason: str = "") -> bool:
+    """Log a refused contact; True when the admins should be alerted now.
+
+    kind/reason make admission and identity refusals visible in the owner
+    panel, not only unknown-message attempts. Message text is never kept.
+    """
     address = address.lower() or "?"
     now = time.time()
     with state.lock:
@@ -132,22 +136,48 @@ def record_attempt(address: str, text: str) -> bool:
         entry = attempts.setdefault(address, {"count": 0, "first": now, "last": 0.0, "alerted": 0.0, "sample": ""})
         entry["count"] += 1
         entry["last"] = now
-        # Do not retain new message text: it may contain passwords or other private data.
-        # Existing samples in historical state are kept untouched but are not displayed.
-        alert = bool(_access()["alerts"]) and now - float(entry.get("alerted") or 0) > ALERT_GAP
+        entry["kind"] = kind
+        entry["reason"] = reason
+        # Alert gap is per (address, reason): a new failure mode alerts again.
+        alerted_by = entry.setdefault("alerted_by", {})
+        if not isinstance(alerted_by, dict):
+            alerted_by = entry["alerted_by"] = {}
+        key = f"{kind}:{reason}"
+        alert = bool(_access()["alerts"]) and now - float(alerted_by.get(key) or 0) > ALERT_GAP
         if alert:
+            alerted_by[key] = now
             entry["alerted"] = now
-        if len(attempts) > 200 and not access.preserve_history():
-            for stale in sorted(attempts, key=lambda key: attempts[key]["last"])[:50]:
+        # Bound growth even when history is preserved (invitation mode):
+        # attempts are diagnostics, not an archive.
+        if len(attempts) > 500:
+            for stale in sorted(attempts, key=lambda k: attempts[k].get("last", 0))[:100]:
                 attempts.pop(stale, None)
     state.save()
     return alert
 
 
-def alert_admins(message: str) -> None:
-    """Send a notice to every admin chat the bot already knows."""
+def alert_failed(address: str, kind: str = "message", reason: str = "") -> None:
+    """An alert that reached no admin must not consume the 6-hour gap."""
+    with state.lock:
+        entry = _access()["attempts"].get(address.lower())
+        if isinstance(entry, dict):
+            alerted_by = entry.get("alerted_by")
+            if isinstance(alerted_by, dict):
+                alerted_by.pop(f"{kind}:{reason}", None)
+            entry["alerted"] = 0.0
+    state.save()
+
+
+def alert_admins(message: str) -> int:
+    """Send a notice to every admin chat the bot already knows; return deliveries."""
+    delivered = 0
     for chat_id in admin_chats():
-        chat.text(chat_id, message)
+        try:
+            if chat.text(chat_id, message):
+                delivered += 1
+        except Exception:
+            continue
+    return delivered
 
 
 def alert_text(address: str, text: str) -> str:
