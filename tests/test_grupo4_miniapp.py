@@ -241,3 +241,38 @@ def test_splash_has_no_forced_wait_and_dead_css_removed():
     assert "translate3d(-110%, 0, 0)" in css  # the definition that used to win
     assert css.count(".row.wrap { flex-wrap: wrap; }") == 1
     assert css.count(".stat.warn b { color: var(--warn); }") == 1
+
+
+# --- Commit 4: compat/ inventory guards (no deletion) ------------------------
+
+def test_compat_inventory_covers_every_snapshot():
+    import hashlib
+    import json
+
+    compat = ROOT / "michiflin" / "compat"
+    inventory = (ROOT / "docs" / "COMPAT_INVENTORY.md").read_text()
+    app_compat = (ROOT / "michiflin" / "app_compat.py").read_text()
+    dirs = sorted(p.name for p in compat.iterdir() if p.is_dir())
+    assert dirs, "compat snapshots missing"
+    for name in dirs:
+        # Documented and referenced: no orphan snapshot, none undocumented.
+        assert f"`{name}/`" in inventory, name
+        assert f'"{name}"' in app_compat, name
+        manifest = json.loads((compat / name / "manifest.json").read_text())
+        retained = [str(p.relative_to(compat / name))
+                    for p in (compat / name).rglob("*") if p.is_file()]
+        # Nothing retained beyond the manifest (nothing safely deletable).
+        assert set(retained) - {"manifest.json"} <= set(manifest), name
+    # Registered snapshots keep only their manifest in-tree.
+    for name in ("e8a104c", "ec7e67e", "pre-refresh"):
+        assert [p.name for p in (compat / name).iterdir()] == ["manifest.json"]
+    # Registries match the hashes pinned in app_compat.py.
+    for filename, pinned in (
+            ("known-builds.json",
+             "282a177ae427159bb09e739bfe609ef9614a8d53b0d694c1ff30121cedcd7104"),
+            ("ui-release-builds.json",
+             "7d9cb4058b5288ba22afb68ed4ae0d8e94dda4f8584023e7a628b64ce7875f04")):
+        raw = (compat / filename).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == pinned, filename
+        assert pinned in app_compat, filename
+        assert filename in inventory
