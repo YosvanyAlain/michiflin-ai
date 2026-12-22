@@ -28,6 +28,18 @@ log = logging.getLogger("michiflin")
 
 
 _RETRYABLE = {"contact_unverified", "chat_invalid", "contact_request_stuck", "key_missing"}
+# Reasons worth a durable pending record: the guest completed SecureJoin and
+# may become admissible without a new invitation once the cause clears.
+# Terminal reasons (banned, bad address, owner, auto-access off, corrupt
+# registry) are never recorded, and a pending record is dropped if a later
+# attempt turns terminal.
+PENDING_REASONS = _RETRYABLE | {"private_mode", "maintenance",
+                                "identity_unverified", "exception", "unknown"}
+TERMINAL_REASONS = {"banned", "bad_address", "owner_admin",
+                    "auto_access_off", "registry_invalid"}
+MAX_PENDING_ADMISSIONS = 256
+GENERIC_REPLY_GAP = 6 * 3600
+MAX_GENERIC_REPLIES = 500
 _local = threading.local()
 
 
@@ -307,6 +319,124 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
         return True
 
 
+def _pending_records() -> dict[str, Any]:
+    records = state.data.setdefault("admission_pending", {})
+    if not isinstance(records, dict):
+        # Corrupt shape: self-heal empty rather than wedging admission;
+        # grants live in "invitees" and are untouched by this.
+        log.warning("admission pending registry malformed; resetting it")
+        records = state.data["admission_pending"] = {}
+    return records
+
+
+def _prune_pending_locked(now: float) -> bool:
+    records = _pending_records()
+    stale = [address for address, entry in records.items()
+             if not isinstance(entry, dict)
+             or float(entry.get("expires") or 0) <= now
+             or type(entry.get("contact")) is not int or entry["contact"] <= 2]
+    for address in stale:
+        records.pop(address, None)
+    return bool(stale)
+
+
+def note_pending(address: str, contact_id: int, reason: str,
+                 *, now: float | None = None) -> bool:
+    """Durably record a completed SecureJoin that could not be admitted yet.
+
+    Keyed by address, so repeated events/retries update one record instead
+    of duplicating it; expiry is fixed at the first observation and is not
+    extended by retries. Admission itself is re-validated from scratch on
+    every retry (key, chat, ban, access mode), so a pending record alone
+    never grants anything. Raises if the state cannot be saved; callers
+    treat that as best-effort on top of the in-process retries.
+    """
+    address = _address(address)
+    if (reason not in PENDING_REASONS or not _ADDRESS.fullmatch(address)
+            or config.is_owner_admin(address)
+            or type(contact_id) is not int or contact_id <= 2):
+        return False
+    now = time.time() if now is None else now
+    with state.lock:
+        _prune_pending_locked(now)
+        records = _pending_records()
+        entry = records.get(address)
+        if entry is None:
+            if len(records) >= MAX_PENDING_ADMISSIONS:
+                log.warning("admission pending registry full; not recording")
+                return False
+            ttl = max(1, int(getattr(config, "ADMISSION_PENDING_TTL_HOURS", 168) or 168)) * 3600
+            entry = {"contact": contact_id, "reason": reason, "first": now,
+                     "last": now, "attempts": 0, "expires": now + ttl}
+            records[address] = entry
+        entry["contact"] = contact_id
+        entry["reason"] = reason
+        entry["last"] = now
+        entry["attempts"] = int(entry.get("attempts") or 0) + 1
+        state.save()
+    return True
+
+
+def clear_pending(address: str) -> bool:
+    """Drop the pending record once admitted or refused terminally."""
+    address = _address(address)
+    with state.lock:
+        if _pending_records().pop(address, None) is None:
+            return False
+        state.save()
+    return True
+
+
+def pending_admissions(*, now: float | None = None) -> list[dict[str, Any]]:
+    """Unexpired pending records, oldest first; expired ones are pruned."""
+    now = time.time() if now is None else now
+    with state.lock:
+        if _prune_pending_locked(now):
+            try:
+                state.save()
+            except Exception:
+                pass  # pruning again next time is harmless
+        return [{"address": address, **entry}
+                for address, entry in sorted(
+                    _pending_records().items(),
+                    key=lambda item: float(item[1].get("first") or 0))]
+
+
+def generic_reply_due(address: str, chat_id: int, *, now: float | None = None) -> bool:
+    """Whether the opt-in generic rejection reply may be sent now.
+
+    One per address+chat per GENERIC_REPLY_GAP, recorded durably only
+    after a successful send (note_generic_reply), so restarts cannot be
+    used to make the bot repeat itself.
+    """
+    address = _address(address)
+    if not _ADDRESS.fullmatch(address) or type(chat_id) is not int or chat_id <= 9:
+        return False
+    now = time.time() if now is None else now
+    with state.lock:
+        sent = state.data.get("admission_reply", {})
+        entry = sent.get(address) if isinstance(sent, dict) else None
+        if isinstance(entry, dict) and entry.get("chat") == chat_id:
+            return now - float(entry.get("at") or 0) >= GENERIC_REPLY_GAP
+    return True
+
+
+def note_generic_reply(address: str, chat_id: int, *, now: float | None = None) -> None:
+    address = _address(address)
+    now = time.time() if now is None else now
+    with state.lock:
+        sent = state.data.setdefault("admission_reply", {})
+        if not isinstance(sent, dict):
+            sent = state.data["admission_reply"] = {}
+        sent[address] = {"chat": chat_id, "at": now}
+        if len(sent) > MAX_GENERIC_REPLIES:
+            for stale in sorted(sent, key=lambda key: float(
+                    sent[key].get("at") or 0) if isinstance(sent[key], dict) else 0
+            )[:len(sent) - MAX_GENERIC_REPLIES]:
+                sent.pop(stale, None)
+        state.save()
+
+
 def revoke(address: str, *, block: bool = False) -> bool:
     """Invalidate a grant without deleting messages, jobs or personal data."""
     address = canonical_address(address)  # revoking a relay alias revokes the grant
@@ -323,6 +453,7 @@ def revoke(address: str, *, block: bool = False) -> bool:
             item = dict(old or {})
             item.update(active=False, banned=bool(block), stamp=secrets.token_hex(16))
             records[address] = item
+            _pending_records().pop(address, None)  # a revocation ends any pending retry
             state.save()
         try:
             _checkpoint()
@@ -346,6 +477,9 @@ def unblock(address: str) -> bool:
                 item = dict(old)
                 item.update(active=False, banned=False, stamp=secrets.token_hex(16))
                 records[address] = item
+            # Unblocking still requires a new SecureJoin: no pending retry
+            # from before the ban may resurrect admission on its own.
+            _pending_records().pop(address, None)
             state.save()
         try:
             _checkpoint()

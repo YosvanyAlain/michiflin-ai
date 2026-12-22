@@ -468,7 +468,16 @@ def _done(msg_id: int, *, rpc: Any = None, account: int | None = None,
 def _catch_up(bot: Any, accid: int) -> None:
     """Pick up messages whose live event never arrived, plus the ones a previous session left unfinished."""
     first = True
+    last_pending_retry = time.monotonic()
     while not _draining.is_set():
+        # Between sessions is not the only chance: a transient admission
+        # cause (private window, checkpoint outage) may clear mid-session.
+        if time.monotonic() - last_pending_retry >= 900:
+            last_pending_retry = time.monotonic()
+            try:
+                _join_pool.submit(_retry_pending_admissions, bot, accid)
+            except Exception:
+                pass
         try:
             ids = set(bot.rpc.get_next_msgs(accid))
             if first:
@@ -595,9 +604,91 @@ def _watch_updates() -> None:
             return
 
 
-def _welcome(bot: Any, accid: int, contact_id: int) -> bool:
-    """Process only a successful inviter event; False asks the bounded worker to retry."""
+GENERIC_REPLY_TEXT = (
+    "Hola 👋 Tu acceso aún no está activo. Si recibiste una invitación, espera un poco "
+    "e inténtalo de nuevo más tarde; si el problema sigue, contacta a la persona que te invitó.\n\n"
+    "Hello 👋 Your access is not active yet. If you received an invitation, please wait a while "
+    "and try again later; if it persists, contact the person who invited you."
+)
+_pending_retry_lock = threading.Lock()
+
+
+def _note_pending_quietly(address: str, contact_id: int, reason: str) -> None:
     from . import community
+    try:
+        community.note_pending(address, int(contact_id), reason)
+    except Exception as exc:
+        # Best-effort durability on top of the in-process retries; the
+        # address and invitation must never appear in logs.
+        log.warning("admission pending record deferred (%s)", type(exc).__name__)
+
+
+def _clear_pending_quietly(address: str) -> None:
+    from . import community
+    try:
+        community.clear_pending(address)
+    except Exception as exc:
+        log.warning("admission pending clear deferred (%s)", type(exc).__name__)
+
+
+def _generic_reply(bot: Any, accid: int, contact_id: int, address: str) -> bool:
+    """Opt-in generic rejection reply (INVITE_GENERIC_REPLY, off by default).
+
+    Only for a directly verified key contact in an encrypted single chat --
+    i.e. someone who completed SecureJoin -- with the exact same text for
+    private mode, bans and transient failures, throttled durably to one per
+    address+chat every 6 hours. Enabling it accepts the contact request so
+    the message can be delivered; it never grants access.
+    """
+    if not config.INVITE_GENERIC_REPLY or not config.INVITE_AUTO_ACCESS \
+            or config.is_owner_admin(address):
+        return False
+    from . import community
+    try:
+        contact = bot.rpc.get_contact(accid, int(contact_id))
+        if (str(getattr(contact, "address", "") or "").lower() != address
+                or getattr(contact, "is_verified", None) is not True
+                or getattr(contact, "verifier_id", None) != 1
+                or getattr(contact, "is_key_contact", None) is not True
+                or getattr(contact, "e2ee_avail", None) is not True):
+            return False
+        chat_id = int(bot.rpc.create_chat_by_contact_id(accid, int(contact_id)))
+        info = bot.rpc.get_basic_chat_info(accid, chat_id)
+        kind = getattr(info.chat_type, "value", info.chat_type)
+        members = bot.rpc.get_chat_contacts(accid, chat_id)
+        if (chat_id <= 9 or str(kind) != "Single" or info.is_encrypted is not True
+                or info.is_self_talk is not False
+                or len(members) != 1 or int(members[0]) != int(contact_id)):
+            return False
+        if not community.generic_reply_due(address, chat_id):
+            return False
+        if getattr(info, "is_contact_request", False):
+            bot.rpc.accept_chat(accid, chat_id)
+            if bot.rpc.get_basic_chat_info(accid, chat_id).is_contact_request is not False:
+                return False
+        state.check_work_allowed()
+        from deltachat2 import MessageData
+        bot.rpc.send_msg(accid, chat_id, MessageData(text=GENERIC_REPLY_TEXT))
+        community.note_generic_reply(address, chat_id)
+        return True
+    except Exception as exc:
+        log.warning("generic admission reply deferred (%s)", type(exc).__name__)
+        return False
+
+
+def _welcome_result(bot: Any, accid: int, contact_id: int,
+                    *, final: bool = False) -> tuple[bool, bool, str]:
+    """(done, admitted, reason) for one SecureJoin-completed contact.
+
+    done=False asks the bounded worker to retry. A transient refusal is
+    recorded durably (community.note_pending) from the first observation,
+    so a crash or restart between sessions retries it at startup and
+    periodically until expiry; admission is re-validated from scratch on
+    every attempt and is idempotent, so retries never duplicate a grant.
+    """
+    from . import community
+    address = ""
+    admitted = False
     try:
         if not chat.ready():
             chat.bind(bot, accid)
@@ -605,50 +696,86 @@ def _welcome(bot: Any, accid: int, contact_id: int) -> bool:
         if config.INVITE_AUTO_ACCESS and not config.is_owner_admin(address):
             admitted, reason, retryable = community.admit_result(bot.rpc, accid, contact_id)
             if not admitted:
-                if retryable:
-                    return False  # metadata may not be visible in the core yet
+                if reason in community.PENDING_REASONS:
+                    _note_pending_quietly(address, contact_id, reason)
+                elif reason in community.TERMINAL_REASONS:
+                    _clear_pending_quietly(address)
+                if retryable and not final:
+                    return False, False, reason  # metadata may not be visible in the core yet
                 if reason != "owner_admin" and admin.record_attempt(
                         address, kind="admission", reason=reason):
+                    pending_note = ("Queda registrado y se reintentará automáticamente; "
+                                    "no hace falta repetir la invitación."
+                                    if reason in community.PENDING_REASONS else
+                                    "Revisa Registros; si el acceso está abierto, pide que repita la invitación.")
                     if not admin.alert_admins(
-                            f"🛡️ Invitación rechazada: {address}\nMotivo: {reason}. "
-                            "Revisa Registros; si el acceso está abierto, pide que repita la invitación."):
+                            f"🛡️ Invitación rechazada: {address}\nMotivo: {reason}. {pending_note}"):
                         admin.alert_failed(address, "admission", reason)
-                return True
+                _generic_reply(bot, accid, contact_id, address)
+                return True, False, reason
         if not admin.is_allowed(address):
             log.warning("secure-join welcome refused: not_allowed")
-            return True
+            if admitted and config.INVITE_AUTO_ACCESS:
+                # Granted, then access closed before the welcome: keep a
+                # pending record so reopening/restart finishes the job.
+                _note_pending_quietly(address, contact_id, "private_mode")
+                if final:
+                    _generic_reply(bot, accid, contact_id, address)
+            return True, admitted, "not_allowed"
         chat_id = int(bot.rpc.create_chat_by_contact_id(accid, contact_id))
         if not identity_guard.authorized_chat(bot.rpc, accid, chat_id, address, contact_id=contact_id,
                                               allow_rotation=config.EMAIL_KEY_RECOVERY and (not config.INVITE_AUTO_ACCESS or config.is_owner_admin(address))):
             log.warning("secure-join welcome refused: identity_unverified")
-            return False  # grant exists; core identity view may still be settling
+            if config.INVITE_AUTO_ACCESS and not config.is_owner_admin(address):
+                _note_pending_quietly(address, contact_id, "identity_unverified")
+            return False, admitted, "identity_unverified"  # grant exists; core identity view may still be settling
         if config.EMAIL_KEY_RECOVERY and (not config.INVITE_AUTO_ACCESS or config.is_owner_admin(address)):
             info = bot.rpc.get_basic_chat_info(accid, chat_id)
             if getattr(info, "is_contact_request", False):
                 bot.rpc.accept_chat(accid, chat_id)
             if not identity_guard.authorized_chat(bot.rpc, accid, chat_id, address, contact_id=contact_id):
-                return True
+                return True, admitted, "identity_unverified"
         lock = _chat_locks.setdefault(chat_id, threading.Lock())
         with lock, chat.recipient_guard(chat_id, address, contact_id):
             chat.set_sender(address)
             miniapp.welcome(chat_id, _welcome_locale(chat_id))
-        return True
+        if address:
+            _clear_pending_quietly(address)
+        return True, True, ""
     except Exception as exc:
         # The email address and invitation must never appear in logs.
         log.warning("secure-join welcome deferred (%s)", type(exc).__name__)
-        return False
+        if address and config.INVITE_AUTO_ACCESS and not config.is_owner_admin(address):
+            _note_pending_quietly(address, contact_id, "exception")
+            if final and not admitted:
+                _generic_reply(bot, accid, contact_id, address)
+        return False, admitted, "exception"
+
+
+def _welcome(bot: Any, accid: int, contact_id: int) -> bool:
+    """Process only a successful inviter event; False asks the bounded worker to retry."""
+    return _welcome_result(bot, accid, contact_id)[0]
 
 
 def _submit_welcome(bot: Any, accid: int, contact_id: int) -> None:
     if not _join_slots.acquire(blocking=False):
-        log.warning("secure-join capacity reached; the contact can retry the invitation")
+        log.warning("secure-join capacity reached; recording a durable pending admission")
+        if config.INVITE_AUTO_ACCESS:
+            try:
+                address = str(bot.rpc.get_contact(accid, contact_id).address or "").lower()
+                if address and not config.is_owner_admin(address):
+                    _note_pending_quietly(address, contact_id, "unknown")
+            except Exception:
+                pass
         return
     def run() -> None:
         try:
-            for delay in (0, 5, 20, 60):
+            delays = (0, 5, 20, 60)
+            for index, delay in enumerate(delays):
                 if delay and _draining.wait(delay):
                     return
-                if _welcome(bot, accid, contact_id):
+                if _welcome_result(bot, accid, contact_id,
+                                   final=index == len(delays) - 1)[0]:
                     return
         finally:
             _join_slots.release()
@@ -659,10 +786,39 @@ def _submit_welcome(bot: Any, accid: int, contact_id: int) -> None:
         raise
 
 
+def _retry_pending_admissions(bot: Any, accid: int) -> int:
+    """Retry durable pending admissions (startup + periodic); returns count.
+
+    Each record goes through the full welcome path again, so key/chat/ban/
+    access-mode are re-validated and an already-admitted guest is not
+    granted twice. Terminal refusals and successes clear the record inside
+    _welcome_result; transient failures keep it until expiry.
+    """
+    if maintenance.silent() or not config.INVITE_AUTO_ACCESS or _draining.is_set():
+        return 0
+    if not _pending_retry_lock.acquire(blocking=False):
+        return 0
+    from . import community
+    tried = 0
+    try:
+        for entry in community.pending_admissions():
+            if _draining.is_set():
+                break
+            tried += 1
+            try:
+                _welcome_result(bot, accid, int(entry["contact"]), final=True)
+            except Exception as exc:  # _welcome_result already guards; belt and braces
+                log.warning("pending admission retry deferred (%s)", type(exc).__name__)
+    finally:
+        _pending_retry_lock.release()
+    return tried
 def _bootstrap_invitees(bot: Any, accid: int) -> None:
     """Finish a welcome after a crash, without adopting any historic allow-list."""
     if maintenance.silent() or not config.INVITE_AUTO_ACCESS:
         return
+    # SecureJoins completed in an earlier session that could not be
+    # admitted then get their retry before the welcome sweep.
+    _retry_pending_admissions(bot, accid)
     from . import community
     for address in community.addresses():
         if _draining.is_set() or not admin.is_allowed(address):

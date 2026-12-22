@@ -148,6 +148,16 @@ OWNER_ONLY = env_bool("OWNER_ONLY", "1")
 # Separate opt-in: a completed, directly verified SecureJoin automatically
 # admits that key as an ordinary user. It never grants administrative powers.
 INVITE_AUTO_ACCESS = env_bool("INVITE_AUTO_ACCESS")
+# A completed SecureJoin that cannot be admitted for a transient reason
+# (contact metadata not visible yet, private/maintenance window, checkpoint
+# or RPC failure) is recorded durably and retried at startup and
+# periodically until it succeeds, is refused terminally, or expires.
+ADMISSION_PENDING_TTL_HOURS = max(1, min(24 * 30, env_int("ADMISSION_PENDING_TTL_HOURS", 168)))
+# Opt-in, off by default: a rejected guest who completed SecureJoin gets
+# one generic bilingual "access not active yet" message (throttled, same
+# text for private mode, bans and transient failures, so nothing about the
+# access mode leaks). Off keeps the historic silence.
+INVITE_GENERIC_REPLY = env_bool("INVITE_GENERIC_REPLY")
 # Opt-in weakens identity authentication: a permitted email can rotate keys
 # without proving ownership of its previously verified key.
 EMAIL_KEY_RECOVERY = env("EMAIL_KEY_RECOVERY", "0").lower() in {"1", "true", "yes", "on"}
