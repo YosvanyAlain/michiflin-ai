@@ -243,6 +243,7 @@ def test_manual_guide_reflows_at_narrow_width_and_large_text(engine, locale):
         page.get_by_role('button', name='Ver guía rápida' if locale == 'es' else 'Open quick guide').click()
         # The sheet slides in; assess its settled layout, not its opening frame.
         page.wait_for_function("""() => {const panel=document.querySelector('#sheet .sheet-panel');
+          if(!panel)return false;
           const r=panel.getBoundingClientRect();return getComputedStyle(panel).transform==='none'
             && r.top>=0 && r.bottom<=innerHeight+1;}""")
         for step in range(5):
