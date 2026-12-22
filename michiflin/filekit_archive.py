@@ -213,8 +213,11 @@ def _run(work: Path, jail: Path, runner: Path, payload: dict[str, Any], archive_
             process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.DEVNULL,
                                        env=safe_env, start_new_session=True)
             assert process.stdin is not None
-            process.stdin.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-            process.stdin.close()
+            try:
+                process.stdin.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                process.stdin.close()
+            except OSError:
+                raise filekit.FileKitError("isolation_unavailable") from None
             deadline = time.monotonic() + 200
             while process.poll() is None:
                 state.check_work_allowed()

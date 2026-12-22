@@ -17,6 +17,14 @@ MARKER = "MICHIFLIN-FILEKIT/1 "
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 _pending_lock = threading.Lock()
 _pending: dict[str, dict[str, Any]] = {}
+MAX_PENDING_PER_SENDER = 8
+MAX_PENDING_TOTAL = 256
+_MIME = re.compile(r"[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+(?:; [a-z0-9!#$&^_.+-]+=[a-z0-9!#$&^_.+-]+)?")
+
+
+def _mime(value: Any) -> str:
+    text = str(value or "").strip().lower()[:127]
+    return text if _MIME.fullmatch(text) else "application/octet-stream"
 
 
 def prepare_import(address: str, folder: str, name: str, size: int, sha256: str) -> dict[str, str]:
@@ -39,6 +47,8 @@ def prepare_import(address: str, folder: str, name: str, size: int, sha256: str)
     with _pending_lock:
         for old in [key for key, item in _pending.items() if item["expires"] <= now and not item["busy"]]:
             _pending.pop(old, None)
+        if len(_pending) >= MAX_PENDING_TOTAL or sum(1 for item in _pending.values() if item["address"] == address) >= MAX_PENDING_PER_SENDER:
+            raise filekit.FileKitError("listing_limit")
         _pending[token] = {"address": address, "folder": folder, "name": name, "size": size, "sha256": sha256,
                            "stamp": access.session_stamp(address), "generation": state.work_generation(address),
                            "expires": now + 1800, "busy": False}
@@ -71,7 +81,7 @@ def receive(address: str, message: Any, caption: str) -> None:
                 raise filekit.FileKitError("source_changed")
             space = filekit.Workspace(address)
             space.put(item["folder"], [{"path": item["name"], "source": source, "expected_size": item["size"], "sha256": item["sha256"],
-                                       "mime": str(getattr(message, "file_mime", "") or "application/octet-stream")}])
+                                       "mime": _mime(getattr(message, "file_mime", ""))}])
         success = True
     finally:
         with _pending_lock:

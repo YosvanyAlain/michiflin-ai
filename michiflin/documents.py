@@ -69,18 +69,29 @@ def _office(path: Path, suffix: str) -> str:
         if len(infos) > 800 or sum(item.file_size for item in infos) > 120 * MIB:
             raise DocumentError("expanded")
         names = archive.namelist()
+        budget = [120 * MIB]
+
+        def read_member(name: str) -> bytes:
+            # Stream with a hard cap: a lying ZIP header must not make us
+            # materialize more than the declared expanded budget.
+            with archive.open(name) as handle:
+                data = handle.read(budget[0] + 1)
+            if len(data) > budget[0]:
+                raise DocumentError("expanded")
+            budget[0] -= len(data)
+            return data
 
         def read(members: list[str]) -> str:
             parts = []
             for name in members:
                 try:
-                    parts.append(_xml_text(archive.read(name)))
+                    parts.append(_xml_text(read_member(name)))
                 except KeyError:
                     continue
             return "\n".join(part for part in parts if part)
 
         if suffix == ".docx":
-            document = archive.read("word/document.xml").decode("utf-8", "replace")
+            document = read_member("word/document.xml").decode("utf-8", "replace")
             document = re.sub(r"</w:p>", "\n", document)
             return html.unescape(re.sub(r"<[^>]+>", "", document))
         if suffix == ".pptx":
@@ -89,20 +100,23 @@ def _office(path: Path, suffix: str) -> str:
         if suffix == ".xlsx":
             shared: list[str] = []
             try:
-                root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                root = ET.fromstring(read_member("xl/sharedStrings.xml"))
                 shared = [" ".join(piece for piece in item.itertext() if piece) for item in root.findall("{*}si")]
             except (KeyError, ET.ParseError, DefusedXmlException):
                 pass
             rows: list[str] = []
             for name in sorted(item for item in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", item)):
-                root = ET.fromstring(archive.read(name))
+                root = ET.fromstring(read_member(name))
                 for row in root.findall(".//{*}row"):
                     values = []
                     for cell in row.findall("{*}c"):
                         value = cell.findtext("{*}v") or " ".join(cell.itertext()).strip()
                         if cell.get("t") == "s":
                             try:
-                                value = shared[int(value)]
+                                index = int(value)
+                                if not 0 <= index < len(shared):
+                                    raise IndexError(index)
+                                value = shared[index]
                             except (IndexError, ValueError):
                                 pass
                         if value:
@@ -114,7 +128,7 @@ def _office(path: Path, suffix: str) -> str:
             return read(["content.xml"])
         if suffix == ".epub":
             pages = sorted(name for name in names if name.lower().endswith((".xhtml", ".html", ".htm")))[:120]
-            return "\n".join(html_to_text(archive.read(name).decode("utf-8", "replace")) for name in pages)
+            return "\n".join(html_to_text(read_member(name).decode("utf-8", "replace")) for name in pages)
     raise DocumentError("type")
 
 
@@ -138,7 +152,15 @@ def extract(message: Any) -> Document:
             reader = PdfReader(str(path))
             if reader.is_encrypted and not reader.decrypt(""):
                 raise DocumentError("locked")
-            raw_text = "\n".join((page.extract_text() or "") for page in reader.pages[:MAX_DOCUMENT_PAGES])
+            pieces, total = [], 0
+            for page in reader.pages[:MAX_DOCUMENT_PAGES]:
+                piece = page.extract_text() or ""
+                total += len(piece)
+                if total > MAX_DOCUMENT_CHARS * 4:
+                    pieces.append(piece[:MAX_DOCUMENT_CHARS * 4])
+                    break
+                pieces.append(piece)
+            raw_text = "\n".join(pieces)
         elif suffix in {".docx", ".pptx", ".xlsx", ".odt", ".ods", ".odp", ".epub"}:
             raw_text = _office(path, suffix)
         elif suffix in TEXT_SUFFIXES or mime.startswith("text/"):

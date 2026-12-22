@@ -33,7 +33,8 @@ def public_key() -> dict[str, str]:
 
 
 def _decrypt(envelope: Any, max_bytes: int) -> str:
-    if not isinstance(envelope, dict) or not isinstance(envelope.get("keyId"), str) or not hmac.compare_digest(envelope["keyId"], _KEY_ID):
+    key_id = envelope.get("keyId") if isinstance(envelope, dict) else None
+    if not isinstance(key_id, str) or len(key_id) > 64 or not key_id.isascii() or not hmac.compare_digest(key_id, _KEY_ID):
         raise FileKitError("secret_expired")
     try:
         values = [envelope.get(key) for key in ("ephemeral", "nonce", "ciphertext")]

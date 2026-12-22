@@ -158,8 +158,11 @@ def _run(base: Path, sources: list[dict[str, Any]], payload: dict[str, Any], fil
             encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             if len(encoded) > 1024 * 1024:
                 raise filekit.FileKitError("listing_limit")
-            process.stdin.write(encoded)
-            process.stdin.close()
+            try:
+                process.stdin.write(encoded)
+                process.stdin.close()
+            except OSError:
+                raise filekit.FileKitError("isolation_unavailable") from None
             deadline = time.monotonic() + 925
             while process.poll() is None:
                 state.check_work_allowed()
