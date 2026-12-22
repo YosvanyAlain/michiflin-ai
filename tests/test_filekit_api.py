@@ -73,7 +73,8 @@ class FileKitApiTests(unittest.TestCase):
         self.old_state = copy.deepcopy(state.data)
         self.addCleanup(self.restore)
         for patch in (mock.patch.object(config, "JOB_ROOT", Path(self.tmp.name) / "jobs"),
-                      mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0), mock.patch.object(state, "check_work_allowed")):
+                      mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0), mock.patch.object(state, "check_work_allowed"),
+                      mock.patch.object(config, "service_access_allowed", return_value=True)):
             patch.start()
             self.addCleanup(patch.stop)
         self.addCleanup(chat.set_sender, chat.sender())

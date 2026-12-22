@@ -23,6 +23,7 @@ class FileTransferTests(unittest.TestCase):
         patches = [mock.patch.object(config, "JOB_ROOT", self.jobs), mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0),
                    mock.patch.object(access, "job_allowed", return_value=True),
                    mock.patch.object(access, "session_stamp", return_value="synthetic-session"),
+                   mock.patch.object(config, "service_access_allowed", return_value=True),
                    mock.patch.object(state, "work_interrupted", return_value=False)]
         for patch in patches:
             patch.start()
@@ -164,3 +165,12 @@ class ImportTtlTests(FileTransferTests):
         self.assertEqual(self.space.content("/telefono.txt")[1].read_bytes(), data)
         self.assertGreaterEqual(filekit_transfer.IMPORT_TTL, 2 * 3600)
         self.assertLessEqual(filekit_transfer.IMPORT_TTL, 24 * 3600)
+
+    def test_closed_gate_issues_no_unredeemable_token(self):
+        # import_expired also covers a closed access gate, not just TTL:
+        # issuing must refuse up front instead of minting a dead token.
+        with mock.patch.object(config, "service_access_allowed", return_value=False):
+            with self.assertRaisesRegex(filekit.FileKitError, "not_authorized"):
+                filekit_transfer.prepare_import(
+                    "owner@example.invalid", "", "telefono.txt", 3, hashlib.sha256(b"abc").hexdigest())
+        self.assertEqual(filekit_transfer._pending, {})

@@ -135,8 +135,12 @@ class FileKitUiTests(unittest.TestCase):
     def test_remote_read_write_and_password_are_sealed_in_transit(self):
         engines = ["chromium"] + (["webkit"] if os.environ.get("MICHIFLIN_WEBKIT_TESTS") == "1" else [])
         for engine in engines:
+            # The synthetic owner is not OWNER_ADDRESS and OWNER_ONLY closes
+            # the gate by default; the harness bypasses miniapp.handle(), so
+            # declare the gate open or receive() can never redeem the token.
             with self.subTest(engine=engine), tempfile.TemporaryDirectory(prefix="filekit-ui-remote-") as temporary, \
-                 mock.patch.object(config, "JOB_ROOT", Path(temporary) / "jobs"), mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0):
+                 mock.patch.object(config, "JOB_ROOT", Path(temporary) / "jobs"), mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0), \
+                 mock.patch.object(config, "service_access_allowed", return_value=True):
                 space = filekit.Workspace("owner@example.org")
                 space.put("", [{"path": "remoto.txt", "source": io.BytesIO(b"private original"), "mime": "text/plain"}])
                 with browser_fixture("es", {"width": 390, "height": 844}, real_filekit=True, engine=engine) as (page, errors):

@@ -46,6 +46,9 @@ def prepare_import(address: str, folder: str, name: str, size: int, sha256: str)
     if filekit._child(folder, name) in by_path:
         raise filekit.FileKitError("exists")
     state.check_work_allowed()
+    if not config.service_access_allowed(address):
+        # Never issue a token receive() could not redeem (closed gate).
+        raise filekit.FileKitError("not_authorized")
     now = time.time()
     token = secrets.token_urlsafe(24)
     with _pending_lock:
