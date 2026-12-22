@@ -100,7 +100,7 @@ def test_action_passes_book_metadata_to_host_only(monkeypatch):
     monkeypatch.setattr(web,'enqueue_download',receive)
     monkeypatch.setattr(miniapp,'run_captured',lambda fn,locale: (fn() or {}))
     monkeypatch.setattr(miniapp,'jobs_view',lambda *a:[])
-    result=miniapp.op_action(7,{'kind':'download','url':'https://example.org/hash.pdf','delivery':'chat','book_title':'Libro claro','book_format':'pdf'},'es')
+    result=miniapp.op_action(7,{'kind':'download','url':'https://example.org/hash.pdf','delivery':'chat','book_title':'Libro claro','book_format':'pdf','_book_build':'previous'},'es')  # legacy previous-build path
     receive.assert_called_once_with(7,'https://example.org/hash.pdf','es',book_title='Libro claro',book_format='pdf')
     assert result=={'jobs':[]}
 
@@ -108,13 +108,13 @@ def test_action_passes_book_metadata_to_host_only(monkeypatch):
 @pytest.mark.parametrize('extra',[{'book_title':'X','book_format':[]},{'book_title':'','book_format':'pdf'},{'book_title':'X','book_format':'exe'}])
 def test_malformed_book_metadata_is_rejected(extra):
     with pytest.raises(miniapp.AppError):
-        miniapp.op_action(7,{'kind':'download','url':'https://example.org/a',**extra},'es')
+        miniapp.op_action(7,{'kind':'download','url':'https://example.org/a','_book_build':'previous',**extra},'es')
 
 
 def test_web_enqueue_book_never_routes_to_media_or_returns_bytes(monkeypatch):
     info=files.FileInfo('https://example.org/id','https://example.org/id','abcd.pdf','pdf','application/pdf','pdf',123,False)
     monkeypatch.setattr(web.net,'validate_public_url',lambda u:u)
-    monkeypatch.setattr(files,'probe',lambda u:info)
+    monkeypatch.setattr(files,'probe',lambda u,**k:info)
     monkeypatch.setattr(web,'_is_media_host',lambda u:True)
     media=mock.Mock();monkeypatch.setattr(web,'enqueue_media',media)
     enqueue=mock.Mock(return_value=({'id':'7'},''));monkeypatch.setattr(queue,'enqueue_file',enqueue)

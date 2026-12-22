@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from . import browser, chat, config, files, links, mail_profiles, media, names, net, progress, queue, reader, state
+from . import book_library, browser, chat, config, files, links, mail_profiles, media, names, net, progress, queue, reader, state
 from .util import clean_filename, duration_text, host_of, human_size, tr, unlinked
 
 log = logging.getLogger("michiflin")
@@ -225,19 +225,45 @@ def file_card(chat_id: int, info: files.FileInfo, locale: str) -> None:
     chat.text(chat_id, "\n".join(lines))
 
 
+def _guard_message(exc: Exception, locale: str) -> str:
+    if str(exc) == "source_restricted":
+        return tr(locale, "⛔ Ese archivo de Internet Archive no es público confirmado (puede ser de préstamo o restringido); no se descargó.",
+                  "⛔ That Internet Archive file is not confirmed public (it may be a loan or restricted item); it was not downloaded.")
+    return tr(locale, "⚠️ No pude confirmar que ese archivo de Internet Archive sea público ahora mismo; no se descargó. Prueba más tarde.",
+              "⚠️ I could not confirm that Internet Archive file is public right now; it was not downloaded. Try later.")
+
+
 def enqueue_download(chat_id: int, url: str, locale: str, *, book_title: str = "", book_format: str = "") -> None:
     try:
-        net.validate_public_url(url)
+        url = net.validate_public_url(url)
     except ValueError as exc:
         chat.text(chat_id, url_error(exc, locale))
+        return
+    # Anti-loan guard on the real route, whatever the URL source: signed
+    # catalogue token, legacy mini-app build or a generic chat link. The
+    # same checked-cache guards the probe and every redirect target.
+    checked: dict = {}
+    guard = lambda target: book_library.guard_download_url(target, checked)
+    try:
+        url = guard(url)
+    except book_library.BookError as exc:
+        chat.text(chat_id, _guard_message(exc, locale))
         return
     if not book_title and _is_media_host(url) and media.available():
         enqueue_media(chat_id, url, "video", int(state.setting("video_height")), locale)
         return
     try:
-        info = files.probe(url)
+        info = files.probe(url, url_guard=guard)
+        info.final_url = guard(info.final_url)
+    except book_library.BookError as exc:
+        chat.text(chat_id, _guard_message(exc, locale))
+        return
     except Exception as exc:
         chat.text(chat_id, url_error(exc, locale))
+        return
+    if book_title and info.kind in {"pdf", "epub", "txt"} and info.kind != book_format:
+        chat.text(chat_id, tr(locale, "⚠️ El archivo recibido no coincide con el formato del catálogo; no se descargó. Busca el libro otra vez.",
+                              "⚠️ The file received does not match the catalogue format; it was not downloaded. Search for the book again."))
         return
     if info.kind == "html":
         if not book_title and media.available() and media.supported(url):

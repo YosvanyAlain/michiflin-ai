@@ -3214,7 +3214,7 @@ async function runAction(kind, url, quality = 0, outputFormat = "", delivery = "
   deliveryPending.add(pendingKey);
   try {
     const before = new Set(cache.jobs.map((job) => job.id));
-    const bookArgs = book ? { book_title: book.title, book_format: book.format } : {};
+    const bookArgs = book ? { book_title: book.title, book_format: book.format, ...(book.token ? { book_token: book.token } : {}) } : {};
     const reply = await bridge.call("action", { ...bookArgs, kind, url, quality, delivery, audio_format: kind === "audio" ? outputFormat : "", video_format: kind === "video" ? outputFormat : "" });
     if (reply.jobs) setJobs(reply.jobs);
     const added = (reply.jobs || []).find((job) => !before.has(job.id));

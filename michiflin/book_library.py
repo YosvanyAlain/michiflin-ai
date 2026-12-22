@@ -852,10 +852,7 @@ def _archive_restricted(data: dict) -> bool:
     return False
 
 
-def archive_download(identifier: str, *, filename: str | None = None, expected_title: str = '',
-                     expected_authors: list | None = None, anonymous: bool = False) -> list[dict]:
-    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,160}', identifier) or identifier in {'.', '..'}:
-        raise BookError('identifier')
+def _archive_metadata(identifier: str, *, anonymous: bool = False) -> dict:
     with _archive_gate:
         # Open Library, Archive and web candidates share this endpoint. Once
         # it returns 429, stop queued metadata requests as well as refreshes;
@@ -864,10 +861,23 @@ def archive_download(identifier: str, *, filename: str | None = None, expected_t
             raise BookError(reason)
         try:
             url = 'https://archive.org/metadata/' + quote(identifier, safe='')
-            data = _json(url, anonymous=True) if anonymous else _json(url)
+            return _json(url, anonymous=True) if anonymous else _json(url)
         except Exception as exc:
             _pause_after_http('archive', exc, frozenset({429}))
             raise
+
+
+def _archive_file_private(file: dict) -> bool:
+    raw = file.get('private', '')
+    return raw is True or str(raw).strip().lower() in {'true', '1', 'yes', 'on'} or (
+        isinstance(raw, list) and any(str(v).strip().lower() in {'true', '1', 'yes', 'on'} for v in raw))
+
+
+def archive_download(identifier: str, *, filename: str | None = None, expected_title: str = '',
+                     expected_authors: list | None = None, anonymous: bool = False) -> list[dict]:
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,160}', identifier) or identifier in {'.', '..'}:
+        raise BookError('identifier')
+    data = _archive_metadata(identifier, anonymous=anonymous)
     metadata = data.get('metadata', {})
     # A file list with missing item metadata is not enough to confirm that
     # this is a publicly readable text item. Fail closed on malformed data.
@@ -882,8 +892,7 @@ def archive_download(identifier: str, *, filename: str | None = None, expected_t
         if not isinstance(file, dict):
             continue
         name = str(file.get('name', ''))
-        raw_private = file.get('private', '')
-        private = raw_private is True or str(raw_private).strip().lower() in {'true', '1', 'yes', 'on'} or (isinstance(raw_private, list) and any(str(v).strip().lower() in {'true', '1', 'yes', 'on'} for v in raw_private))
+        private = _archive_file_private(file)
         if (private or not name or '\\' in name or any(part in {'', '.', '..'} for part in name.split('/'))
                 or re.search(r'[\x00-\x1f\x7f]', name) or (filename is None and '/' in name)):
             continue
@@ -945,11 +954,36 @@ def archive_download(identifier: str, *, filename: str | None = None, expected_t
     return sorted(picked, key=lambda item: (order[item['format']], item['url']))
 
 
+def guard_download_url(url: str, checked: dict[tuple[str, str], str] | None = None) -> str:
+    """Anti-loan guard for the real download route, whatever the URL source.
+
+    Every file download (catalogue token, legacy mini-app, generic chat
+    link, persisted queue job) passes through here before bytes are
+    fetched, and again on each redirect target. Archive files are only
+    allowed when current metadata confirms a public, unrestricted text
+    item with exactly that file; the canonical public URL is returned.
+    Non-Archive URLs (Gutenberg, Standard Ebooks, arXiv, ...) pass
+    unchanged. Metadata failures fail closed with a stable code instead
+    of letting an unverifiable Archive file through.
+    """
+    try:
+        return _guard_archive_url(url, {} if checked is None else checked)
+    except BookError:
+        raise
+    except Exception as exc:
+        raise BookError(failure_code(exc)) from None
+
+
 def _guard_archive_url(url: str, checked: dict[tuple[str, str], str], *, anonymous: bool = False) -> str:
     parsed = urlsplit(url)
     host = (parsed.hostname or '').lower().rstrip('.')
     if host != 'archive.org' and not host.endswith('.archive.org'):
         return url
+    # Reader/loan surfaces serve page images and OCR of restricted items
+    # without naming a downloadable file, so no metadata check can clear
+    # them. Public books are fetched through /download/ instead.
+    if re.match(r'(?i)/(?:stream|embed|BookReader)/|/services/loans(?:/|$)', parsed.path):
+        raise BookError('source_restricted')
     reference = _archive_reference(url)
     if not reference:
         if re.search(r'(?i)(?:/download/|/items/|\.(?:txt|epub|pdf)(?:$|/))', parsed.path):
@@ -960,16 +994,33 @@ def _guard_archive_url(url: str, checked: dict[tuple[str, str], str], *, anonymo
         return url
     key = (identifier, filename)
     if key not in checked:
-        downloads = (archive_download(identifier, filename=filename, anonymous=True) if anonymous
-                     else archive_download(identifier, filename=filename))
-        if not downloads:
+        # Anti-loan semantics, not catalogue quality: any file the item
+        # metadata lists as public (not private, not encrypted) on an
+        # unrestricted item may download, book or not, any size. A loan
+        # or restricted item, a private/encrypted file, or a file the
+        # metadata does not name at all fails closed.
+        data = _archive_metadata(identifier, anonymous=anonymous)
+        metadata = data.get('metadata', {})
+        if (not isinstance(metadata, dict) or not metadata or _archive_restricted(data)
+                or (metadata.get('identifier') and metadata['identifier'] != identifier)):
             raise BookError('source_restricted')
-        canonical = downloads[0]['url']
-        canonical_ref = _archive_reference(canonical)
-        if not canonical_ref:
+        names = []
+        for file in data.get('files', [])[:1000]:
+            if not isinstance(file, dict):
+                continue
+            name = str(file.get('name', ''))
+            if name not in {filename, filename.replace('+', ' ')}:
+                continue
+            if (_archive_file_private(file) or 'encrypt' in str(file.get('format', '')).lower()
+                    or name.lower().endswith(('.lcp', '.acsm'))):
+                raise BookError('source_restricted')
+            names.append(name)
+        if len(set(names)) != 1:
             raise BookError('source_restricted')
+        canonical = ('https://archive.org/download/' + quote(identifier, safe='')
+                     + '/' + quote(names[0], safe='/'))
         checked[key] = canonical
-        checked[canonical_ref] = canonical
+        checked[(identifier, names[0])] = canonical
     canonical = checked[key]
     actual = _archive_reference(canonical)
     return canonical if actual and actual[1] != filename else url

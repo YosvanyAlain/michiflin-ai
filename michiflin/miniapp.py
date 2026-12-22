@@ -30,7 +30,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from . import __version__, access, admin, agent, ai, answer_inline, app_compat, app_package, browser, chat, commands, config, delivery, extras, facebook_account, filekit, filekit_api, handover, identity_guard, images, links, maintenance, mail_profiles, media, music, perf, queue, rate_store, reader, smart_agent, state, tiktok_account, tools, usage, weather_home, web, web_vault, youtube_account
+from . import __version__, access, admin, agent, ai, answer_inline, app_compat, app_package, book_tokens, browser, chat, commands, config, delivery, extras, facebook_account, filekit, filekit_api, handover, identity_guard, images, links, maintenance, mail_profiles, media, music, perf, queue, rate_store, reader, smart_agent, state, tiktok_account, tools, usage, weather_home, web, web_vault, youtube_account
 from .util import clean_filename, compact, human_size, tr
 
 log = logging.getLogger("michiflin")
@@ -1182,10 +1182,15 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
         actual_args.pop("_app_instance_id", None)
         actual_args.pop("_filekit_build", None)  # envelope policy is server-verified, never from the app
         actual_args.pop("_book_scope", None)  # never trust a client-supplied pagination identity
-        if op == "books":
+        actual_args.pop("_book_build", None)  # legacy book-download policy is server-verified too
+        if op in {"books", "action"}:
+            # One binding for pagination and for signed book-download
+            # tokens: a token is spendable only by this instance, sender,
+            # chat, epoch, build and access session.
             binding = [instance_id, admitted_entry.get("chat"), address, admitted_entry.get("epoch"),
                        admitted_entry.get("build"), admitted_entry.get("access_session")]
             actual_args["_book_scope"] = hashlib.sha256(json.dumps(binding, ensure_ascii=True).encode()).hexdigest()
+            actual_args["_book_build"] = filekit_build_class(admitted_entry)
         if op in OFFICIAL_ACCOUNT_OPS and not _official_private(instance_id, admitted_entry):
             # Account codes, temporary QR images and results must never reach
             # a group, unencrypted chat or a changed recipient/grant.
@@ -2486,7 +2491,7 @@ def op_action(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             reason = tr(locale, "Ese video no tiene subtítulos.", "That video has no subtitles.") if str(exc) == "no_subtitles" else media.describe_error(str(exc), locale)
             raise AppError(reason.replace("⚠️ ", ""))
         return {"title": title, "text": text[:200_000]}
-    if kind not in ACTIONS or not url:
+    if kind not in ACTIONS or (not url and args.get("book_token") is None):
         raise AppError(tr(locale, "Acción no válida.", "Invalid action."))
     if quality and ((kind == "audio" and quality not in media.AUDIO_RATES) or
                     (kind == "video" and quality not in media.VIDEO_HEIGHTS)):
@@ -2497,11 +2502,39 @@ def op_action(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             (video_format and (kind != "video" or video_format not in {"mp4", "mkv", "webm"}))):
         raise AppError(tr(locale, "Formato no válido.", "Invalid format."))
     book_title, book_format = args.get("book_title"), args.get("book_format")
-    is_book = book_title is not None or book_format is not None
-    if is_book and (kind != "download" or not isinstance(book_title, str) or
-                    not book_title.strip() or len(book_title) > 2000 or not isinstance(book_format, str) or book_format not in {"pdf", "epub", "txt"}):
+    book_token = args.get("book_token")
+    is_book = book_title is not None or book_format is not None or book_token is not None
+    if is_book and kind != "download":
         raise AppError(tr(locale, "Libro no válido.", "Invalid book."))
-    if is_book:
+    if book_token is not None:
+        # Signed catalogue token: URL, title and format come from the
+        # server-issued claims; client-declared url/book_title/book_format
+        # are ignored entirely. Redemption is single-use and bound to this
+        # instance/sender scope, and enqueue_download revalidates the
+        # Archive loan guard on the claimed URL.
+        try:
+            claims = book_tokens.redeem(book_token, str(args.get("_book_scope") or ""))
+        except book_tokens.BookTokenError as exc:
+            if exc.code == "expired":
+                raise AppError(tr(locale, "⌛ Ese enlace de descarga caducó. Busca el libro otra vez para obtener uno nuevo.",
+                                  "⌛ That download link expired. Search for the book again to get a fresh one.")) from None
+            raise AppError(tr(locale, "Ese enlace de descarga ya no es válido. Busca el libro otra vez.",
+                              "That download link is no longer valid. Search for the book again.")) from None
+        url, book_title, book_format = claims["url"], claims["title"], claims["fmt"]
+        operation = lambda: web.enqueue_download(chat_id, url, locale, book_title=book_title, book_format=book_format)
+    elif is_book:
+        # Legacy self-declared book download: only the registered previous
+        # build (which cannot present tokens) may use it, and only while
+        # that build stays admitted; retiring it retires this path. The
+        # Archive loan guard in enqueue_download/queue still applies, so
+        # legacy never bypasses the anti-loan check. The current build
+        # must present a token.
+        if args.get("_book_build") != "previous":
+            raise AppError(tr(locale, "Busca el libro otra vez para descargar con un enlace válido.",
+                              "Search for the book again to download with a valid link."))
+        if (not isinstance(book_title, str) or not book_title.strip() or len(book_title) > 2000
+                or not isinstance(book_format, str) or book_format not in {"pdf", "epub", "txt"}):
+            raise AppError(tr(locale, "Libro no válido.", "Invalid book."))
         operation = lambda: web.enqueue_download(chat_id, url, locale, book_title=book_title, book_format=book_format)
     elif kind == "audio" and audio_format:
         operation = lambda: web.enqueue_media(chat_id, url, kind, quality or int(state.setting("audio_kbps")), locale, audio_format)
@@ -2957,6 +2990,36 @@ def op_youtube_thumbs(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         raise AppError(tr(locale, "Miniaturas no disponibles.", "Thumbnails unavailable.")) from None
 
 
+def _issue_book_tokens(result: Any, scope: str) -> Any:
+    """Attach a fresh signed download token to each catalogue file.
+
+    Copies instead of mutating: search results may come from a cache
+    shared across users, and a token is bound to this instance/sender
+    scope. Files whose URL/format cannot be tokenized are dropped from
+    the offer rather than sent as self-declared downloads. The previous
+    build ignores the extra field and keeps its legacy path.
+    """
+    if not isinstance(result, dict) or not isinstance(result.get("books"), list):
+        return result
+    books = []
+    for book in result["books"]:
+        if not isinstance(book, dict):
+            books.append(book)
+            continue
+        downloads = []
+        for item in book.get("downloads") or []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                token = book_tokens.issue(scope, item.get("url"), item.get("format"),
+                                          book.get("title"))
+            except book_tokens.BookTokenError:
+                continue
+            downloads.append({"format": item["format"], "url": item["url"], "token": token})
+        books.append({**book, "downloads": downloads})
+    return {**result, "books": books}
+
+
 @op("books")
 def op_books(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     from . import book_legacy, book_library, public_media
@@ -2967,9 +3030,13 @@ def op_books(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             source, query = str(args.get("source") or "gutenberg"), _clean(args.get("q"))[:200]
             page, language = args.get("page", 1), str(args.get("language") or "")[:5]
             if scope:
-                return book_legacy.search(scope, source, query, page, language, locale=locale)
+                return _issue_book_tokens(
+                    book_legacy.search(scope, source, query, page, language, locale=locale), scope)
             return book_library.search(source, query, page, language, locale=locale)
         if action == "archive_files":
+            # Only the previous build asks this (the current one receives
+            # files inline from search). No title is known here, so no
+            # token is issued; legacy downloads still pass the loan guard.
             return {"downloads": book_library.archive_download(str(args.get("id") or ""))}
         if action == "cover":
             return {"data": public_media.image_data(str(args.get("url") or ""), "low", cover=True)}

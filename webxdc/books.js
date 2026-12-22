@@ -147,7 +147,9 @@ window.BookShelf = (() => {
   const safeURL = (value) => {
     try {
       const u = new URL(value);
-      return /^https?:$/.test(u.protocol) ? u.href : "";
+      return u.protocol === "https:" && !u.username && !u.password
+        ? u.href
+        : "";
     } catch (_) {
       return "";
     }
@@ -246,7 +248,12 @@ window.BookShelf = (() => {
       const downloads = (
         Array.isArray(book.downloads) ? book.downloads : []
       ).filter(
-        (x) => x && ["pdf", "epub", "txt"].includes(x.format) && safeURL(x.url),
+        (x) =>
+          x &&
+          ["pdf", "epub", "txt"].includes(x.format) &&
+          safeURL(x.url) &&
+          typeof x.token === "string" &&
+          /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(x.token),
       );
       if (!downloads.length) return;
       seen.add(book.id);
@@ -271,6 +278,7 @@ window.BookShelf = (() => {
                 runAction("download", file.url, 0, "", "chat", {
                   title: book.title,
                   format: file.format,
+                  token: file.token,
                 });
             },
           },
@@ -291,6 +299,7 @@ window.BookShelf = (() => {
                   runAction("download", file.url, 0, "", "link", {
                     title: book.title,
                     format: file.format,
+                    token: file.token,
                   });
               },
             },

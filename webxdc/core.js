@@ -599,7 +599,7 @@ const bridge = {
       return { id: null, promise, error };
     }
     const pending = this.pending();
-    pending[id] = { op, ctx, quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, p: size <= RESENDABLE && !["admin", "owner_only", "invitacion", "feedback", "community", "notas"].includes(op) ? payload : null };
+    pending[id] = { op, ctx, quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, p: size <= RESENDABLE && !["admin", "owner_only", "invitacion", "feedback", "community", "notas"].includes(op) && !(op === "action" && args && args.book_token) ? payload : null };
     // Never send a potentially chargeable operation if the app cannot retain
     // even its minimal tracking metadata for a later response or reopen.
     if (!this.save(pending, false)) {

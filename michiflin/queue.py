@@ -22,7 +22,7 @@ from urllib.parse import quote
 from typing import Any, BinaryIO, Callable
 
 from . import transfer_limits
-from . import access, admin, chat, config, files, identity_guard, media, names, progress, state, usage, mail_profiles
+from . import access, admin, book_library, chat, config, files, identity_guard, media, names, progress, state, usage, mail_profiles
 from . import delivery as delivery_adapter
 from .config import MIB
 from .util import clean_filename, duration_text, human_size, local_time, tr
@@ -855,6 +855,17 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
             update(job, range_unverified=True)
 
     if job["kind"] == "file":
+        # Revalidate before downloading (and before delivering a retained
+        # copy): a persisted or legacy job must not fetch or hand over an
+        # Archive loan/restricted file that enqueue-time checks never saw
+        # or that stopped being public while it waited. Non-Archive and
+        # local filekit jobs are unaffected.
+        checked: dict = {}
+        guard = lambda target: book_library.guard_download_url(target, checked)
+        if not job.get("filekit_local") and job.get("url"):
+            guarded = guard(str(job["url"]))
+            if guarded != job["url"]:
+                update(job, url=guarded)
         source = candidate or (work / "download.bin")
         if source.is_symlink() or (source.exists() and not source.is_file()):
             update(job, status="queued", hold=True, error="source_preservation")
@@ -868,7 +879,7 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
                 update(job, range_unverified=False)
             with media.bounded_download(maximum):
                 files.download(job["url"], source, int(job.get("size_est") or 0), bool(job.get("resumable")), progress,
-                               interrupted, maximum, integrity, config.MIN_FREE_DISK_BYTES)
+                               interrupted, maximum, integrity, config.MIN_FREE_DISK_BYTES, url_guard=guard)
             # Only a completed download gets this marker; partial range downloads
             # continue to use the existing resumable path instead.
             update(job, source_complete=source.name, source_complete_size=source.stat().st_size, source_complete_sha="")
@@ -1038,7 +1049,7 @@ def _prepare_loop() -> None:
                     _interrupted_preparation(job)
                     continue
                 text = str(exc)
-                known = {"too_large", "disk_full", "network", "source_preservation", "source_changed", "range_invalid", "bot_check", "private", "unavailable", "geo", "media_error", "pack_error", "vault", "isolation_unavailable", "proxy_unavailable", "proxy_invalid", "http_forbidden", "rate_limited", "format_unavailable", "ffmpeg_missing", "javascript_missing"}
+                known = {"too_large", "disk_full", "network", "source_preservation", "source_changed", "range_invalid", "bot_check", "private", "unavailable", "geo", "media_error", "pack_error", "vault", "isolation_unavailable", "proxy_unavailable", "proxy_invalid", "http_forbidden", "rate_limited", "format_unavailable", "ffmpeg_missing", "javascript_missing", "source_restricted", "source_unavailable", "source_rate_limited"}
                 code = text if text in known or re.fullmatch(r"http_\d{3}", text) else exc.__class__.__name__
                 # Provider exceptions can include signed URLs or credentials.
                 log.warning("job %s failed: %s", job["id"], code)
@@ -1110,6 +1121,12 @@ def _error_text(code: str, locale: str) -> str:
         return tr(locale, "no se pudo dividir en partes", "splitting into parts failed")
     if code == "network":
         return tr(locale, "la conexión falló repetidamente", "the connection failed repeatedly")
+    if code == "source_restricted":
+        return tr(locale, "ese archivo de Internet Archive no es público confirmado (préstamo o restringido); no se descargó",
+                  "that Internet Archive file is not confirmed public (loan or restricted); it was not downloaded")
+    if code in {"source_unavailable", "source_rate_limited"}:
+        return tr(locale, "no se pudo confirmar que el archivo de Internet Archive sea público; no se descargó, reintenta más tarde",
+                  "the Internet Archive file could not be confirmed public; it was not downloaded, retry later")
     return tr(locale, f"error interno ({code})", f"internal error ({code})")
 
 

@@ -727,7 +727,7 @@ class SafetyTests(unittest.TestCase):
                              name="f.txt", ext="txt", mime="text/plain")
         job.update(status="queued", sha=hashlib.sha256(content).hexdigest(), sent=1, todo=[])
         state.data["jobs"][job["id"]] = job
-        def download(_url, path, *_args):
+        def download(_url, path, *_args, **_kwargs):
             path.write_bytes(content)
         with mock.patch.object(files, "download", side_effect=download):
             queue._prepare(job)

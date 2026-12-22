@@ -229,9 +229,17 @@ def _retain_gateway(response: requests.Response, gateway: egress.EgressProxy, st
 
 
 def request(method: str, url: str, proxy: bool = False, *, follow_redirects: bool = True,
-            anonymous: bool = False, **kwargs: Any) -> requests.Response:
-    """Use a DNS-pinning gateway; optionally avoid all stored credentials/cookies."""
+            anonymous: bool = False, url_guard: Any = None, **kwargs: Any) -> requests.Response:
+    """Use a DNS-pinning gateway; optionally avoid all stored credentials/cookies.
+
+    ``url_guard`` (download routes only) vets the initial URL and every
+    redirect target before it is fetched and may return a canonical
+    replacement; a guard rejection propagates and no bytes are requested
+    from the rejected target.
+    """
     current = validate_public_url(url)
+    if url_guard is not None:
+        current = validate_public_url(url_guard(current))
     kwargs["allow_redirects"] = False
     kwargs.setdefault("timeout", (15, 45))
     owned = requests.Session() if anonymous else None
@@ -263,6 +271,8 @@ def request(method: str, url: str, proxy: bool = False, *, follow_redirects: boo
             response.close()
             gateway.close()
             current = validate_public_url(urljoin(current, target))
+            if url_guard is not None:
+                current = validate_public_url(url_guard(current))
             if status == 303:
                 method = "GET"
         raise ValueError("redirects")

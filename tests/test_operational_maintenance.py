@@ -420,7 +420,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
         job = self.new_job(resumable=False)
         original_link = os.link
         toggled = []
-        def source_download(_url, target, *_args):
+        def source_download(_url, target, *_args, **_kwargs):
             target.write_bytes(payload)
             return len(payload)
         def link_then_pause(source, destination):
@@ -761,7 +761,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
     def test_source_hash_is_committed_before_packing_can_be_interrupted(self):
         payload = b"verified complete source"
         job = self.new_job()
-        def download(_url, target, *_args):
+        def download(_url, target, *_args, **_kwargs):
             target.write_bytes(payload)
         with mock.patch.object(files, "download", side_effect=download), \
              mock.patch.object(queue, "_split", side_effect=InterruptedError()):

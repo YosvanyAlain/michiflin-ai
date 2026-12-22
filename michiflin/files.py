@@ -305,11 +305,11 @@ def _disposition_name(header: str) -> str:
     return name.strip().strip('"')
 
 
-def probe(url: str, *, stop_on_block: bool = False) -> FileInfo:
+def probe(url: str, *, stop_on_block: bool = False, url_guard: Callable[[str], str] | None = None) -> FileInfo:
     """Fetch initial bytes; cautious web routing stops instead of retrying restrictions."""
     resolved, source = resolve(url, stop_on_block=stop_on_block)
     response = net.fetch(resolved, stream=True, headers={"Range": "bytes=0-65535", "Accept-Encoding": "identity"},
-                         timeout=(15, 40), retry_blocked=not stop_on_block)
+                         timeout=(15, 40), retry_blocked=not stop_on_block, url_guard=url_guard)
     try:
         _check_probe_response(response, stop_on_block)
         if response.status_code >= 400:
@@ -432,7 +432,8 @@ def _load_resume_metadata(target: Path, url: str) -> dict[str, str] | None:
 
 def download(url: str, target: Path, size: int, resumable: bool, progress: Callable[[int], None] | None = None,
              stop: Callable[[], bool] | None = None, max_bytes: int = 0,
-             integrity: Callable[[str], None] | None = None, min_free_bytes: int = 0) -> int:
+             integrity: Callable[[str], None] | None = None, min_free_bytes: int = 0,
+             url_guard: Callable[[str], str] | None = None) -> int:
     """Download with guarded HTTP Range resumption; return the final byte count.
 
     Strong ETags are saved before writing and used with If-Range. Legacy or
@@ -467,7 +468,7 @@ def download(url: str, target: Path, size: int, resumable: bool, progress: Calla
             target.unlink()
             done, metadata = 0, None
         try:
-            response = net.fetch(url, stream=True, headers=headers, timeout=(20, 90))
+            response = net.fetch(url, stream=True, headers=headers, timeout=(20, 90), url_guard=url_guard)
             try:
                 if stop and stop():
                     raise InterruptedError()
