@@ -4,7 +4,6 @@ These tests use the simulated WebXDC bridge, not a real account or mail delivery
 """
 from __future__ import annotations
 
-import re
 
 import pytest
 

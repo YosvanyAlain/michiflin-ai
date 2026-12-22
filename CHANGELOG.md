@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.2.14 (2026-12-03)
+
+- Reorganized bilingual help, verified destinations and updated Help Group and offline-tool descriptions.
+- More consistent settings labels, accessible onboarding and role-aware interface controls.
+- Expanded controlled interface regression coverage without destructive production actions.
+- Administrative restart now uses the normal drain, flush and save path instead of a hard process exit.
+- CI discovers current tests automatically across its existing matrix; stale test paths and static-check blockers are corrected.
+
 ## 6.2.1 (2026-12-05)
 
 - **Unlimited daily downloads per user with shared host-saturation caps:** Removed the `1024 MB` daily per-user download quota in production (`USER_DAILY_MB=0` in `michiflin.yml` and `config.py`). Reinforced shared host limits across all concurrent users so simultaneous downloads/uploads cannot exhaust the host: `MAX_FILE_MB=1024`, `MAX_QUEUE_MB=4096`, `MAX_FILEKIT_MB=2048` (new global reservation-tracked File Kit cap in `michiflin/filekit.py`), and `MIN_FREE_DISK_MB=2048`.

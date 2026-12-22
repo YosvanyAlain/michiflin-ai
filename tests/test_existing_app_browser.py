@@ -1,8 +1,6 @@
 """End-to-end checks of the updated library UI and its isolated backend."""
 from __future__ import annotations
 
-import hashlib
-from unittest import mock
 
 import pytest
 import requests

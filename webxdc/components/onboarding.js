@@ -8,8 +8,8 @@ var TOUR_STEPS = [
   {
     icon: "apps",
     tone: "info",
-    es: ["Bienvenido a Michiflin AI", "Tu asistente privado dentro de Delta Chat. Tus conversaciones, libros y ajustes locales se guardan únicamente en este dispositivo. La campana arriba muestra avisos sin leer."],
-    en: ["Welcome to Michiflin AI", "Your private assistant inside Delta Chat. Your conversations, books and local settings stay strictly on this device. The bell at the top marks unread notices."],
+    es: ["Bienvenido a Michiflin AI", "Tu asistente privado dentro de Delta Chat. Las consultas se envían al bot y a los servicios elegidos; los archivos llegan al chat. Los ajustes locales pertenecen a esta instalación. La campana arriba muestra avisos sin leer."],
+    en: ["Welcome to Michiflin AI", "Your private assistant inside Delta Chat. Requests are sent to the bot and selected services; files arrive in the chat. Local settings belong to this installation. The bell at the top marks unread notices."],
   },
   {
     icon: "ai",
@@ -26,8 +26,8 @@ var TOUR_STEPS = [
   {
     icon: "book",
     tone: "book",
-    es: ["Biblioteca PDF, Comunidad y Utilidades", "Descarga libros libres en PDF (o EPUB/TXT) como archivos para abrir con otra aplicación, usa 12 utilidades sin conexión y entra si deseas a la Comunidad privada por alias (cero correos visibles)."],
-    en: ["PDF Library, Community & Utilities", "Download open books as PDF (or EPUB/TXT) as files for an external reader, use 12 offline utilities, and optionally join the alias-only private Community (no emails visible)."],
+    es: ["Biblioteca, Grupo de Ayuda y Utilidades", "Descarga libros libres en PDF (o EPUB/TXT) como archivos para abrir con otra aplicación, usa 12 utilidades sin conexión y entra si deseas al Grupo de Ayuda con un nombre visible (cero correos visibles)."],
+    en: ["Library, Help Group & Utilities", "Download open books as PDF (or EPUB/TXT) as files for an external reader, use 12 offline utilities, and optionally join Help Group with a display name (no emails visible)."],
   },
   {
     icon: "settings",
@@ -64,12 +64,12 @@ function onboarding(force = false) {
   const draw = () => {
     const item = TOUR_STEPS[step], last = step === TOUR_STEPS.length - 1;
     const [heading, copy] = es ? item.es : item.en;
-    const dots = h("div", { class: "tour-dots", role: "tablist", "aria-label": es ? "Pasos del tour" : "Tour steps" },
+    const dots = h("div", { class: "tour-dots", role: "group", "aria-label": es ? "Pasos del tour" : "Tour steps" },
       TOUR_STEPS.map((_, idx) => h("button", {
         type: "button",
         class: "tour-dot" + (idx === step ? " active" : ""),
         "aria-label": `${idx + 1} / ${TOUR_STEPS.length}`,
-        "aria-selected": idx === step ? "true" : "false",
+        "aria-current": idx === step ? "step" : null,
         onclick: () => goStep(idx),
       })));
     const panel = h("div", { class: "tour-stage" },

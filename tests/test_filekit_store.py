@@ -2,9 +2,7 @@
 import contextlib
 import functools
 import http.server
-import os
 import threading
-import unittest
 from pathlib import Path
 
 try:

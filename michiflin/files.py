@@ -20,7 +20,7 @@ import requests
 
 from . import net
 from .config import MIB
-from .util import clean_filename, compact, tr
+from .util import clean_filename, tr
 
 # (signature check, extension, mime, Spanish description, English description)
 KINDS: dict[str, tuple[str, str, str]] = {

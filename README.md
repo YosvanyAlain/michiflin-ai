@@ -14,18 +14,15 @@
   <a href="docs/COMMUNITY.md"><b>Community</b></a> ·
   <a href="docs/AI_PROVIDERS.md"><b>AI providers</b></a> ·
   <a href="docs/MIGRATION.md"><b>Hosting &amp; migration</b></a> ·
-  <a href="CHANGELOG.md"><b>Changelog (v6.2.0)</b></a> ·
+  <a href="CHANGELOG.md"><b>Changelog (v6.2.14)</b></a> ·
   <a href="README.es.md"><b>Español</b></a>
 </p>
 
-## Highlights (`v6.2.0`)
+## Highlights (`v6.2.14`)
 
-- **Private mini app & direct-chat focus.** The bot focuses strictly on encrypted 1:1 chats and its WebXDC mini app: it stops answering in public groups (`GROUP_PUBLIC_TOOLS=0`) and silently leaves if added (`AUTO_LEAVE_GROUPS=1`). Multi-relay Delta Chat 2.62+ accounts rotating across multiple addresses stay seamlessly bound via verified OpenPGP fingerprint. Legacy mini apps are hard-blocked once a newer release is delivered.
-- **Private Community & Feedback (alias-only, zero emails).** Accessible straight from the dedicated **Community** card on **Home**, featuring monochrome SVG icons, monogram avatars, and a sticky mobile composer:
-  - Fixed centered room bar: **`Notices`** (`#anuncios`, read-only default), **`General`** (open chat), and **`Guides`** (`#ayuda`, read-only default).
-  - Pull-only architecture: zero notifications unless you open it. True **hard-delete** (zero *"Message deleted"* stubs), per-message burn timers (`15m` / `1h` / `24h`), polls, reactions, replies, temporary ≤ 64 KB EXIF-stripped images (purged after 4 h, excluded from backups), and `Admin` / `Mod` controls.
-  - **Feedback tickets (`#FB-NNN`):** regular users submit categorized private tickets; administrators see a dedicated category- and status-filtered card inbox without a self-submit form. See [Community & Feedback guide](docs/COMMUNITY.md).
-- **Built-in offline Library & reader.** Searches 8 open catalogues (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books and Wikisource) with **PDF prioritized by default** (plus EPUB/TXT). Saved books open offline directly inside the mini app: PDF.js reader with zoom, Light/Sepia/Night tones and search; safe paginated EPUB; TXT with typography, bookmarks, progress tracking and local read-aloud.
+- **Private mini app & direct-chat focus.** The bot focuses strictly on encrypted 1:1 chats and its WebXDC mini app: it stops answering in public groups (`GROUP_PUBLIC_TOOLS=0`) and silently leaves if added (`AUTO_LEAVE_GROUPS=1`). Address changes using the same verified identity can retain access; a new identity must complete admission. Retired miniapp builds can require a fresh /app request; local data is not automatically migrated.
+- **Help Group and private Feedback.** Open **Home → Help Group** for one shared conversation, with an editable display name, avatar and color. Replies, reactions, search and attachments up to **256 KB** are supported. Group posts are visible to participants. Feedback uses separate private tickets, with a dedicated administrator inbox. See the [Help Group and Feedback guide](docs/COMMUNITY.md).
+- **Book file library.** Search the available public catalogues and request supported **PDF**, **EPUB** or **TXT** files in the chat. Open them with a compatible application on your device. Historical saved originals remain accessible; the retired in-app ebook reader and device importer are not restored.
 - **First-run tour, What's new & modular WebXDC.** Includes a guided first-run tour, a searchable Help center, and a bilingual version changelog. Frontend source is organized cleanly under `webxdc/` (`core.js`, `app.js`, `i18n/{es,en,index}.js`, `components/`, `views/`, `styles/`).
 - **An agent that needs no AI.** In the no-model-quota agent, write normally or paste a link; the agent searches, reads the sources and builds the answer from them, with cited sentences, plus calculator, weather, rates, translation and summaries. Optional local GGUF (`Qwen 3.5 4B`) runs in bounded CPU test sessions.
 - **One agent, two modes.** The same agent offers a no-model-quota mode and an optional AI/API mode. The latter can select an exact model or automatic routing, plan up to four steps with public tools, and handle supported attachments. AI/provider quotas may apply; it does not log in, send messages or execute code on its own.
@@ -34,9 +31,9 @@
 - **Light web browsing.** Pages arrive as compact text with tappable links; PDF and screenshots are available on request. Standard web search uses the official keyless You.com MCP service, with a local margin of 90 attempts per day; the provider can impose other limits. Advanced search uses a separately configured API that may incur charges, without automatic fallback to standard. News, video and Wikipedia use their own sources.
 - **Downloads for email-based data plans.** Videos, audio and files are split into parts: 10 MB by default for `@nauta.cu`, 20 MB for other addresses, with an automatic smaller-part retry if the provider explicitly rejects the size before any part is delivered. Media links use yt-dlp's extractors for many sites beyond YouTube, plus direct file links; support varies by source, and DRM/private content is not promised. Media parts are playable segments; other files are numbered parts with a checksum. Provider-specific profiles can set stricter verified limits. Downloaded `.xdc` files arrive as mini apps that open in the chat.
 - **Shared fairly, by private invitation.** An operator can enable automatic admission after a completed, directly verified SecureJoin; no individual approval is then needed. Guests are ordinary users, not administrators. Downloads take turns by person and by job, with capacity and disk safeguards. Old access and usage records do not themselves grant access.
-- **File kit and parts joining.** Organize copies, select by folder and preview bulk renames with undo. The integrated joiner handles raw parts and compatible media segments, verifying only when fingerprints are available. The temporary server can stream raw joins and list and selectively extract compatible RAR files. [Limits and privacy](docs/FILE_KIT.md).
-- **Useful without AI.** Translation (up to 4,500 characters, external provider limits apply), unit conversion, local time, Open-Meteo weather and forecast, headlines, informal exchange rates and a calculator. elTOQUE rates and history use its authorized API. Converted values and illustrative scenarios are clearly labelled as Michiflin calculations; permission for derivatives has not been confirmed. The operator can disable them, and no scraping fallback is used.
-- **Privacy and access.** Owner-only is the safe default; invitation admission is an explicit operator choice. A private invitation is a bearer capability, so anyone who receives it may share it further. The owner and configured backup administrator retain the sensitive controls. Notes and workspaces are separated by person; metadata, queued links and temporary files can be retained. AI providers receive requests under their own terms. Do not include passwords or private keys.
+- **Server File Kit and parts joining.** Use the temporary server workspace to organize copies, join compatible parts and selectively extract supported archives. Review bulk operations before confirming them. [File Kit documentation](docs/FILE_KIT.md).
+- **Useful without AI.** Translation, conversion, time, weather, news and calculation tools contact the bot. Twelve local utilities work without sending their input to the bot. Exchange-rate views distinguish elTOQUE’s published informal table from API-derived information, preserving separate source dates and saved copies. Conversions are offered only when the source, freshness and permission checks allow them.
+- **Privacy and access.** Verified members use their own private chats; administration remains restricted to configured administrators. Requests reach the bot and selected providers. Local installation data, server state, provider records and shared group posts have different scopes; deleting a chat does not guarantee deletion of all other copies. Do not publish passwords or private keys.
 - **Administration.** A live panel shows CPU, memory, disk, network, response times, the queue and the host session, runs a bounded stress test, and displays the owner's usage without deleting historical records belonging to others. Recent warnings and errors have bounded, expandable, best-effort-redacted details.
 
 ## The mini app
@@ -51,13 +48,13 @@ The bot sends a WebXDC app bound to the authorized chat. The interface exchanges
 
 | Tab | What it does |
 |---|---|
-| **Home** | Restart countdown banner, search box, dedicated **Community** card, shortcuts and Help |
+| **Home** | Restart countdown banner, **Help Group**, shortcuts and Help |
 | **AI** | Unified agent with no-quota or AI/API modes, image studio and provider/category model cards |
 | **Web** | Results from the selected engine, reader view, history, PDF, screenshot and download actions |
 | **Apps** | YouTube, library, translator, rates, weather, news, utilities, status and authorized administration |
-| **Downloads** | Queue, saved links and the integrated file kit: local copies, temporary server workspace, bulk operations, archives and parts joining |
+| **Downloads** | Queue, saved links and the temporary server workspace, with compatible archive and parts-joining tools |
 
-The web reader is a simplified, paginated view; small anonymous thumbnails are opt-in under Settings → Search and weather → Images in pages. Full visual Live browsing needs a supported realtime client. The candidate package reflows pagination on narrow screens; the previously installed app is unchanged. [Reader settings, privacy and limits](docs/navegacion-web.md).
+The web reader is a simplified, paginated view; small anonymous thumbnails are opt-in under Settings → Search and weather → Images in pages. Interactive Live browsing is administrator-only and needs a supported realtime client. The candidate package reflows pagination on narrow screens; the previously installed app is unchanged. [Reader settings, privacy and limits](docs/navegacion-web.md).
 
 Live's mobile workspace keeps navigation and typing together; Zoom magnifies the picture, with additional options in collapsible sections. **Save session** requires confirmation; the temporary mode neither loads nor saves sessions. Some sites may reject the controlled browser; this interface no longer offers to open the address on the device. See [Live privacy, consent and limitations](docs/WEB_ACCESS.md).
 

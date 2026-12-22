@@ -1,10 +1,9 @@
 """Exercise the candidate UI as owner and ordinary user on mobile/desktop."""
-from pathlib import Path
 import pytest
 from tests.test_webxdc_browser import browser_fixture
 
 @pytest.mark.parametrize('admin,width',[(True,390),(False,320),(True,1280)])
-def test_home_settings_history_and_empty_shelf(admin,width):
+def test_home_settings_history_and_empty_shelf(admin,width,tmp_path):
     init='window.__fixtureAdmin = '+str(admin).lower()+';'
     with browser_fixture('es',{'width':width,'height':844},init_script=init) as (page,errors):
         assert page.locator('#view .home-community-compact').count()==1
@@ -19,26 +18,40 @@ def test_home_settings_history_and_empty_shelf(admin,width):
         assert page.locator('.cl-release').count()>2
         assert page.locator('.cl-details[open]').count()==0
         assert page.locator('.cl-release').first.bounding_box()['height']<230
-        assert 'administración' not in page.locator('#view').inner_text().lower()
+        # Public maintenance notes may mention administration, but never private identities.
+        assert 'owner@example.org' not in page.locator('#view').inner_text().lower()
         page.locator('.cl-details summary').first.click()
         page.evaluate('go("books", {tab:"saved"})')
         page.wait_for_function('window.BookShelf !== undefined')
         page.wait_for_timeout(350)
         text=page.locator('#view').inner_text()
-        assert '0 archivos guardados.' in text
+        assert page.evaluate('(async()=> (await BookShelf.all()).length)()')==0
+        assert page.get_by_role('heading',name='Mi biblioteca',include_hidden=True).is_hidden()
         assert 'La copia' not in text
         assert page.locator('#view input[type="search"]').count()==1
-        page.locator('#view input[type="file"]').set_input_files({
-            'name':'Libro de prueba.txt','mimeType':'text/plain','buffer':('Texto de prueba. '*80).encode()})
+        assert page.locator('#view input[type="file"]').count()==0
+        assert page.evaluate("typeof BookShelf.importFile==='undefined'")
+        # Seed a historical saved file, not the retired device-import feature.
+        page.evaluate("""()=>new Promise((resolve,reject)=>{
+          const request=indexedDB.open('michiflin-reading-library-v1',2);
+          request.onerror=()=>reject(request.error);
+          request.onsuccess=()=>{const db=request.result,tx=db.transaction(['books','originals'],'readwrite');
+            const bytes=new TextEncoder().encode('Texto histórico de prueba.').buffer;
+            tx.objectStore('books').put({id:'historical-fixture',title:'Libro de prueba',authors:['Prueba'],original_available:true,original_format:'txt',original_name:'Libro de prueba.txt',original_size:bytes.byteLength});
+            tx.objectStore('originals').put(bytes,'historical-fixture');
+            tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error);
+          };
+        })""")
+        page.evaluate('go("books", {tab:"saved"})')
         page.wait_for_function("document.querySelectorAll('.book-shelf .book-card').length===1")
         assert page.locator('.book-shelf').last.evaluate("n=>getComputedStyle(n).display")=='grid'
-        folder=Path('/home/user/renovacion-pruebas');folder.mkdir(exist_ok=True)
+        folder=tmp_path
         page.screenshot(path=str(folder/f'biblioteca-{width}-{admin}.png'))
         if admin:
             page.evaluate('go("admin")')
             page.wait_for_timeout(250)
             assert page.locator('#view').inner_text().strip()
-        folder=Path('/home/user/renovacion-pruebas');folder.mkdir(exist_ok=True)
+        folder=tmp_path
         page.evaluate('go("home")');page.wait_for_timeout(900)
         page.screenshot(path=str(folder/f'home-{width}-{admin}.png'))
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

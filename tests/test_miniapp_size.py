@@ -9,8 +9,7 @@ import zipfile
 import pytest
 from playwright.sync_api import sync_playwright
 
-from michiflin import app_package, config, miniapp
-from tests.test_filekit_archive import INIT
+from michiflin import config, miniapp
 
 pytest_plugins = ['tests.test_android_startup']  # provides the real extracted-package host
 

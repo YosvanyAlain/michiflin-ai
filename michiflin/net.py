@@ -12,7 +12,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-from . import config, egress
+from . import egress
 from .config import WEB_PROXY
 
 BROWSER_UA = (

@@ -306,6 +306,7 @@ function render(scroll = 0) {
 }
 
 function renderView(scroll = 0) {
+  if (!cache.admin && current.view === "admin") current = { view: "settings", params: {} };
   if (!cache.admin && (current.view==='live_web' || (current.view==='web' && current.params?.section==='live'))) current={view:'web',params:{}};
   // Replacing the view before its pending first paint cannot count as seeing
   // the reply. Publish its durable badge even if the old rAF never resumes.
@@ -328,8 +329,15 @@ function renderView(scroll = 0) {
   fill($("#title"), definition.title(current.params));
   $("#back").hidden = trail.length === 0;
   const tab = definition.tab || current.view;
-  document.querySelectorAll(".tab").forEach((node) => node.classList.toggle("on", node.dataset.tab === tab));
+  document.querySelectorAll(".tab").forEach((node) => {
+    const selected = node.dataset.tab === tab;
+    node.classList.toggle("on", selected);
+    if (selected) node.setAttribute("aria-current", "page");
+    else node.removeAttribute("aria-current");
+  });
   $("#gear").classList.toggle("on", tab === "settings");
+  if (tab === "settings") $("#gear").setAttribute("aria-current", "page");
+  else $("#gear").removeAttribute("aria-current");
   const main = $("#view");
   main.className = "view enter";
   main.dataset.view = current.view;
@@ -3760,7 +3768,7 @@ VIEWS.music_item = {
 VIEWS.apps = {
   title: () => t("tab_apps"),
   render(main) {
-    const extra = [["live", "tile_live", "web", { section: "live" }]];
+    const extra = cache.admin ? [["live", "tile_live", "web", { section: "live" }]] : [];
     if (cache.admin) extra.push(["shield", "tile_admin", "admin"]);
     add(main, tiles(extra));
   },
@@ -3927,7 +3935,7 @@ VIEWS.rates = {
       store.set("rates.amount", amount); store.set("rates.code", code); store.set("rates.toCup", toCup);
     };
     const codes = h("div", { class: "row" });
-    const amountInput = field({ type: "number", inputmode: "decimal", min: "0", value: amount, oninput: (event) => { amount = event.target.value; convert(); } });
+    const amountInput = field({ type: "number", "aria-label": t("rates_amount_label"), inputmode: "decimal", min: "0", value: amount, oninput: (event) => { amount = event.target.value; convert(); } });
     const swapButton = iconButton("swap", t("swap"), () => { toCup = !toCup; convert(); });
     const draw = (data) => {
       if (!data || !data.rates) return;
@@ -3967,6 +3975,7 @@ VIEWS.rates = {
       if (!allowed) fill(derivedNotice, icon("info"), t(data.derived_allowed === true && stale ? "rates_calc_stale" : "rates_derived_disabled"));
       fill(codes, canChoose && convertible.length ? select(code, convertible.map(([name]) => [name, rateAmountLabel(data, name)]), (value) => { code = value; draw(store.get("rates", data)); }) :
         allowed ? h("small", { class: "muted" }, t("rates_no_convertible")) : null);
+      codes.querySelector("select")?.setAttribute("aria-label", t("rates_currency_label"));
       convert();
     };
     const refresh = async (button) => {
@@ -4630,7 +4639,7 @@ VIEWS.settings = {
       ["bot", "tools", es ? "Bot y descargas" : "Bot and downloads", [nodes[1]]],
       ["privacy", "shield", es ? "Privacidad y controles" : "Privacy and controls", [nodes[4]]],
       ["library", "book", es ? "Biblioteca y caché" : "Library and cache", [cacheSettings]],
-      ["groups", "users", es ? "Grupos públicos" : "Public groups", []],
+      ["groups", "users", es ? "Chats y Grupo de Ayuda" : "Chats and Help Group", []],
       ["connection", "refresh", es ? "Conexión y sincronización" : "Connection and sync", [nodes[3]]],
       ["support", "help", es ? "Ayuda y administración" : "Help and administration", [nodes[2], nodes[5]]],
     ];

@@ -17,11 +17,11 @@ function registerHelpView() {
         {
           id: "community",
           glyph: "chatDots",
-          title: es ? "Comunidad privada y Feedback" : "Private Community & Feedback",
+          title: es ? "Grupo de Ayuda y Feedback" : "Help Group & Feedback",
           body: es
-            ? "Desde la pantalla de **Inicio → Comunidad** accedes a las salas (`#Anuncios` y `#General`) usando **solo tu alias** — nunca se muestran correos ni claves. Al unirte, la campana puede avisar de mensajes nuevos.\n\nLos mensajes caducan automáticamente (y puedes elegir temporizador por mensaje: 15 min, 1 h o 24 h). Las imágenes son temporales (máx. 64 KB, borradas en 4 h y excluidas de copias de seguridad). También puedes enviar **Feedback privado por ticket** directo al administrador."
-            : "Open **Home → Community** to enter the rooms (`#Notices` and `#General`) using **only your alias** — emails and keys are never shown. After joining, the bell can show new-message notices.\n\nMessages auto-expire (plus per-message burn timers: 15m, 1h or 24h). Images are temporary (max 64 KB, purged in 4h and excluded from backups). You can also send **private ticket Feedback** straight to the administrator.",
-          action: [es ? "Abrir Comunidad" : "Open Community", () => go("community")],
+            ? "Desde **Inicio → Grupo de Ayuda** puedes unirte con un nombre y personalizar tu avatar y color. Es una sola conversación compartida con otros miembros; tus mensajes y adjuntos son visibles para quienes participan. Los adjuntos admiten hasta **256 KB**.\n\nPuedes responder, reaccionar y buscar mensajes. Para una consulta al administrador que no quieras publicar en el grupo, usa **Feedback**."
+            : "Open **Home → Help Group** to join with a name and customize your avatar and color. This is one conversation shared with other members; participants can see your messages and attachments. Attachments support up to **256 KB**.\n\nYou can reply, react and search messages. Use **Feedback** for a message to the administrator that you do not want to post in the group.",
+          action: [es ? "Abrir Grupo de Ayuda" : "Open Help Group", () => go("community")],
         },
         {
           id: "books",
@@ -37,9 +37,9 @@ function registerHelpView() {
           glyph: "tools",
           title: es ? "Utilidades sin conexión" : "Offline utilities",
           body: es
-            ? "Desde **Apps → Utilidades** accedes a **15 herramientas** (12 funcionan 100% sin conexión y sin guardar historial): calculadora, conversor de unidades, divisor de cuentas, generador de códigos QR, notas rápidas, cronómetro, contraseñas, contador de texto y más."
-            : "Open **Apps → Utilities** for **15 tools** (12 work 100% offline with zero saved input history): calculator, unit converter, bill splitter, QR code generator, quick notes, timer, passwords, text counter and more.",
-          action: [es ? "Abrir Utilidades" : "Open Utilities", () => go("utilities")],
+            ? "En **Apps → Utilidades** hay **12 herramientas locales**: QR, consumo de datos, división de cuentas, texto, porcentajes, contraseñas, URL, fechas, JSON, Base64, hash y color. Funcionan sin consultar al bot. Los campos de contraseñas y texto se procesan en la miniapp.\n\nEl conversor de unidades, la hora y la calculadora consultan al bot y necesitan conexión."
+            : "**Apps → Utilities** includes **12 local tools**: QR, data usage, bill splitting, text, percentages, passwords, URL, dates, JSON, Base64, hash and color. They work without contacting the bot. Password and text fields are processed in the miniapp.\n\nThe unit converter, time and calculator contact the bot and need a connection.",
+          action: [es ? "Abrir Utilidades" : "Open Utilities", () => go("tools")],
         },
         {
           id: "live",
@@ -53,10 +53,10 @@ function registerHelpView() {
         {
           id: "relays",
           glyph: "shield",
-          title: es ? "Múltiples relays y grupos" : "Multiple relays & groups",
+          title: es ? "Identidad y chats privados" : "Identity and private chats",
           body: es
-            ? "Delta Chat moderno asigna 3 o 4 relays automáticos a cada perfil. Michiflin AI valida tu **clave OpenPGP verificada**, así que si tu app cambia de relay sigues teniendo acceso sin perder tu miniapp.\n\nEl bot funciona **exclusivamente en chat privado 1:1** y miniapp: si alguien lo añade a un grupo público, no responde y sale automáticamente."
-            : "Modern Delta Chat assigns 3–4 automatic relays per profile. Michiflin AI validates your **verified OpenPGP key**, so relay rotation never locks you out of your miniapp.\n\nThe bot runs **strictly in private 1:1 chats** and the miniapp: if added to a public group, it stays silent and leaves automatically.",
+            ? "Michiflin AI comprueba la identidad verificada de tu chat. Un cambio de dirección con la misma identidad verificada puede conservar el acceso; una identidad nueva debe completar la admisión.\n\nEl bot funciona **exclusivamente en chat privado 1:1** y miniapp: si alguien lo añade a un grupo público, no responde y sale automáticamente."
+            : "Michiflin AI checks your chat’s verified identity. An address change using the same verified identity can retain access; a new identity must complete admission.\n\nThe bot runs **strictly in private 1:1 chats** and the miniapp: if added to a public group, it stays silent and leaves automatically.",
         },
         {
           id: "commands",
@@ -67,6 +67,18 @@ function registerHelpView() {
             : "You can also type directly in your private chat with the bot:\n- **/app** — get or upgrade to the latest miniapp\n- **/ai** text — ask AI directly\n- **/model** — view active models and quotas\n- **/image** text — generate an image\n- **/weather** city · **/rate** — weather and reference rates\n- **/help** — paginated text help",
         },
       ];
+      extraTopics.push(
+        ...[
+          ["feedback", "info", es ? "Feedback privado" : "Private Feedback", es ? "Envía una consulta o sugerencia al administrador sin publicarla en el Grupo de Ayuda. Los administradores disponen de una bandeja para revisar y responder los tickets." : "Send a question or suggestion to the administrator without posting it in Help Group. Administrators have an inbox to review and reply to tickets.", "feedback"],
+          ["media", "audio", es ? "YouTube y Música" : "YouTube and Music", es ? "Desde Apps puedes buscar vídeos o música. Buscar no garantiza que la descarga esté disponible: el servicio puede pedir verificación o rechazar un archivo. Los archivos solicitados llegan al chat; revisa su estado en Descargas." : "Search videos or music from Apps. Search results do not guarantee download availability: a service may require verification or reject a file. Requested files arrive in the chat; check progress in Downloads.", "youtube"],
+          ["translate", "translate", t("tile_translate"), es ? "Escribe el texto y elige los idiomas antes de traducir. Esta herramienta envía el texto al bot y necesita conexión." : "Enter text and select languages before translating. This tool sends the text to the bot and needs a connection.", "translate"],
+          ["weather", "weather", t("tile_weather"), es ? "Consulta una ciudad y comprueba la ubicación, la hora y el estado de los datos. Una respuesta guardada puede mostrarse sin conexión; obtener una nueva necesita al bot." : "Look up a city and check its location, time and data status. A cached response may be shown offline; a new request needs the bot.", "weather"],
+          ["news", "news", t("tile_news"), es ? "Consulta noticias y abre una fuente para leerla. Los resultados y la lectura dependen de la conexión y de la disponibilidad del sitio." : "Browse news and open a source to read it. Results and reading depend on connectivity and site availability.", "news"],
+          ["notes", "notes", t("tile_notes"), es ? "Guarda notas en esta instalación de la miniapp. Conserva una copia de lo importante antes de borrar sus datos o cambiar de instalación." : "Save notes in this miniapp installation. Keep a copy of important information before clearing its data or changing installations.", "notes"],
+          ["health", "health", t("tile_health"), es ? "Revisa el estado comunicado por el bot y la fecha de la respuesta. Una pantalla guardada no confirma por sí sola que el servicio esté conectado ahora." : "Review the status reported by the bot and the response date. A cached screen alone does not confirm the service is currently connected.", "health"],
+          ["settings", "settings", t("tab_settings"), es ? "Personaliza idioma y apariencia; revisa conexión, caché y controles de privacidad. Usa Ayuda para repetir el recorrido o consultar novedades. Administración solo aparece para administradores." : "Customize language and appearance; review connection, cache and privacy controls. Use Help to replay the tour or view release notes. Administration appears only for administrators.", "settings"],
+        ].map(([id, glyph, title, body, route]) => ({id, glyph, title, body, action: [es ? "Abrir" : "Open", () => go(route)]}))
+      );
       const searchBox = field({
         type: "search",
         class: "help-search",
@@ -82,12 +94,16 @@ function registerHelpView() {
         ...HELP_TOPICS.slice(1).map(([key, glyph]) => ({
           key, glyph, title: t(`help_${key}_t`), body: t(`help_${key}_b`),
           action: key === "ai" ? [es ? "Abrir IA" : "Open AI", () => go("ai")]
+            : key === "web" ? [es ? "Abrir Web" : "Open Web", () => go("web")]
             : key === "rates" ? [es ? "Ver tasas" : "View rates", () => go("rates")]
             : key === "coder" ? [es ? "Abrir Programador" : "Open Coder", () => go("coder")]
             : key === "downloads" ? [es ? "Ver Descargas" : "View Downloads", () => go("downloads")] : null,
         })),
         ...extraTopics.slice(4),
       ];
+      // Follow the main navigation, then finish with settings and reference topics.
+      const order = ["how", "community", "feedback", "ai", "coder", "web", "live", "media", "translate", "rates", "weather", "news", "utilities", "books", "health", "notes", "downloads", "join", "settings", "save", "privacy", "relays", "commands"];
+      entries.sort((a, b) => order.indexOf(a.key || a.id) - order.indexOf(b.key || b.id));
       const cards = entries.filter(item => cache.admin || item.id!=='live').map(item => {
         const node = h("details", { class: "card help", open: !!item.open },
           h("summary", {}, icon(item.glyph), h("b", {}, item.title), icon("down", "caret")),

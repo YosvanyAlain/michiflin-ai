@@ -109,7 +109,7 @@ def refresh() -> dict[str, Any] | None:
                     else:
                         state.data["eltoque_public_table"] = old
                     raise
-        except (ValueError, KeyError, UnicodeError, OSError, TypeError) as exc:
+        except (ValueError, KeyError, UnicodeError, OSError, TypeError):
             with state.lock:
                 previous = state.data.get("eltoque_public_table")
                 if isinstance(previous, dict):

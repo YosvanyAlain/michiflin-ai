@@ -1500,9 +1500,6 @@ def deliver_update_broadcast(wait: float = 600, step: float = 10) -> bool:
     es = ("Michiflin se actualizó: nueva interfaz rediseñada, mejor rendimiento y correcciones. "
           "Las miniapps anteriores ya no conectan (datos locales intactos). "
           "Escribe /app en este chat privado para la nueva.")
-    en = ("Michiflin was updated: redesigned interface, performance improvements, and bug fixes. "
-          "Older miniapps no longer connect (local data kept). "
-          "Type /app in this private chat for the new one.")
     deadline = time.time() + wait
     while True:
         if not chat.ready():

@@ -3,7 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.13";
+var APP_VERSION = "6.2.14";
 var APP_MINIAPP_VERSION = "v19";
 var APP_MINIAPP_RELEASE = "international-v19";
 
@@ -14,6 +14,7 @@ function shortMiniappVersion(release) {
 }
 
 var APP_CHANGELOG = [
+{"scope":"bot","version":"6.2.14","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Mantenimiento de ayuda y navegación","en":"Help and navigation maintenance"},"items":[{"kind":"fixed","audience":"public","es":"Ayuda reorganizada con enlaces verificados, explicación actualizada del Grupo de Ayuda y de las herramientas sin conexión.","en":"Reorganized help with verified links and updated explanations of Help Group and offline tools."},{"kind":"improved","audience":"public","es":"Nombres más coherentes, recorrido accesible y controles de presentación ajustados al perfil de cada usuario.","en":"More consistent names, accessible onboarding and presentation controls matched to each user role."},{"kind":"improved","audience":"public","es":"El reinicio administrativo usa el cierre ordenado para terminar tareas y guardar el estado.","en":"Administrative restart uses orderly shutdown to finish work and save state."}]},
 {"scope":"bot","version":"6.2.13","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Más divisas de la tabla publicada","en":"More published-table currencies"},"items":[{"kind":"improved","audience":"public","es":"USD, EUR, CAD, MXN, Zelle y Clásica en una tarjeta compacta. La tabla informal y los datos de criptomonedas conservan fuentes y fechas separadas, también sin conexión.","en":"USD, EUR, CAD, MXN, Zelle and Clásica in a compact card. The informal table and cryptocurrency data retain separate sources and timestamps, including offline."}]},
 {"scope":"bot","version":"6.2.12","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Cotizaciones no confirmadas protegidas","en":"Unconfirmed quotes guarded"},"items":[{"kind":"fixed","audience":"public","es":"MLC no se muestra ni se convierte mientras el campo recibido no esté confirmado contra la tabla publicada de elTOQUE. La protección también cubre las copias guardadas sin conexión.","en":"MLC is not displayed or converted while the received field is unconfirmed against elTOQUE’s published table. This also protects offline saved copies."}]},
 {"scope":"bot","version":"6.2.11","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Clima compartido sin consultas duplicadas","en":"Shared weather without duplicate requests"},"items":[{"kind":"improved","audience":"public","es":"Las consultas de una misma ubicación reutilizan la información reciente y conservan su fecha original. Si el proveedor falla se conserva la copia guardada.","en":"Lookups for the same location reuse recent information with its original timestamp. A saved copy is retained if the provider fails."}]},

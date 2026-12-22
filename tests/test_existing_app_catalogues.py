@@ -1,5 +1,4 @@
 """Isolated public-catalogue regressions for the unchanged miniapp backend."""
-import io
 import json
 from unittest import mock
 

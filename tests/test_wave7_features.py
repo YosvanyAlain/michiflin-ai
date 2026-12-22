@@ -2,12 +2,8 @@
 in-app PDF/TXT offline reader, Android splash, first-run tour, version changelog, and Help."""
 from __future__ import annotations
 
-import base64
-import hashlib
 import io
-from unittest import mock
 
-import pytest
 from pypdf import PdfWriter
 
 from michiflin import __version__, ai, book_library, config, miniapp
@@ -119,6 +115,10 @@ def test_settings_changelog_and_upgraded_help_search():
         page.locator(".settings-whatsnew").wait_for(state="visible")
         page.locator(".settings-whatsnew").click()
         assert page.locator(".cl-release").count() >= 3
+        # The combined history deliberately lists the miniapp before the bot.
+        # Check the latest bot in its own filter rather than changing that design.
+        assert page.locator(".cl-section-label").count() == 2
+        page.evaluate("go('changelog', {tab:'bot'})")
         assert __version__ in page.locator(".cl-release").first.inner_text()
         # Help center with live search
         page.evaluate("go('help')")

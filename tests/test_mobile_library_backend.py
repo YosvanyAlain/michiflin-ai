@@ -2,7 +2,6 @@
 import copy
 import io
 import json
-import zipfile
 from types import SimpleNamespace
 from unittest import mock
 

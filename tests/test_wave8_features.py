@@ -3,15 +3,12 @@ from __future__ import annotations
 
 import base64
 import json
-import os
-import tempfile
 import time
 import types
 import zipfile
 from pathlib import Path
 from unittest import mock
 
-import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -188,7 +185,7 @@ class TestModularPackage:
     def test_version_and_modular_xdc_entries(self, monkeypatch, tmp_path):
         import michiflin
         from michiflin import config, miniapp
-        assert michiflin.__version__ == "6.2.13"
+        assert michiflin.__version__ == "6.2.14"
         monkeypatch.setattr(config, "TEMP_ROOT", tmp_path)
         xdc = miniapp.build()
         assert xdc.exists()

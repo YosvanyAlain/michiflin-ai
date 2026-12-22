@@ -181,6 +181,9 @@ def test_manual_tour_matches_current_chat_and_delivery_policy(locale):
         assert '/app' in text and 'miniapp' in text
         assert ('campana' if locale == 'es' else 'bell') in text
         assert ('ciudad' if locale == 'es' else 'city') in text
-        assert ('Kit de archivos' if locale == 'es' else 'File kit') in text
+        assert ('otra aplicación' if locale == 'es' else 'external reader') in text
+        assert ('Grupo de Ayuda' if locale == 'es' else 'Help Group') in text
+        assert ('servicios elegidos' if locale == 'es' else 'selected services') in text
+        assert ('Kit de archivos' if locale == 'es' else 'File kit') not in text
         assert page.evaluate("!window.__sentUpdates.some(x => x.payload?.op === 'guidance')")
         assert errors == []

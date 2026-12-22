@@ -6,18 +6,15 @@ mail, external credentials or real user library are accessed.
 from __future__ import annotations
 
 import contextlib
-import hashlib
-import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from unittest import mock
 
 import pytest
 import requests
 
-from michiflin import app_package, book_legacy, book_library as books, config, miniapp
+from michiflin import book_legacy, book_library as books, config, miniapp
 
 
 @pytest.fixture(autouse=True)

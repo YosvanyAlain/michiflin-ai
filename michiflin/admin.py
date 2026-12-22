@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import secrets
+import signal
 import threading
 import time
 import traceback
@@ -491,8 +492,10 @@ def restart(locale: str) -> str:
 
     def stop() -> None:
         time.sleep(20)
-        state.save()
-        os._exit(0)
+        # Use the normal drain/flush/save path before the serialized successor
+        # restores state. A hard exit can lose in-flight delivery metadata.
+        from . import app
+        app._graceful(signal.SIGTERM, None)
 
     threading.Thread(target=stop, name="restart", daemon=True).start()
     return tr(locale, "🔄 Reiniciando: vuelvo en unos 3 minutos.", "🔄 Restarting: back in about 3 minutes.")

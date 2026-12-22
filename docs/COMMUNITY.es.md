@@ -1,32 +1,23 @@
-# Comunidad privada y Feedback (`v6.2.0`)
+# Grupo de Ayuda y Feedback privado
 
-Michiflin AI incluye un espacio privado de **Comunidad** por alias y un sistema de **Feedback** por tickets directamente dentro de la miniapp WebXDC (**Inicio → Comunidad**).
+> English: [Help Group and private Feedback](COMMUNITY.md).
 
-> **English:** see [COMMUNITY.md](COMMUNITY.md).
+## Una sola conversación compartida
 
-## Garantías de privacidad
+Abre **Inicio → Grupo de Ayuda**. Únete con un nombre visible y personaliza tu avatar y color. Existe un solo grupo, no el selector retirado de salas Anuncios/General/Guías.
 
-- **Cero correos ni claves visibles:** Solo se muestran el alias elegido (`3–20` caracteres) y un avatar circular con iniciales y color. Las direcciones reales se mapean a identificadores internos opacos.
-- **Pull-only (sin notificaciones molestas):** La vista (`webxdc/views/community.js`) se carga bajo demanda. Quien nunca entra a Comunidad recibe **cero** actualizaciones ni notificaciones en Delta Chat.
-- **Eliminación real (*hard-delete*):** Borrar un mensaje o purgar a un usuario lo elimina por completo del estado (junto con su imagen temporal) y notifica `removed_ids` en la sincronización delta, sin dejar marcas de *"Mensaje eliminado"*.
-- **Mensajes efímeros e imágenes temporales:** Los mensajes caducan según el TTL de la sala y admiten temporizador por mensaje (`15m`, `1h`, `24h`). Los anuncios fijados sin temporizador propio permanecen visibles. Las imágenes se comprimen en el cliente sin metadatos EXIF (`≤ 62 KB`, límite servidor `64 KB`), se borran a las **4 horas** y quedan **excluidas de las copias de seguridad**.
+Los miembros pueden enviar mensajes, responder, reaccionar, buscar y usar las encuestas y los adjuntos admitidos. El límite actual de adjuntos es **256 KB**. Los controles de moderación dependen del rol autenticado; el servidor comprueba los permisos.
 
-## Salas
+## Visibilidad y privacidad
 
-Barra fija y centrada de 3 salas (sin recorte en móvil):
+- El perfil del grupo usa un nombre visible y un identificador interno, sin incluir direcciones de cuenta o claves de autenticación como campos del perfil.
+- Los demás participantes pueden ver lo que publiques, incluidos los datos personales que escribas en tu nombre, mensaje o adjunto.
+- Unirse y salir son acciones explícitas. La miniapp puede mostrar actividad sin leer del grupo en su centro de notificaciones.
+- Borrar un mensaje no promete eliminar todas las copias de dispositivos, destinatarios o respaldos conservados. No publiques contraseñas ni claves privadas.
+- Los temporizadores del antiguo sistema de salas y la descripción de imágenes de 64 KB / cuatro horas no corresponden al grupo actual.
 
-| ID | Etiqueta ES | Etiqueta EN | Modo por defecto | TTL por defecto |
-|---|---|---|---|---|
-| `anuncios` | **Anuncios** | **Notices** | Solo lectura (`admin_only`, `locked`) | 168 h (7 d) |
-| `general` | **General** | **General** | Abierta | 72 h (3 d) |
-| `ayuda` | **Guías** | **Guides** | Solo lectura (`locked`, editable por staff) | 168 h (7 d) |
+## Feedback privado
 
-## Moderación (`Admin` / `Mod`)
+Usa **Feedback** desde Ayuda o Ajustes para una consulta o sugerencia que no quieras publicar en el grupo.
 
-- **Por sala:** TTL (`24 h` / `72 h` / `7 d`), modo lento (`0` / `10` / `30` / `60 s`), bloqueo solo lectura, bloqueo de enlaces y `clear_room` / `reset_all` (solo admin).
-- **Por usuario:** silenciar (`1 h` / `24 h`), *shadow-mute*, purgar últimos 15 mensajes (borrado real), ban/desban (incluye huella OpenPGP), nombrar/quitar moderadores (solo admin), cola de reportes y registro de auditoría.
-
-## Feedback por tickets (`#FB-NNN`)
-
-- **Usuarios:** Envían tickets privados por categoría (*Sugerencia*, *Error*, *IA*, *Otro*) y consultan/responden sus propios tickets.
-- **Administrador:** Ve una **bandeja de entrada** limpia (sin formulario de auto-envío) con tarjetas codificadas por color, filtro de estado (*Abiertos / Cerrados / Todos*), chips de categoría con contadores en vivo, respuesta rápida, cerrar/reabrir y eliminar.
+Los miembros envían tickets por categoría y consultan sus propias conversaciones. Los administradores disponen de una bandeja separada con filtros por estado/categoría, respuestas y gestión de tickets. Feedback es independiente de la conversación compartida del grupo.

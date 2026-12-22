@@ -249,7 +249,7 @@ def test_quiet_weather_waits_without_delaying_user_requests():
         # Only the retained weather refresh runs; retired rates stay silent.
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='rates').length") == before['rates']
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='hello').length") == before['hello'] + 1
-        second = page.evaluate("""() => bridge.request('search',{q:'second synthetic'},
+        page.evaluate("""() => bridge.request('search',{q:'second synthetic'},
           {kind:'view-result',key:'synthetic-2',target:{view:'results',params:{q:'second synthetic'}},category:'web',label:'notification_search'}).id""")
         assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='search').length") == 2
         assert errors == []
