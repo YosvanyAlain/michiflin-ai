@@ -2110,7 +2110,7 @@ class FairShareTests(Base):
         self.assertTrue(people["heavy@example.org"]["heavy"])
         self.assertFalse(people["light@example.org"]["heavy"])
         self.assertEqual(set(people["heavy@example.org"]), {"address", "bytes", "jobs", "requests", "ai", "images", "code", "share", "share_requests",
-                                                             "heavy", "today", "over", "admin", "month_jobs", "period_requests", "active_days_7", "windows", "period_jobs", "period_ai", "period_bytes", "month_requests", "month_ai", "active_days_30", "last_active", "month_bytes"})
+                                                             "heavy", "today", "over", "admin", "month_jobs", "period_requests", "active_days_7", "windows", "period_jobs", "period_ai", "period_bytes", "month_requests", "month_ai", "active_days_30", "last_active", "month_bytes", "attempts", "period_attempts", "month_attempts"})
 
     def test_a_single_user_is_never_flagged(self) -> None:
         self.usage.note("solo@example.org", bytes=5 * 1024 ** 3, requests=900)
@@ -2289,7 +2289,7 @@ class AdminPanelTests(Base):
             state.set_setting("part_mb", 12)
             self.assertTrue(state.set_setting("user_jobs", 4))
             shared = [group for group in miniapp.settings_view("es") if group["shared"]]
-            self.assertEqual({row["key"] for row in shared[0]["items"]}, {"user_jobs", "user_daily_mb", "ai_daily", "image_daily", "code_daily", "ai_reserve", "ttl_hours"})
+            self.assertEqual({row["key"] for row in shared[0]["items"]}, {"user_jobs", "user_daily_mb", "ai_daily", "ai_attempt_daily", "image_daily", "code_daily", "ai_reserve", "ttl_hours"})
         with state.person("friend@example.org"):
             self.assertEqual(state.setting("part_mb"), 5)
             self.assertEqual(state.setting("user_jobs"), 4)

@@ -672,7 +672,29 @@ def capacity_left() -> float:
     return left / total if total else 1.0
 
 
-def _allowance(fast_only: bool) -> tuple[str, bool, str]:
+def _reserve_attempt() -> bool:
+    """Reserve one provider attempt for the person behind this request.
+
+    Only a non-administrator person acting through the bot is charged (acting_as
+    is empty for owner/administrators and system work); the reservation itself
+    is atomic in usage. Callers must not make the provider call on False.
+    """
+    if not state.acting_as():
+        return True
+    from . import usage
+
+    return usage.reserve_attempt(state.request_sender())
+
+
+def _refund_attempt() -> None:
+    """Undo a reservation when no provider call was made at all."""
+    if state.acting_as():
+        from . import usage
+
+        usage.refund_attempt(state.request_sender())
+
+
+def _allowance(fast_only: bool, attempt_exempt: bool = False) -> tuple[str, bool, str]:
     """Daily allowance and administrators' reserve for the person behind this request: (error, charged, address)."""
     from . import usage
 
@@ -683,6 +705,9 @@ def _allowance(fast_only: bool) -> tuple[str, bool, str]:
         if not usage.allowed(address, "ask"):
             state.uncharge()
             return "person_quota", False, address
+        if not attempt_exempt and not usage.attempts_allowed(address):
+            state.uncharge()
+            return "attempt_quota", False, address
         if not fast_only and usage.reserve_low():
             state.uncharge()
             return "reserved", False, address
@@ -704,8 +729,10 @@ def complete_exact(messages: list[dict[str, Any]], key: str, max_tokens: int | N
                    images: list[tuple[str, bytes]] | None = None, raw: bool = False) -> AIResult:
     """Ask one specific model, without fallback (the mini app's per-model chats)."""
     model = model_by_key(key)
-    # A personal provider does not consume the shared free-provider reserve.
-    error, charged, address = _allowance(bool(model and ("fast" in model.roles or model.provider.startswith("personal-"))))
+    # A personal provider does not consume the shared free-provider reserve,
+    # nor the shared attempt budget: it is the person's own key and quota.
+    error, charged, address = _allowance(bool(model and ("fast" in model.roles or model.provider.startswith("personal-"))),
+                                         attempt_exempt=bool(model is None or model.provider.startswith("personal-")))
     if error:
         return AIResult(error=error)
     return _settle(_complete_exact(model, messages, max_tokens, images, raw), charged, address)
@@ -768,8 +795,8 @@ def _complete(messages: list[dict[str, Any]], chain: list[str], max_attempts: in
                 _last_used[item.key] = time.time()
                 last.seconds = time.monotonic() - started
                 return last
-            if last.error == "policy" or len(tried) >= max_attempts:
-                return last
+            if last.error in {"policy", "attempt_quota"} or len(tried) >= max_attempts:
+                return last  # attempt budget exhausted: no further candidate may be called
     return last
 
 
@@ -876,10 +903,15 @@ def _call(item: Provider, model: Model, messages: list[dict[str, Any]], images: 
         truncated = finish.lower() in {"length", "max_tokens", "max_output_tokens"}
         return AIResult(text=text.strip(), provider=item.name, model=model.title(),
                         error="" if text.strip() else "response", truncated=truncated)
+    # Every real shared-provider call reserves one attempt first, failures
+    # included; personal providers above are the person's own key and exempt.
+    if not _reserve_attempt():
+        return AIResult(provider=item.name, model=model.title(), error="attempt_quota")
     if item.key == "cloudflare":
         from . import cf_safety
 
         if not cf_safety.reserve(cf_safety.text_cost(model.model, messages, images, max_tokens)):
+            _refund_attempt()  # local budget guard refused: no provider call was made
             state.set_cooldown(model.key, state.until_utc_midnight(), "quota")
             return AIResult(provider=item.name, model=model.title(), error="quota")
     try:
@@ -915,6 +947,8 @@ def _call(item: Provider, model: Model, messages: list[dict[str, Any]], images: 
         match = re.search(r"(?:limit|maximum|at most|less than)\D{0,30}(\d[\d,]*)", response.text, re.I)
         smaller = min(max_tokens - 1, int(match.group(1).replace(",", ""))) if match else 4096
         if smaller >= 512:
+            if not _reserve_attempt():  # the retry is a second real provider call
+                return AIResult(provider=item.name, model=model.title(), error="attempt_quota")
             try:
                 response, text, tokens = _openai(item, model, messages, images, smaller)
             except requests.RequestException:
@@ -1170,8 +1204,15 @@ def _gemini(item: Provider, model: Model, messages: list[dict[str, Any]], images
 # Speech to text for voice notes.
 # ---------------------------------------------------------------------------
 def transcribe(data: bytes, filename: str, mime: str) -> str:
+    """Transcription attempts reserve from the same provider-attempt budget.
+
+    Exhaustion returns "" without calling any provider; callers that can show
+    a localized message check usage.attempts_allowed first.
+    """
     groq = provider("groq")
     if groq and not _blocked.get() and not state.cooldown_until("groq:whisper"):
+        if not _reserve_attempt():
+            return ""
         try:
             response = requests.post(
                 f"{groq.base_url}/audio/transcriptions",
@@ -1191,8 +1232,11 @@ def transcribe(data: bytes, filename: str, mime: str) -> str:
     if cloud and not _blocked.get():
         from . import cf_safety
 
+        if not _reserve_attempt():
+            return ""
         cost = cf_safety.audio_cost(data)
         if cost is None or not cf_safety.reserve(cost):
+            _refund_attempt()  # local guard refused before any provider call
             cloud = None  # unknown duration or local budget exhausted; do not risk unreserved usage
     if cloud and not _blocked.get():
         try:
@@ -1256,10 +1300,12 @@ def describe_error(error: str, locale: str, result: AIResult | None = None, key:
     """Explain a failure precisely: rejected key, withdrawn model, limit with wait time, outage."""
     from .util import tr
 
-    if error in {"person_quota", "reserved"}:
+    if error in {"person_quota", "attempt_quota", "reserved"}:
         from . import usage
 
-        return "⚠️ " + (usage.limit_text("ask", locale) if error == "person_quota" else usage.reserve_text(locale))
+        if error == "reserved":
+            return "⚠️ " + usage.reserve_text(locale)
+        return "⚠️ " + usage.limit_text("attempt" if error == "attempt_quota" else "ask", locale)
     name = (result.provider if result else "") or tr(locale, "el proveedor", "the provider")
     model = model_by_key(key) if key else None
     if error == "cooldown" and model:

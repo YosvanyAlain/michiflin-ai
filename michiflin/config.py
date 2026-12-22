@@ -300,6 +300,8 @@ DEFAULTS = {
     "ttl_hours": env_int("JOB_TTL_HOURS", 48),
     "user_jobs": env_int("USER_MAX_JOBS", 3),
     "ai_daily": env_int("USER_AI_DAILY", 60),
+    # Provider attempts/day/person (failures included); 0 = derived from ai_daily.
+    "ai_attempt_daily": env_int("USER_AI_ATTEMPT_DAILY", 0),
     "image_daily": env_int("USER_IMAGE_DAILY", 15),
     "code_daily": env_int("USER_CODE_DAILY", 4),
     "ai_reserve": env_int("AI_RESERVE_PERCENT", 25),

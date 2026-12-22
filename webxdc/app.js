@@ -4508,7 +4508,7 @@ function settingRow(item) {
 function botSettings(category = "bot") {
   const categoryFor = key => {
     if (["language"].includes(key)) return "appearance";
-    if (["image_size", "ai_daily", "image_daily", "code_daily", "ai_reserve"].includes(key)) return "ai";
+    if (["image_size", "ai_daily", "ai_attempt_daily", "image_daily", "code_daily", "ai_reserve"].includes(key)) return "ai";
     if (["reader_kb", "reader_images", "capture_device", "capture_quality"].includes(key)) return "navigation";
     return "bot";
   };

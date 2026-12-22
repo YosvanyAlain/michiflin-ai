@@ -225,6 +225,14 @@ def _generate(text: str, model: str = "", *, translate: bool = True) -> ImageRes
     state.check_work_allowed()
     for source in pool:
         state.check_work_allowed()
+        # Each real image-provider attempt (failures included) reserves from
+        # the shared attempt budget; a personal source is the person's own
+        # key and exempt. Exhaustion stops before calling another source.
+        if not source.personal and state.acting_as():
+            from . import usage
+
+            if not usage.reserve_attempt(state.request_sender()):
+                return ImageResult(error="attempt_quota", prompt=english, source=source.label)
         progress.phase(f"🎨 Dibujando · {source.label}", f"🎨 Drawing · {source.label}")
         try:
             data = _run(source, english, width, height, patient=bool(model))
@@ -233,6 +241,10 @@ def _generate(text: str, model: str = "", *, translate: bool = True) -> ImageRes
             state.set_cooldown(source.key, 300)
         except _BudgetError:
             data, last_error = b"", "quota"
+            if not source.personal and state.acting_as():
+                from . import usage
+
+                usage.refund_attempt(state.request_sender())  # local budget guard: no provider call was made
             state.set_cooldown(source.key, state.until_utc_midnight(), "quota")
         except _QuotaError:
             data, last_error = b"", "quota"

@@ -2092,6 +2092,7 @@ APP_SETTINGS: list[tuple[tuple[str, str], list[tuple[str, str, str, str, tuple]]
         ("user_jobs", "Descargas a la vez por persona", "Downloads at once per person", "number", (1, 20)),
         ("user_daily_mb", "Cuota diaria por persona (MB, 0 = sin cuota)", "Daily quota per person (MB, 0 = none)", "number", (0, 100000)),
         ("ai_daily", "Consultas de IA al día por persona (0 = sin límite)", "AI requests a day per person (0 = no limit)", "number", (0, 1000)),
+        ("ai_attempt_daily", "Intentos de IA al día por persona, fallos incluidos (0 = automático)", "AI attempts a day per person, failures included (0 = automatic)", "number", (0, 100000)),
         ("image_daily", "Imágenes al día por persona (0 = sin límite)", "Images a day per person (0 = no limit)", "number", (0, 200)),
         ("code_daily", "Proyectos del Programador al día por persona (0 = sin límite)", "Coder projects a day per person (0 = no limit)", "number", (0, 50)),
         ("ai_reserve", "IA reservada a la administración (%)", "AI kept for administration (%)", "number", (0, 90)),
@@ -2116,7 +2117,7 @@ def settings_view(locale: str) -> list[dict[str, Any]]:
     for (title_es, title_en), items in APP_SETTINGS:
         rows = []
         for key, label_es, label_en, kind, extra in items:
-            if private and key in {"user_jobs", "user_daily_mb", "ai_daily", "image_daily", "code_daily", "ai_reserve"}:
+            if private and key in {"user_jobs", "user_daily_mb", "ai_daily", "ai_attempt_daily", "image_daily", "code_daily", "ai_reserve"}:
                 continue  # legacy sharing controls do not apply to the private owner
             if not state.can_change(key):
                 continue
@@ -2565,6 +2566,8 @@ def op_image(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     result = images.generate(prompt, model)
     if result.error == "person_quota":
         raise AppError(usage.limit_text("image", locale))
+    if result.error == "attempt_quota":
+        raise AppError(usage.limit_text("attempt", locale))
     if not result.data:
         name = result.source or tr(locale, "El modelo", "The model")
         back = _clock(state.cooldown_until(model)) if model else ""

@@ -265,10 +265,10 @@ def more(chat_id: int, locale: str) -> str:
 
 def send_image(chat_id: int, prompt: str, locale: str) -> None:
     result = images.generate(prompt)
-    if result.error == "person_quota":
+    if result.error in {"person_quota", "attempt_quota"}:
         from . import usage
 
-        chat.text(chat_id, "⚠️ " + usage.limit_text("image", locale))
+        chat.text(chat_id, "⚠️ " + usage.limit_text("attempt" if result.error == "attempt_quota" else "image", locale))
         return
     if not result.data:
         reason = {"no_source": tr(locale, "no hay generadores configurados", "no generators are configured"),
@@ -578,6 +578,11 @@ def handle_attachment(chat_id: int, message: Any, caption: str, locale: str) -> 
         data = _read_bounded(path, 25 * 1024 * 1024)
         if not data or len(data) > 25 * 1024 * 1024:
             chat.text(chat_id, tr(locale, "⚠️ No pude leer el audio (máx. 25 MB).", "⚠️ Could not read the audio (max 25 MB)."))
+            return
+        from . import usage
+
+        if state.acting_as() and not usage.attempts_allowed(state.request_sender()):
+            chat.text(chat_id, "⚠️ " + usage.limit_text("attempt", locale))
             return
         progress.phase("🎤 Transcribiendo el audio…", "🎤 Transcribing the audio…")
         transcript = ai.transcribe(data, name or "voice.ogg", mime or "audio/ogg")

@@ -98,6 +98,7 @@ SETTING_RULES: dict[str, Any] = {
     "user_jobs": (1, 20),
     "user_daily_mb": (0, 100000),
     "ai_daily": (0, 1000),
+    "ai_attempt_daily": (0, 100000),
     "image_daily": (0, 200),
     "code_daily": (0, 50),
     "ai_reserve": (0, 90),
