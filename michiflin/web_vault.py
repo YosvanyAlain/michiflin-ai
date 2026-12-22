@@ -114,9 +114,9 @@ def load(owner: str, site: str) -> dict[str, Any] | None:
                     _path(owner, legacy).unlink(missing_ok=True)
                     return previous
             return None
-        raw = target.read_bytes()
-        if len(raw) > MAX_STATE_BYTES * 2:
+        if target.stat().st_size > MAX_STATE_BYTES * 2:
             raise ValueError("oversized")
+        raw = target.read_bytes()
         value = json.loads(_cipher(owner, site).decrypt(raw))
         if not isinstance(value, dict) or value.get("owner") != _identity(owner) or value.get("site") != site:
             raise ValueError("binding")

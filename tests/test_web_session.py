@@ -879,8 +879,11 @@ class EgressAndResearchTests(unittest.TestCase):
             status = 200
             def getheader(self, key):
                 return {"Content-Type": "text/html", "Content-Encoding": "gzip"}.get(key)
+            def __init__(self):
+                self.body = gzip.compress(b"<html><body>Readable public page</body></html>")
             def read(self, _size):
-                return gzip.compress(b"<html><body>Readable public page</body></html>")
+                body, self.body = self.body, b""
+                return body
         connection = mock.Mock()
         connection.getresponse.return_value = Response()
         with mock.patch.object(smart_agent, "_PublicHTTPS", return_value=connection):

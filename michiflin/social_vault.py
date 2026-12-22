@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,8 @@ def load(service: str, owner: str) -> dict[str, Any] | None:
     if not file.exists():
         return None
     try:
+        if file.stat().st_size > 1_000_000:
+            raise ValueError("oversized")
         data = json.loads(cipher.decrypt(file.read_bytes()).decode("utf-8"))
         if not isinstance(data, dict) or data.get("address") != owner or data.get("service") != service:
             raise ValueError("identity mismatch")
@@ -71,13 +74,14 @@ def save(service: str, owner: str, data: dict[str, Any]) -> None:
     file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     file.parent.chmod(0o700)
     encrypted = cipher.encrypt(json.dumps(dict(data, address=owner, service=service), separators=(",", ":")).encode())
-    temporary = file.with_suffix(".tmp")
-    fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    temporary = file.parent / ("." + secrets.token_hex(12) + ".tmp")
+    fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(encrypted)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temporary, file)
-        file.chmod(0o600)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -96,13 +100,18 @@ def request(allowed: set[str], method: str, url: str, **kwargs: Any) -> tuple[in
     try:
         with requests.Session() as session:
             session.trust_env = False
-            response = session.request(method, url, timeout=(10, 20), allow_redirects=False, **kwargs)
+            response = session.request(method, url, timeout=(10, 20), allow_redirects=False, stream=True, **kwargs)
             if 300 <= response.status_code < 400:
+                response.close()
                 raise AccountError("network")
-            if len(response.content) > 1_000_000:
-                raise AccountError("response")
+            body = bytearray()
+            for chunk in response.iter_content(65536):
+                body.extend(chunk)
+                if len(body) > 1_000_000:
+                    response.close()
+                    raise AccountError("response")
             try:
-                payload = response.json()
+                payload = json.loads(body)
             except ValueError:
                 payload = {}
             return response.status_code, payload if isinstance(payload, dict) else {}

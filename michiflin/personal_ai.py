@@ -107,9 +107,9 @@ def _load(address: str) -> dict[str, Any]:
         if not path.exists():
             return {"version": 1, "owner": address, "providers": []}
         try:
-            raw = path.read_bytes()
-            if len(raw) > 4_000_000:
+            if path.stat().st_size > 4_000_000:
                 raise PersonalError("vault")
+            raw = path.read_bytes()
             data = json.loads(_fernet(b"vault", address).decrypt(raw))
             if (not isinstance(data, dict) or data.get("version") != 1 or data.get("owner") != address
                     or not isinstance(data.get("providers"), list)):

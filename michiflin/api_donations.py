@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 import threading
@@ -25,21 +26,40 @@ _lock = threading.RLock()
 def _configuration() -> tuple[str, str]:
     repo = os.getenv('DONATION_REPO', os.getenv('STATE_BACKUP_REPO', '')).strip()
     token = os.getenv('GITHUB_TOKEN', '').strip()
-    if not token or not repo or repo.count('/') != 1:
+    if not token or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or '..' in repo:
         raise personal_ai.PersonalError('donation_unavailable')
     return repo, token
 
 
 def _request(method: str, url: str, token: str, **kwargs):
     try:
-        response = requests.request(method, url, headers={'Authorization': 'Bearer ' + token,
-            'Accept': 'application/vnd.github+json', **kwargs.pop('headers', {})},
-            allow_redirects=False, timeout=35, **kwargs)
+        with requests.Session() as session:
+            session.trust_env = False
+            response = session.request(method, url, headers={'Authorization': 'Bearer ' + token,
+                'Accept': 'application/vnd.github+json', **kwargs.pop('headers', {})},
+                allow_redirects=False, timeout=35, **kwargs)
+            _ = response.content  # materialize before closing the session
         if response.status_code not in {200, 201, 204, 404, 422}:
             raise personal_ai.PersonalError('donation_storage')
         return response
     except requests.RequestException:
         raise personal_ai.PersonalError('donation_storage') from None
+
+
+def _assets(repo: str, token: str, release_id: int) -> list:
+    assets = []
+    for page in range(1, 51):
+        response = _request('GET', _base(repo) + f'/releases/{release_id}/assets?per_page=100&page={page}', token)
+        try:
+            batch = response.json()
+        except ValueError:
+            batch = None
+        if response.status_code != 200 or not isinstance(batch, list):
+            raise personal_ai.PersonalError('donation_storage')
+        assets.extend(item for item in batch if isinstance(item, dict))
+        if len(batch) < 100:
+            return assets
+    raise personal_ai.PersonalError('donation_storage')
 
 
 def _base(repo: str) -> str:
@@ -133,10 +153,7 @@ def donate(address: str, provider_id: str, *, consent: object, version: object, 
             'version': CONSENT_VERSION, 'scope': 'shared-bot-pending-owner-review', 'daily': record['daily'], 'at': record['created']}}
         encrypted = personal_ai._fernet(b'api-donation').encrypt(json.dumps(payload, separators=(',', ':')).encode())
         # Retry reconciliation by the persisted random name, never duplicate a lost response.
-        response = _request('GET', base + f'/releases/{release_id}/assets?per_page=100', token)
-        assets = response.json()
-        if response.status_code != 200 or not isinstance(assets, list):
-            raise personal_ai.PersonalError('donation_storage')
+        assets = _assets(repo, token, release_id)
         existing = next((asset for asset in assets if asset.get('name') == record['name']), None)
         if existing is None:
             response = _request('POST', 'https://uploads.github.com/repos/' + quote(repo, safe='/') + f'/releases/{release_id}/assets',
@@ -164,10 +181,8 @@ def revoke(address: str, provider_id: str) -> dict:
         if record.get('repository') != repo:
             raise personal_ai.PersonalError('donation_storage')
         if type(record.get('asset_id')) is not int:
-            response = _request('GET', _base(repo) + f"/releases/{record['release_id']}/assets?per_page=100", token)
-            if response.status_code != 200 or not isinstance(response.json(), list):
-                raise personal_ai.PersonalError('donation_storage')
-            asset = next((item for item in response.json() if item.get('name') == record.get('name')), None)
+            assets = _assets(repo, token, record['release_id'])
+            asset = next((item for item in assets if item.get('name') == record.get('name')), None)
             if asset is None:
                 record.update(state='revoked', revoked=time.time())
                 _store_record(address, provider_id, record)
