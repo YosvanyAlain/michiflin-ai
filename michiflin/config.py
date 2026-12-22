@@ -402,7 +402,7 @@ MAX_FILEKIT_BYTES = env_int("MAX_FILEKIT_MB", 2048) * MIB
 # bytes (0 = exempt there too; the shared cap and free-disk floor still
 # apply to everyone). Deletes and history clearing are never quota-blocked,
 # so a person over quota can always free space.
-FILEKIT_USER_MAX_BYTES = max(0, env_int("FILEKIT_USER_MAX_MB", 512)) * MIB
+FILEKIT_USER_MAX_BYTES = max(0, env_int("FILEKIT_USER_MAX_MB", 1024)) * MIB
 FILEKIT_ADMIN_MAX_BYTES = max(0, env_int("FILEKIT_ADMIN_MAX_MB", 0)) * MIB
 FILEKIT_USER_MAX_ENTRIES = max(0, env_int("FILEKIT_USER_MAX_ENTRIES", 20000))
 FILEKIT_DAILY_OPS = max(0, env_int("FILEKIT_DAILY_OPS", 2000))

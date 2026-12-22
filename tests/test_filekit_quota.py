@@ -165,3 +165,11 @@ def test_quota_error_text_is_clear_in_both_locales():
     for code in ("quota_storage", "quota_entries", "quota_daily"):
         assert "cuota" in filekit.error_text(code, "es")
         assert "quota" in filekit.error_text(code, "en")
+
+
+def test_default_stored_quota_fits_one_maximum_file():
+    # A single legitimate maximum-size file (and the 600 MiB streaming RAR
+    # extraction) must fit a guest's stored quota; the shared filekit cap
+    # and the free-disk floor still bound the host.
+    assert config.FILEKIT_USER_MAX_BYTES >= config.MAX_FILE_BYTES
+    assert config.FILEKIT_USER_MAX_BYTES >= 600 * config.MIB
