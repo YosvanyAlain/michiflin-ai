@@ -59,6 +59,9 @@ DRAIN_SECONDS = 75
 _last_locale: dict[int, str] = {}
 _maintenance_notice: dict[str, float] = {}
 MAINTENANCE_NOTICE_GAP = 6 * 3600
+_readmit_notice: dict[str, float] = {}
+_readmit_lock = threading.Lock()
+READMIT_GAP = 600
 
 
 def _language_identity(chat_id: int) -> tuple[str, str]:
@@ -245,6 +248,50 @@ def _leave_existing_groups(bot: Any, accid: int) -> None:
         log.debug("group startup sweep deferred (%s)", type(exc).__name__)
 
 
+def _maybe_readmit(bot: Any, accid: int, msg: Any, address: str) -> bool:
+    """Re-run admission for a verified guest whose SecureJoin event was lost.
+
+    Admission normally fires on the inviter progress=1000 event. If that
+    event lands while no session is serving (maintenance, handover, restore
+    fail-closed), no pending record exists and the guest was stuck forever:
+    every message refused as identity_unverified with no way back except a
+    fresh invitation. A directly verified key contact (verifier_id == 1)
+    proves a completed SecureJoin with this bot, so their next encrypted
+    message safely re-triggers the full welcome path, which re-validates
+    ban, private mode and maintenance from scratch. Throttled per address;
+    the triggering message itself is still refused, the welcome follows.
+    """
+    if not config.INVITE_AUTO_ACCESS or config.is_owner_admin(address):
+        return False
+    if getattr(msg, "show_padlock", None) is not True:
+        return False
+    now = time.time()
+    with _readmit_lock:
+        if now - _readmit_notice.get(address, 0.0) < READMIT_GAP:
+            return False
+        _readmit_notice[address] = now
+        if len(_readmit_notice) > 512:
+            for stale in [a for a, t in _readmit_notice.items() if now - t >= READMIT_GAP]:
+                _readmit_notice.pop(stale, None)
+    try:
+        contact = bot.rpc.get_contact(accid, int(msg.from_id))
+        if (str(getattr(contact, "address", "") or "").lower() != address
+                or getattr(contact, "is_verified", None) is not True
+                or getattr(contact, "verifier_id", None) != 1
+                or getattr(contact, "is_key_contact", None) is not True
+                or getattr(contact, "e2ee_avail", None) is not True):
+            return False
+        members = bot.rpc.get_chat_contacts(accid, int(msg.chat_id))
+        if len(members) != 1 or int(members[0]) != int(msg.from_id):
+            return False
+    except Exception as exc:
+        log.warning("readmission check deferred (%s)", type(exc).__name__)
+        return False
+    log.warning("verified guest without grant; re-running admission")
+    _submit_welcome(bot, accid, int(msg.from_id))
+    return True
+
+
 def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
     """Decide whether a message needs work; raises on transient RPC failures so it is retried later."""
     info = bot.rpc.get_basic_chat_info(accid, msg.chat_id)
@@ -277,6 +324,9 @@ def _screen(bot: Any, accid: int, msg: Any) -> tuple | None:
         # the guest still receives no reply and no read receipt.
         if config.INVITE_AUTO_ACCESS and not config.is_owner_admin(address):
             log.warning("message refused: identity_unverified in chat %s", msg.chat_id)
+            # A verified guest with no grant lost their SecureJoin event
+            # (maintenance/handover); let this message re-run admission.
+            _maybe_readmit(bot, accid, msg, address)
             if admin.record_attempt(address, kind="message", reason="identity_unverified"):
                 if not admin.alert_admins(admin.alert_text(address, text)):
                     admin.alert_failed(address, "message", "identity_unverified")

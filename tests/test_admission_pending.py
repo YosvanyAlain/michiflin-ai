@@ -234,3 +234,53 @@ def test_pending_and_reply_records_are_purged_with_the_person():
     clean, counts = person_purge.purge_person(state.data, ALICE, owner=OWNER)
     assert clean["admission_pending"] == {} and clean["admission_reply"] == {}
     assert counts["admission_pending"] == 1 and counts["admission_reply"] == 1
+
+
+def _guest_message(**over):
+    msg = SimpleNamespace(chat_id=21, from_id=15, text="/comandos", file=None,
+                          file_name="", is_info=False, show_padlock=True, id=77)
+    for key, value in over.items():
+        setattr(msg, key, value)
+    return msg
+
+
+def test_verified_guest_message_reruns_lost_admission(monkeypatch):
+    """SecureJoin event lost in maintenance: next message re-admits."""
+    rpc = Rpc()
+    submitted = []
+    monkeypatch.setattr(app, "_submit_welcome",
+                        lambda b, accid, cid: submitted.append((accid, cid)))
+    app._readmit_notice.clear()
+    assert app._screen(bot(rpc), 1, _guest_message()) is None  # still refused
+    assert submitted == [(1, 15)]
+    # Throttled: a burst of messages does not re-submit.
+    assert app._screen(bot(rpc), 1, _guest_message(id=78)) is None
+    assert submitted == [(1, 15)]
+
+
+def test_unverified_or_plaintext_message_never_readmits(monkeypatch):
+    rpc = Rpc()
+    submitted = []
+    monkeypatch.setattr(app, "_submit_welcome",
+                        lambda b, accid, cid: submitted.append(cid))
+    app._readmit_notice.clear()
+    rpc.contact.is_verified = False
+    assert app._screen(bot(rpc), 1, _guest_message()) is None
+    rpc.contact.is_verified = True
+    rpc.contact.verifier_id = 42  # verified by someone else, not this bot
+    app._readmit_notice.clear()
+    assert app._screen(bot(rpc), 1, _guest_message(id=79)) is None
+    rpc.contact.verifier_id = 1
+    app._readmit_notice.clear()
+    assert app._screen(bot(rpc), 1, _guest_message(id=80, show_padlock=False)) is None
+    assert submitted == []
+
+
+def test_readmission_admits_and_welcomes_end_to_end():
+    rpc = Rpc()
+    app._readmit_notice.clear()
+    assert app._screen(bot(rpc), 1, _guest_message()) is None
+    # _submit_welcome runs async in production; drive the same path inline.
+    done, admitted, _reason = app._welcome_result(bot(rpc), 1, 15)
+    assert done and admitted and community.allowed(ALICE)
+    miniapp.welcome.assert_called()
