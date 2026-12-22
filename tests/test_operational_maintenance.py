@@ -497,6 +497,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
              mock.patch.object(media, "format_options", return_value={"format": "best"}), \
              mock.patch.object(media, "_routes", side_effect=lambda _url: [""]), \
              mock.patch.object(config, "MIN_FREE_DISK_BYTES", 0), \
+             mock.patch.object(config, "EGRESS_ALLOWED_PORTS", frozenset({80, 443, server.server_port})), \
              mock.patch.object(media, "download", side_effect=download):
             with self.assertRaises(InterruptedError):
                 queue._prepare(job)

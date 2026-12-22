@@ -250,11 +250,14 @@ def _shrink(data: bytes, max_width: int = 900, quality: int = 55) -> bytes | Non
         return None
 
 
-def _context(browser: Any, device: str, block_heavy: bool = False, proxy: str = "", shrink_images: bool = False, scale: float = 1.0) -> Any:
+def _context(browser: Any, device: str, block_heavy: bool = False, proxy: Any = "", shrink_images: bool = False, scale: float = 1.0) -> Any:
     # Chromium normally bypasses proxies for loopback destinations. Disable that
     # exception so rebinding/private targets cannot escape before the gateway
     # gets a chance to reject them.
-    extra = {"proxy": {"server": proxy, "bypass": "<-loopback>"}} if proxy else {}
+    # EgressProxy.playwright_proxy carries the relay token as separate
+    # username/password fields, which is how Chromium accepts proxy
+    # credentials; a plain URL string remains supported for other callers.
+    extra = {"proxy": proxy if isinstance(proxy, dict) else {"server": proxy, "bypass": "<-loopback>"}} if proxy else {}
     if device == "desktop":
         context = browser.new_context(viewport={"width": 1280, "height": 900}, user_agent=net.DESKTOP_UA, locale="es-ES",
                                       device_scale_factor=scale, reduced_motion="reduce", **extra)
@@ -404,14 +407,14 @@ def _with_proxy_fallback(work: Callable[..., Any]) -> Callable[..., Any]:
     def run(browser: Any, *args: Any) -> Any:
         try:
             with egress.EgressProxy(allow_http=True) as direct:
-                return work(browser, *args, proxy=direct.url)
+                return work(browser, *args, proxy=getattr(direct, "playwright_proxy", None) or direct.url)
         except Exception as exc:
             if not (config.WEB_PROXY and network_error(exc)):
                 raise
             # Browser errors may embed a URL with private query parameters.
             log.info("browser retry via configured upstream proxy (%s)", exc.__class__.__name__)
             with egress.EgressProxy(upstream=config.WEB_PROXY, allow_http=True) as upstream:
-                return work(browser, *args, proxy=upstream.url)
+                return work(browser, *args, proxy=getattr(upstream, "playwright_proxy", None) or upstream.url)
     return run
 
 

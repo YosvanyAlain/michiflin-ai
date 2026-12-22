@@ -12,7 +12,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-from . import egress
+from . import config, egress
 from .config import WEB_PROXY
 
 BROWSER_UA = (
@@ -199,6 +199,12 @@ def validate_public_url(url: str) -> str:
         raise ValueError("dns") from None
     if not addresses or any(_blocked(address) for address in addresses):
         raise ValueError("private_url")
+    # Same destination-port policy the gateway enforces, checked early so
+    # the person gets a clear error instead of a failed connection. The
+    # gateway remains the authority for redirects and browser subresources.
+    effective_port = port if port is not None else (443 if parsed.scheme == "https" else 80)
+    if config.EGRESS_ALLOWED_PORTS is not None and effective_port not in config.EGRESS_ALLOWED_PORTS:
+        raise ValueError("port_not_allowed")
     return normalized
 
 

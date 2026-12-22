@@ -9,7 +9,9 @@ end-to-end between the worker and the destination.
 from __future__ import annotations
 
 import base64
+import hmac
 import http.client
+import secrets
 import ipaddress
 import select
 import shutil
@@ -22,6 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
+
+from . import config
 
 try:
     import socks
@@ -244,12 +248,17 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, path: str, max_bytes: int, upstream: _Proxy | None, allow_http: bool = False):
+    def __init__(self, path: str, max_bytes: int, upstream: _Proxy | None, allow_http: bool = False,
+                 allowed_ports: frozenset[int] | None = None):
         self.limit = threading.BoundedSemaphore(MAX_CLIENTS)
         self.remaining = max_bytes
         self.budget_lock = threading.Lock()
         self.upstream = upstream
         self.allow_http = allow_http
+        # None means the operator opted into any public port
+        # (EGRESS_ALLOWED_PORTS=any); otherwise only these destination
+        # ports are reachable through user-driven egress.
+        self.allowed_ports = allowed_ports
         self.proxy_failure = threading.Event()
         super().__init__(path, _Handler)
 
@@ -342,6 +351,11 @@ def _serialize_http_request(method: bytes, version: bytes, path: bytes, host_hea
     return b"\r\n".join(lines) + b"\r\n\r\n"
 
 
+def _check_port(server: _Server, port: int) -> None:
+    if server.allowed_ports is not None and port not in server.allowed_ports:
+        raise EgressError("port_not_allowed")
+
+
 class _Handler(socketserver.BaseRequestHandler):
     server: _Server
     request: socket.socket
@@ -374,6 +388,7 @@ class _Handler(socketserver.BaseRequestHandler):
                 if parts[2] not in {b"HTTP/1.0", b"HTTP/1.1"}:
                     raise EgressError("method")
                 host, port = _authority(authority, allow_nonstandard_port=self.server.allow_http)
+                _check_port(self.server, port)
                 remote = _connect(host, port, self.server.upstream)
                 self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 established = True
@@ -381,6 +396,7 @@ class _Handler(socketserver.BaseRequestHandler):
                 if not self.server.allow_http:
                     raise EgressError("method")
                 host, port, method, version, path, host_header, safe_fields = _parse_http_request(first_line, fields)
+                _check_port(self.server, port)
                 upstream = self.server.upstream
                 if upstream is not None and upstream.scheme == "http":
                     # An upstream HTTP proxy receives a numeric absolute URI,
@@ -432,12 +448,16 @@ class _Handler(socketserver.BaseRequestHandler):
 class Gateway:
     """A private Unix socket; place it in a non-listable randomized directory."""
 
-    def __init__(self, socket_path: Path, max_bytes: int = 100_000_000, upstream: str = "", allow_http: bool = False):
+    def __init__(self, socket_path: Path, max_bytes: int = 100_000_000, upstream: str = "", allow_http: bool = False,
+                 allowed_ports: frozenset[int] | None = None):
         self.path = socket_path
         proxy = _proxy(upstream) if upstream else None
         if proxy is not None:
             _probe_proxy(proxy)
-        self.server = _Server(str(socket_path), max_bytes, proxy, allow_http)
+        # allowed_ports=None here means "operator policy from config", whose
+        # own None is the explicit any-port opt-in.
+        ports = config.EGRESS_ALLOWED_PORTS if allowed_ports is None else allowed_ports
+        self.server = _Server(str(socket_path), max_bytes, proxy, allow_http, ports)
         try:
             socket_path.chmod(0o666)  # reachable by the unprivileged socat inside the worker namespace
             self.thread = threading.Thread(target=self.server.serve_forever, args=(POLL_SECONDS,),
@@ -470,8 +490,9 @@ class _RelayServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = False
     daemon_threads = True
 
-    def __init__(self, socket_path: Path):
+    def __init__(self, socket_path: Path, token: str = ""):
         self.socket_path = str(socket_path)
+        self.token = token
         self.active: set[socket.socket] = set()
         self.active_lock = threading.Lock()
         super().__init__(("127.0.0.1", 0), _RelayHandler)
@@ -487,16 +508,67 @@ class _RelayServer(socketserver.ThreadingTCPServer):
             current.close()
 
 
+def _relay_authorized(fields: list[bytes], token: str) -> bool:
+    """Constant-time check of the per-instance relay token (Basic auth)."""
+    expected = base64.b64encode(f"michiflin:{token}".encode("ascii"))
+    for field in fields:
+        name, separator, value = field.partition(b":")
+        if separator and name.strip().lower() == b"proxy-authorization":
+            scheme, _, credential = value.strip().partition(b" ")
+            return scheme.lower() == b"basic" and hmac.compare_digest(credential.strip(), expected)
+    return False
+
+
 class _RelayHandler(socketserver.BaseRequestHandler):
     server: _RelayServer
+
+    def _authenticated_head(self) -> bytes | None:
+        """Read one request head, enforce the relay token, return bytes to forward.
+
+        Clients with credentials in the proxy URL (requests, yt-dlp) send
+        Proxy-Authorization immediately; Chromium answers the 407 challenge,
+        possibly on the same connection, so a few rounds are allowed. The
+        credential header is stripped before forwarding: the token belongs
+        to this relay only and never reaches the gateway or the origin.
+        """
+        token = self.server.token
+        if not token:
+            return b""  # operator disabled relay auth; raw forwarding below
+        pending = b""
+        for _attempt in range(3):
+            data = pending
+            while b"\r\n\r\n" not in data and len(data) <= MAX_HEADER:
+                piece = self.request.recv(min(4096, MAX_HEADER + 1 - len(data)))
+                if not piece:
+                    return None
+                data += piece
+            raw_headers, separator, pending = data.partition(b"\r\n\r\n")
+            if not separator or len(raw_headers) > MAX_HEADER:
+                return None
+            lines = raw_headers.split(b"\r\n")
+            if _relay_authorized(lines[1:], token):
+                kept = [line for line in lines
+                        if line.partition(b":")[0].strip().lower() != b"proxy-authorization"]
+                return b"\r\n".join(kept) + b"\r\n\r\n" + pending
+            self.request.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\n"
+                                 b'Proxy-Authenticate: Basic realm="michiflin"\r\n'
+                                 b"Content-Length: 0\r\n\r\n")
+            pending = b""
+        return None
 
     def handle(self) -> None:
         remote = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         with self.server.active_lock:
             self.server.active.add(self.request)
         try:
+            self.request.settimeout(8)
+            head = self._authenticated_head()
+            if head is None:
+                return
             remote.settimeout(5)
             remote.connect(self.server.socket_path)
+            if head:
+                remote.sendall(head)
             remote.settimeout(None)
             self.request.settimeout(None)
             sockets = [self.request, remote]
@@ -523,25 +595,39 @@ class EgressProxy:
 
     Browser and library clients can use an ordinary HTTP proxy URL while all
     origin name resolution, public-address checks and numeric connections stay
-    in Gateway. Only the listener's random port is exposed on loopback.
+    in Gateway. The loopback listener requires a per-instance token embedded
+    in the URL (or in playwright_proxy for Chromium, which takes credentials
+    separately), so other local processes cannot borrow the egress path
+    while it exists. EGRESS_RELAY_AUTH=0 restores the unauthenticated relay.
     """
 
-    def __init__(self, upstream: str = "", max_bytes: int = 1_000_000_000, allow_http: bool = True):
+    def __init__(self, upstream: str = "", max_bytes: int = 1_000_000_000, allow_http: bool = True,
+                 allowed_ports: frozenset[int] | None = None):
         self.root = Path(tempfile.mkdtemp(prefix="michiflin-egress-"))
         self.root.chmod(0o700)
         self.gateway: Gateway | None = None
         self.server: _RelayServer | None = None
         self.thread: threading.Thread | None = None
         self.url = ""
+        self.playwright_proxy: dict[str, str] = {}
         self._closed = False
         try:
             path = self.root / "gate.sock"
-            self.gateway = Gateway(path, max_bytes=max_bytes, upstream=upstream, allow_http=allow_http)
-            self.server = _RelayServer(path)
+            self.gateway = Gateway(path, max_bytes=max_bytes, upstream=upstream, allow_http=allow_http,
+                                   allowed_ports=allowed_ports)
+            token = secrets.token_urlsafe(24) if config.EGRESS_RELAY_AUTH else ""
+            self.server = _RelayServer(path, token)
             self.thread = threading.Thread(target=self.server.serve_forever, args=(POLL_SECONDS,),
                                            name="egress-relay", daemon=True)
             self.thread.start()
-            self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+            port = self.server.server_address[1]
+            if token:
+                self.url = f"http://michiflin:{token}@127.0.0.1:{port}"
+                self.playwright_proxy = {"server": f"http://127.0.0.1:{port}", "username": "michiflin",
+                                         "password": token, "bypass": "<-loopback>"}
+            else:
+                self.url = f"http://127.0.0.1:{port}"
+                self.playwright_proxy = {"server": self.url, "bypass": "<-loopback>"}
         except BaseException:
             self.close()
             raise

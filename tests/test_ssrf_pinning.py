@@ -12,10 +12,17 @@ from unittest import mock
 
 import pytest
 
-from michiflin import egress, net
+from michiflin import config, egress, net
 
 TEST_HOST = "fixture.example"
 TEST_IP = "8.8.8.8"
+
+
+@pytest.fixture(autouse=True)
+def _fixture_port_policy(monkeypatch):
+    # The loopback origin listens on an ephemeral port; the destination-port
+    # policy (80/443 by default) is covered in test_egress_ports_relay.py.
+    monkeypatch.setattr(config, "EGRESS_ALLOWED_PORTS", None)
 
 
 class _OriginHandler(http.server.BaseHTTPRequestHandler):

@@ -241,6 +241,31 @@ MICHIFLIN_GITHUB_TOKEN = env("MICHIFLIN_GITHUB_TOKEN")
 MEDIA_PROXY = env("MEDIA_PROXY")
 WEB_PROXY = env("WEB_PROXY", MEDIA_PROXY)
 YTDLP_COOKIES = env("YTDLP_COOKIES")
+# Destination ports user-driven egress may reach. The default keeps the bot
+# from being used as a port oracle against arbitrary public services; the
+# operator can add justified exceptions (e.g. "80,443,8080,8443") or restore
+# the legacy any-port behavior with EGRESS_ALLOWED_PORTS=any. An invalid
+# value refuses to start instead of silently widening egress.
+def _egress_ports() -> frozenset[int] | None:
+    raw = env("EGRESS_ALLOWED_PORTS", "80,443").lower()
+    if raw in {"any", "*"}:
+        return None
+    ports = set()
+    for item in raw.split(","):
+        item = item.strip()
+        if not item.isdigit() or not 1 <= int(item) <= 65535:
+            raise RuntimeError(f"invalid EGRESS_ALLOWED_PORTS={raw!r}; refusing to start")
+        ports.add(int(item))
+    if not ports:
+        raise RuntimeError(f"invalid EGRESS_ALLOWED_PORTS={raw!r}; refusing to start")
+    return frozenset(ports)
+
+
+EGRESS_ALLOWED_PORTS = _egress_ports()
+# The short-lived loopback relay requires a per-instance token (embedded in
+# EgressProxy.url) so other local processes cannot borrow the egress path
+# while it exists. EGRESS_RELAY_AUTH=0 restores the unauthenticated relay.
+EGRESS_RELAY_AUTH = env("EGRESS_RELAY_AUTH", "1") != "0"
 
 # Discard completed local download copies by default so media is non-persistent across handovers.
 RETAIN_DOWNLOADED_MEDIA = env("RETAIN_DOWNLOADED_MEDIA", "0") != "0"

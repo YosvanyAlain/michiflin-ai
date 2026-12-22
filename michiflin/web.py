@@ -26,6 +26,7 @@ def url_error(exc: Exception, locale: str) -> str:
     messages = {
         "bad_url": ("el enlace no es una dirección web válida", "the link is not a valid web address"),
         "private_url": ("no se permiten direcciones de redes privadas", "private-network addresses are not allowed"),
+        "port_not_allowed": ("ese puerto no está permitido; usa un enlace web normal (80/443)", "that port is not allowed; use a normal web link (80/443)"),
         "dns": ("no existe ese dominio o no responde", "that domain does not exist or does not answer"),
         "too_large": ("la página es demasiado grande", "the page is too large"),
         "empty_page": ("la página no tiene texto legible", "the page has no readable text"),
