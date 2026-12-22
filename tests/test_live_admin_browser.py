@@ -31,7 +31,8 @@ def test_admin_retains_live_controls():
 
 def test_member_tour_has_no_live_entry():
     with browser_fixture('es',{'width':390,'height':844},init_script='window.__fixtureAdmin=false;') as (page,errors):
-        page.evaluate('onboarding(true)')
+        page.evaluate('openOnboarding(true)')
+        page.locator('.tour-dot').first.wait_for(state='visible')
         page.locator('.tour-dot').nth(2).click()
         assert 'Live' not in page.locator('.quick-tour').inner_text()
         assert errors==[]

@@ -1,5 +1,17 @@
 "use strict";
 
+/* Version constants live in core (always loaded) so Settings/startup checks
+   never need the lazy changelog component just to name the current build. */
+var APP_VERSION = "6.2.14";
+var APP_MINIAPP_VERSION = "v19";
+var APP_MINIAPP_RELEASE = "international-v19";
+
+function shortMiniappVersion(release) {
+  const raw = String(release || "").trim();
+  const match = raw.match(/(?:^|-)v(\d+)$/i);
+  return match ? `v${match[1]}` : (raw || APP_MINIAPP_VERSION);
+}
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const PROPS = new Set(["value", "checked", "disabled", "selected", "hidden", "multiple", "readOnly"]);
 
@@ -210,7 +222,11 @@ function has(key) {
 }
 
 function t(key, vars) {
-  let text = has(key) ? I18N[lang()][key] : key;
+  // Only one dictionary is loaded at boot; fall back to the other language
+  // (once loaded) instead of showing the raw key.
+  const other = lang() === "es" ? "en" : "es";
+  let text = has(key) ? I18N[lang()][key]
+    : (I18N[other] && Object.prototype.hasOwnProperty.call(I18N[other], key) ? I18N[other][key] : key);
   const simpleWeb = {
     web_hint: ['Busca o pega un enlace para leerlo.','Search or paste a link to read it.'],
     help_web_b: ['Busca un tema o pega un enlace. Toca un resultado para leer la página; desde el lector puedes obtener PDF, capturas o archivos. Algunos sitios pueden bloquear el acceso.','Search for a topic or paste a link. Tap a result to read the page; the reader offers PDF, screenshots and files. Some sites may block access.'],
@@ -268,6 +284,17 @@ function fmtTime(seconds) {
 
 function now() {
   return Date.now() / 1000;
+}
+
+// Load a dictionary on demand (language switch, or a boot race where the
+// inline loader's file has not executed yet). Resolves immediately when the
+// dictionary is already present.
+function ensureLanguage(code) {
+  const wanted = code === "es" ? "es" : "en";
+  if (I18N[wanted] && Object.keys(I18N[wanted]).length) return Promise.resolve();
+  return ensureScript("i18n/" + wanted + ".js").then(() => {
+    I18N[wanted] = wanted === "es" ? I18N_ES : I18N_EN;
+  });
 }
 
 const __loadedScripts = new Set();

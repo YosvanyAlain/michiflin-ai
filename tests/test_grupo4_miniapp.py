@@ -175,3 +175,69 @@ def test_complete_local_wipe_keeps_only_prefs_and_bridge():
         table = read(f"i18n/{lang}.js")
         for key in ("wipe_all", "wipe_all_q"):
             assert re.search(rf"^\s+{key}:", table, re.M), (lang, key)
+
+
+# --- Commit 3: lazy parse, one language, splash, dead CSS -------------------
+
+LAZY_SCRIPTS = ("qr.js", "filekit-path.js", "vendor/noble/filekit-crypto.js",
+                "filekit.js", "utilities.js", "components/changelog.js",
+                "components/onboarding.js", "views/help.js")
+
+
+def test_initial_parse_defers_unused_modules():
+    html = read("index.html")
+    loaded = re.findall(r'<script[^>]*src="([^"]+)"', html)
+    # Only the shell parses up front, in order, deferred.
+    assert loaded == ["webxdc.js", "i18n/index.js", "core.js", "app.js",
+                      "notifications.js"], loaded
+    assert html.count("<script defer src=") == len(loaded)
+    for src in LAZY_SCRIPTS:
+        assert f'<script defer src="{src}"' not in html
+        assert (APP / src).exists(), src  # still shipped for on-demand load
+    app = read("app.js")
+    # Every lazy module has a first-use loader.
+    for needle in ('installLazyView("help", ["views/help.js"]',
+                   'installLazyView("changelog", ["components/changelog.js"]',
+                   'ensureScript("components/onboarding.js")',
+                   'ensureScript("utilities.js")', 'ensureScript("qr.js")',
+                   '"vendor/noble/filekit-crypto.js", "filekit.js"'):
+        assert needle in app, needle
+    # Returning users parse neither onboarding nor changelog at startup.
+    assert "if (!tourPending && !changelogPending) return;" in app
+    # Version constants moved to always-loaded core.
+    assert 'var APP_VERSION = "6.2.14";' in read("core.js")
+    assert "var APP_VERSION" not in read("components/changelog.js")
+    # Initial parse budget: shell + one dictionary well under the old
+    # both-languages + everything total (~810 KB).
+    shell = sum((APP / src).stat().st_size for src in loaded if (APP / src).exists())
+    one_language = max((APP / f"i18n/{lang}.js").stat().st_size for lang in ("es", "en"))
+    assert shell + one_language < 520_000, shell + one_language
+
+
+def test_single_language_loading_and_fallback():
+    html = read("index.html")
+    assert 'node.src = "i18n/" + lang + ".js";' in html
+    assert '<script defer src="i18n/es.js">' not in html
+    assert '<script defer src="i18n/en.js">' not in html
+    core = read("core.js")
+    assert "function ensureLanguage(code)" in core
+    assert 'ensureScript("i18n/" + wanted + ".js")' in core
+    # t() falls back to the other loaded dictionary instead of the raw key.
+    assert "I18N[other][key]" in core
+    app = read("app.js")
+    # Boot waits for the dictionary; language switch loads before rendering.
+    assert "ensureLanguage(lang()).then(startBoot).catch(startBoot);" in app
+    assert "ensureLanguage(lang()).then(apply).catch(apply);" in app
+    for lang in ("es", "en"):
+        assert re.search(r"^\s+changelog_title:", read(f"i18n/{lang}.js"), re.M)
+
+
+def test_splash_has_no_forced_wait_and_dead_css_removed():
+    app = read("app.js")
+    assert "720" not in app.split("function finishStartup()")[1].split("function boot()")[0]
+    assert 'boot.classList.add("is-leaving")' in app
+    css = read("app.css")
+    assert css.count("@keyframes slide") == 1
+    assert "translate3d(-110%, 0, 0)" in css  # the definition that used to win
+    assert css.count(".row.wrap { flex-wrap: wrap; }") == 1
+    assert css.count(".stat.warn b { color: var(--warn); }") == 1

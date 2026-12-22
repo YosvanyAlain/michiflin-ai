@@ -84,10 +84,10 @@ def test_startup_is_opaque_and_brief_without_waiting_for_transport(engine,theme,
         page.evaluate('window.__michiflinPaintStart=Date.now()')
         held[0].continue_()
         page.wait_for_function('window.__michiflinBootReady')
-        page.wait_for_timeout(150)
-        assert mark.is_visible()
+        # No forced splash wait: startup completes at the first frame and
+        # the mark only fades out non-blocking.
         page.wait_for_function('window.__michiflinStartupDone',timeout=2500)
-        assert page.evaluate('Date.now()-window.__michiflinPaintStart')>=800
+        assert page.evaluate('Date.now()-window.__michiflinPaintStart')<800
         assert not page.evaluate('document.querySelector("#app").inert')
         assert page.locator('#welcome-guidance').count()==0
         assert errors==[]
@@ -138,7 +138,7 @@ def test_sheet_opened_during_startup_keeps_modal_lock_and_unlocks_after_close(en
         page.evaluate('window.__michiflinPaintStart = Date.now()')
         assert len(held) == 1
         held[0].continue_()
-        page.wait_for_function('window.__michiflinBootReady && !window.__michiflinStartupDone')
+        page.wait_for_function('window.__michiflinBootReady')
         page.evaluate("openSheet('Startup sheet', 'Synthetic content')")
         page.wait_for_function('window.__michiflinStartupDone')
         assert page.locator('#app').evaluate('el => el.inert')

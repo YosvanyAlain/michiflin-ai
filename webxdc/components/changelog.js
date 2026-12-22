@@ -3,15 +3,7 @@
 /* ==========================================================================
    Version changelog ("Novedades" / Bot + Miniapp history) — modular component
    ========================================================================== */
-var APP_VERSION = "6.2.14";
-var APP_MINIAPP_VERSION = "v19";
-var APP_MINIAPP_RELEASE = "international-v19";
-
-function shortMiniappVersion(release) {
-  const raw = String(release || "").trim();
-  const match = raw.match(/(?:^|-)v(\d+)$/i);
-  return match ? `v${match[1]}` : (raw || APP_MINIAPP_VERSION);
-}
+/* APP_VERSION / APP_MINIAPP_* / shortMiniappVersion live in core.js. */
 
 var APP_CHANGELOG = [
 {"scope":"bot","version":"6.2.14","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Mantenimiento de ayuda y navegación","en":"Help and navigation maintenance"},"items":[{"kind":"fixed","audience":"public","es":"Ayuda reorganizada con enlaces verificados, explicación actualizada del Grupo de Ayuda y de las herramientas sin conexión.","en":"Reorganized help with verified links and updated explanations of Help Group and offline tools."},{"kind":"improved","audience":"public","es":"Nombres más coherentes, recorrido accesible y controles de presentación ajustados al perfil de cada usuario.","en":"More consistent names, accessible onboarding and presentation controls matched to each user role."},{"kind":"improved","audience":"public","es":"El reinicio administrativo usa el cierre ordenado para terminar tareas y guardar el estado.","en":"Administrative restart uses orderly shutdown to finish work and save state."}]},
@@ -645,7 +637,7 @@ function registerChangelogView() {
             null),
           h("div", { class: "row wrap" },
             h("small", { class: "muted grow cl-tag" }, [activeRelease, activeBuild].filter(Boolean).join(" · ")),
-            h("button", { class: "btn ghost small", onclick: () => onboarding(true) }, icon("apps"), " ", es ? "Repetir tour" : "Replay tour"))),
+            h("button", { class: "btn ghost small", onclick: () => openOnboarding(true) }, icon("apps"), " ", es ? "Repetir tour" : "Replay tour"))),
         switcher,
         listBox);
       drawList();

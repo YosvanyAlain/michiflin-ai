@@ -34,7 +34,8 @@ def test_help_all_copy_and_every_destination(locale,engine,width,admin):
             assert not re.search(r'\bLive\b',page.locator('#view').text_content())
             page.evaluate("go('admin')")
             assert page.evaluate('current.view')=='settings'
-        page.evaluate('onboarding(true)')
+        page.evaluate('openOnboarding(true)')
+        page.locator('.tour-dots').wait_for(state='visible')
         assert page.locator('.tour-dots').get_attribute('role')=='group'
         page.locator('.tour-dot').nth(2).click()
         assert page.locator('.tour-dot[aria-current="step"]').count()==1

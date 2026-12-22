@@ -103,20 +103,38 @@ requestAnimationFrame(function(){window.__michiflinPaintStart=Date.now();});
 </div>
 <div id="sheet" class="sheet" hidden></div>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
-<script src="webxdc.js"></script>
-<script src="i18n/es.js"></script>
-<script src="i18n/en.js"></script>
-<script src="i18n/index.js"></script>
-<script src="core.js"></script>
-<script src="qr.js"></script>
-<script src="filekit-path.js"></script>
-<script src="vendor/noble/filekit-crypto.js"></script>
-<script src="filekit.js"></script>
-<script src="utilities.js"></script>
-<script src="components/changelog.js"></script>
-<script src="components/onboarding.js"></script>
-<script src="views/help.js"></script>
-<script src="app.js"></script>
-<script src="notifications.js"></script>
+<script>
+/* Load only the resolved language (~75-80 KB of parse saved). The other
+   dictionary loads on demand from Settings via ensureLanguage(). Deferred
+   scripts below keep their order; boot() also waits for the dictionary, so
+   a slow language file can never race the first render. */
+(function () {
+  var lang = "en";
+  try {
+    var pref = JSON.parse(localStorage.getItem("mf.prefs") || "{}");
+    if (pref.lang === "es" || pref.lang === "en") lang = pref.lang;
+    else {
+      var tags = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+      for (var i = 0; i < tags.length; i++) {
+        var primary = String(tags[i] || "").toLowerCase().replace("_", "-").split("-")[0];
+        if (primary === "es" || primary === "spa") { lang = "es"; break; }
+        if (primary === "en" || primary === "eng") break;
+      }
+    }
+  } catch (_) {}
+  var node = document.createElement("script");
+  node.src = "i18n/" + lang + ".js";
+  node.async = false;
+  document.head.appendChild(node);
+})();
+</script>
+<script defer src="webxdc.js"></script>
+<script defer src="i18n/index.js"></script>
+<script defer src="core.js"></script>
+<!-- Lazy on first use (ensureScript): qr.js, filekit-path.js,
+     vendor/noble/filekit-crypto.js, filekit.js, utilities.js,
+     components/changelog.js, components/onboarding.js, views/help.js -->
+<script defer src="app.js"></script>
+<script defer src="notifications.js"></script>
 </body>
 </html>

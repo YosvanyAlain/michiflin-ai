@@ -31,7 +31,7 @@ function createHelpGroupLoading() {
 }
 
 // Heavy panels load their scripts on first open (smaller first paint in WebView).
-function installLazyView(name, scripts, tab, titleKey) {
+function installLazyView(name, scripts, tab, titleKey, registrar = "") {
   VIEWS[name] = {
     tab,
     title: () => t(titleKey),
@@ -50,6 +50,7 @@ function installLazyView(name, scripts, tab, titleKey) {
             render(root, next) { window.BookShelf.mount(root, next || {}); },
           };
         }
+        if (registrar && typeof window[registrar] === "function") window[registrar]();
         const real = VIEWS[view];
         if (!real || real.__lazyScripts) {
           fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
@@ -69,6 +70,29 @@ installLazyView("live_web", ["live.js"], "web", "live_title");
 installLazyView("books", ["books.js"], "apps", "tile_books");
 installLazyView("community", ["views/community.js"], "home", "community_title");
 installLazyView("feedback", ["views/community.js"], "settings", "feedback_title");
+installLazyView("help", ["views/help.js"], "home", "help_title", "registerHelpView");
+installLazyView("changelog", ["components/changelog.js"], "home", "changelog_title", "registerChangelogView");
+
+// Onboarding/changelog load on first use only. The startup check runs from
+// core constants + stored marks, so a returning user parses neither file.
+function openOnboarding(force = false) {
+  if (typeof onboarding === "function") { onboarding(force); return; }
+  ensureScript("components/onboarding.js")
+    .then(() => onboarding(force))
+    .catch(() => toast(t("view_failed_body"), "bad"));
+}
+
+function maybeShowFirstRun() {
+  const sheet = document.getElementById("sheet");
+  if ((sheet && !sheet.hidden) || !window.webxdc) return;
+  const tourPending = !store.get("tour_done", false) && !store.get("tour_permanent", false);
+  const seen = store.get("changelog.seen", "");
+  const changelogPending = seen !== `${APP_VERSION}:${APP_MINIAPP_VERSION}` && seen !== APP_VERSION;
+  if (!tourPending && !changelogPending) return;
+  Promise.all([ensureScript("components/onboarding.js"), ensureScript("components/changelog.js")])
+    .then(() => maybeShowFirstRunOrChangelog())
+    .catch(() => {});
+}
 
 // Keep the latest request markers in memory as well: local storage may reject
 // a marker after the bridge has already saved and sent the tracked request.
@@ -2202,9 +2226,7 @@ VIEWS.home = {
   },
 };
 
-// Changelog & Help views live in webxdc/components/changelog.js and webxdc/views/help.js.
-registerChangelogView();
-registerHelpView();
+// Changelog & Help views are lazy (installLazyView above).
 
 // ---------------------------------------------------------------------------
 // AI.
@@ -4366,10 +4388,22 @@ const UTILITIES = [
 VIEWS.tools = {
   tab: "apps", title: () => t("tile_tools"),
   render(main, params) {
+    const definition = UTILITIES.find(item => item[0] === params.tool);
+    if (!definition && !window.LocalUtilities) {
+      // Local utilities (and the QR encoder they use) parse on first open.
+      add(main, h("p", { class: "empty small" }, t("loading")));
+      Promise.all([ensureScript("utilities.js"), ensureScript("qr.js")]).then(() => {
+        if (current.view !== "tools" || !main.isConnected) return;
+        fill(main);
+        VIEWS.tools.render(main, params);
+      }).catch(() => {
+        if (main.isConnected) fill(main, h("p", { class: "note bad" }, t("view_failed_body")));
+      });
+      return;
+    }
     if (String(params.tool || "").startsWith("local:")) {
       add(main, window.LocalUtilities.mount(params.tool.slice(6))); return;
     }
-    const definition = UTILITIES.find(item => item[0] === params.tool);
     if (!definition) {
       add(main, window.LocalUtilities.mount(),
         section(lang() === "en" ? "Bot tools" : "Con el bot",
@@ -4519,6 +4553,19 @@ VIEWS.downloads = {
       drawJobs = null;
       fill(body);
       if (which === "links") VIEWS.links.render(body);
+      else if (which === "kit" && typeof FileKitUI === "undefined") {
+        // Filekit + its crypto (~170 KB) parse only when the tab first opens.
+        fill(body, h("p", { class: "empty small" }, t("loading")));
+        Promise.all(["filekit-path.js", "vendor/noble/filekit-crypto.js", "filekit.js"]
+          .map((src) => ensureScript(src))).then(() => {
+          if (!body.isConnected || current.view !== "downloads"
+              || (current.params || {}).section !== "kit") return;
+          fill(body);
+          FileKitUI.render(body, kitOptions);
+        }).catch(() => {
+          if (body.isConnected) fill(body, h("p", { class: "note bad" }, t("view_failed_body")));
+        });
+      }
       else if (which === "kit") FileKitUI.render(body, kitOptions);
       else drawJobs = downloadPanel(body);
     };
@@ -4658,9 +4705,8 @@ VIEWS.settings = {
         appRow(t("set_language"), select(prefs.lang, [["auto", t("lang_auto")], ["es", "Español"], ["en", "English"]], (value) => {
           prefs.lang = value;
           savePrefs();
-          applyLook();
-          chrome();
-          render();
+          const apply = () => { applyLook(); chrome(); render(); };
+          ensureLanguage(lang()).then(apply).catch(apply);
         })),
         appRow(t("set_theme"), segmented(prefs.theme, [["system", t("theme_system")], ["light", t("theme_light")], ["dark", t("theme_dark")]], (value) => {
           prefs.theme = value;
@@ -4690,7 +4736,7 @@ VIEWS.settings = {
           h("span", { class: "grow" }, lang() === "en" ? "Version history" : "Historial de versiones"),
           h("span", { class: "chip subtle" }, `v${cache.version || APP_VERSION} · ${shortMiniappVersion(cache.release)}`), icon("next")),
         h("button", { class: "list-row", onclick: () => go("feedback") }, icon("chatDots"), h("span", { class: "grow" }, t("feedback_send")), icon("next")),
-        h("button", { class: "list-row", onclick: () => onboarding(true) }, icon("apps"), h("span", { class: "grow" }, t("tour_again")), icon("next")),
+        h("button", { class: "list-row", onclick: () => openOnboarding(true) }, icon("apps"), h("span", { class: "grow" }, t("tour_again")), icon("next")),
         h("button", { class: "list-row", onclick: () => go("help") }, icon("help"), h("span", { class: "grow" }, t("help_title")), icon("next")),
         h("button", { class: "list-row", onclick: () => hello(true) }, icon("refresh"), h("span", { class: "grow" }, t("sync")), icon("next")))),
       foldSection(t("sync_title"), h("div", { class: "card" }, syncTools())),
@@ -4735,12 +4781,25 @@ VIEWS.settings = {
     ];
     const selected = categories.find(item => item[0] === params.section);
     fill(main);
+    // The headline lives in the lazy changelog component: fill it in when
+    // that file arrives instead of parsing 30 KB to render Settings.
+    const whatsNewHeadline = h("small", { class: "muted" },
+      typeof APP_CHANGELOG !== "undefined" && APP_CHANGELOG[0]
+        ? (es ? APP_CHANGELOG[0].headline.es : APP_CHANGELOG[0].headline.en)
+        : (es ? "Novedades del bot y la miniapp" : "Bot and miniapp news"));
+    if (typeof APP_CHANGELOG === "undefined") {
+      ensureScript("components/changelog.js").then(() => {
+        if (whatsNewHeadline.isConnected && APP_CHANGELOG[0]) {
+          whatsNewHeadline.textContent = es ? APP_CHANGELOG[0].headline.es : APP_CHANGELOG[0].headline.en;
+        }
+      }).catch(() => {});
+    }
     if (!selected) add(main,
       h("button", { class: "card settings-whatsnew", onclick: () => go("changelog") },
         h("span", { class: "space-icon", "data-tone": "info" }, icon("info")),
         h("span", { class: "grow" },
           h("b", {}, es ? "Historial de versiones" : "Version history"),
-          h("small", { class: "muted" }, es ? APP_CHANGELOG[0].headline.es : APP_CHANGELOG[0].headline.en)),
+          whatsNewHeadline),
         h("span", { class: "stack cl-badge-col" },
           h("span", { class: "chip ok" }, `Bot v${cache.version || APP_VERSION}`),
           h("span", { class: "chip subtle" }, `App ${shortMiniappVersion(cache.release)}`)),
@@ -5424,10 +5483,14 @@ function inviteLinkSection(box) {
       const code = h("div", { class: "stack" });
       const toggle = h("button", { class: "btn ghost" }, icon("qr"), t("invite_qr_show"));
       let showing = false;
-      toggle.onclick = () => {
+      toggle.onclick = async () => {
         showing = !showing;
         fill(toggle, icon("qr"), t(showing ? "invite_qr_hide" : "invite_qr_show"));
         if (!showing) { fill(code); return; }
+        if (typeof qrSvg !== "function") {
+          try { await ensureScript("qr.js"); } catch (_) { toast(t("view_failed_body"), "bad"); return; }
+          if (!showing || !code.isConnected) return;
+        }
         const art = h("div", { class: "qr-art" });
         const palette = getComputedStyle(document.documentElement);
         const tone = (name, fallback) => palette.getPropertyValue(name).trim() || fallback;
@@ -5708,11 +5771,18 @@ VIEWS.estado = {
 // Paint the shell promptly; keep the immediate HTML mark only until the
 // first frame, then keep a brief readable local animation, never await mail.
 function finishStartup() {
+  // Unlock at the first painted frame: no forced splash wait. The mark
+  // fades out non-blocking (pointer-events: none while leaving).
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    const started = window.__michiflinPaintStart || Date.now();
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const boot = document.getElementById("boot-mark");
+    if (boot && !reduced) {
+      boot.classList.add("is-leaving");
+      setTimeout(() => boot.remove(), 190);
+    } else if (boot) {
+      boot.remove();
+    }
     const unlock = () => {
-      document.getElementById("boot-mark")?.remove();
       const sheet = document.getElementById("sheet");
       if (sheet && !sheet.hidden) {
         // A sheet opened during startup must keep the background inert until
@@ -5726,20 +5796,19 @@ function finishStartup() {
         if (current.view === "home") markVisibleNoticesRead();
         else markInlineVisibleNoticesRead();
       });
-      setTimeout(maybeShowFirstRunOrChangelog, reduced ? 0 : 120);
+      setTimeout(maybeShowFirstRun, reduced ? 0 : 120);
     };
-    setTimeout(() => {
-      const boot = document.getElementById("boot-mark");
-      if (boot && !reduced) {
-        boot.classList.add("is-leaving");
-        setTimeout(unlock, 190);
-      } else {
-        unlock();
-      }
-    }, Math.max(0, (reduced ? 250 : 720) - (Date.now() - started)));
+    unlock();
   }));
 }
 function boot() {
+  // Only one dictionary is loaded at startup; never render raw keys if its
+  // file is still in flight. A failed load still starts (recovery copy and
+  // keys beat a dead splash).
+  ensureLanguage(lang()).then(startBoot).catch(startBoot);
+}
+
+function startBoot() {
   // If a delayed host script eventually recovers, remove the watchdog message.
   document.getElementById("startup-recovery").hidden = true;
   applyLook(); chrome(); pruneSavedResults();

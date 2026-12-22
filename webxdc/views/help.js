@@ -140,7 +140,7 @@ function registerHelpView() {
                 ? "Guía rápida, atajos y respuestas para aprovechar Michiflin AI."
                 : "Quick guide, shortcuts and answers to get the most out of Michiflin AI."))),
           h("div", { class: "help-quick-row" },
-            h("button", { class: "btn primary small", onclick: () => onboarding(true) }, icon("apps"), " ", t("tour_again")),
+            h("button", { class: "btn primary small", onclick: () => openOnboarding(true) }, icon("apps"), " ", t("tour_again")),
             h("button", { class: "btn ghost small", onclick: () => go("changelog") }, icon("bolt"), " ", es ? "Novedades" : "What's new")),
           searchBox),
         emptyMsg,
