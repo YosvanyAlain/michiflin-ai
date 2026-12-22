@@ -640,6 +640,9 @@ def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True
             f"({len(encrypted)} bytes > {MAX_RELEASE_BACKUP_BYTES}); previous backups were kept"
         )
     release = _ensure_release(token, repo)
+    import backup_generations
+    if backup_generations.enabled():
+        release = backup_generations.write_release(token, repo, release)
     rid = release["id"]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(8) + ".bin"
     state_prefix, pending_prefix, _pattern = _backup_names()
@@ -864,7 +867,10 @@ def restore() -> None:
         if not anchor or anchor != ready or release is None:
             raise RuntimeError("verified release backup is missing; refusing stale Git fallback")
     if release is not None:
-        snapshots = sorted((x for x in _assets(token, repo, release["id"]) if _managed(x)),
+        import backup_generations
+        items = (backup_generations.restoration_assets(token, repo, release) if backup_generations.enabled()
+                 else _assets(token, repo, release["id"]))
+        snapshots = sorted((x for x in items if _managed(x)),
                            key=lambda x: (_created(x), x["id"]), reverse=True)
         for index, item in enumerate(snapshots):
             # Network failures are not mistaken for corruption or an empty account.

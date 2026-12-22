@@ -160,6 +160,8 @@ jobs:
       # Preserve existing snapshots during and after the handover. Storage may
       # grow; a full repository must stop new backups rather than delete history.
       STATE_BACKUP_RETAIN_ALL: "1"
+      # Private draft generations preserve history without hitting 1000 assets.
+      STATE_BACKUP_GENERATIONS: "1"
       # Historical sessions reject the reversible release-description fence.
       # This reviewed runtime must not start unless that fence is in place.
       STATE_BACKUP_FENCE_REQUIRED: "1"
