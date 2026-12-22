@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import tempfile
 import threading
 import time
@@ -21,6 +22,11 @@ from .util import utc_day
 
 VERSION = 5
 LINK_LIMIT = 2000
+# Link tokens: 25 base36 chars (~129 bits) from a CSPRNG. The command parser
+# lowercases the head and splits on "_", so the alphabet is lowercase alnum
+# only; a token never contains "_" or uppercase that parsing would destroy.
+LINK_TOKEN_LENGTH = 25
+LINK_TTL_SECONDS = 7 * 24 * 3600
 _ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 lock = threading.RLock()
@@ -215,6 +221,12 @@ def reset_own_settings() -> None:
 def forget_person(address: str) -> None:
     with lock:
         data["prefs"].pop((address or "").lower(), None)
+        owner = (address or "").strip().lower()
+        links = data.get("links")
+        if isinstance(links, dict):
+            for key in [key for key, entry in links.items()
+                        if isinstance(entry, dict) and str(entry.get("owner") or "") == owner]:
+                links.pop(key, None)
         prefix = (address or "").strip().lower() + ":"
         for field in ("chat_interfaces", "chat_languages"):
             records = data.setdefault(field, {})
@@ -303,6 +315,11 @@ def load() -> bool:
                     raise RuntimeError(f"Invalid runtime state field {key}; refusing to overwrite it")
             # Keep unknown fields too: they may belong to a newer or older runtime.
             data.update(stored)
+            # Legacy sequential link tokens (k<N>, no owner/action/expiry) are
+            # enumerable by anyone, and their owner cannot be inferred, so
+            # there is no safe grace window: purge them (and expired or
+            # malformed entries) at load; the save below persists the purge.
+            _prune_links(time.time())
         if LEGACY_STATE_FILE.exists() and not data["flags"].get("legacy_state_seen"):
             # Import only the compatible language setting; preserve the legacy file for the owner.
             try:
@@ -480,29 +497,63 @@ def guard_work(address: str, generation: int | None = None):
 
 
 # ---------------------------------------------------------------------------
-# Link registry: short ids make URLs tappable as chat commands (/v_ab).
+# Link registry: random tokens make URLs tappable as chat commands
+# (/v_<token>). Each token is bound to the person it was issued to and to one
+# canonical action, and it expires; resolution requires the same owner and
+# action. The old sequential k<N> ids were global and enumerable, so they
+# are never honoured again (see _prune_links and load()).
 # ---------------------------------------------------------------------------
-def _encode(number: int) -> str:
-    text = ""
-    while True:
-        number, rest = divmod(number, 36)
-        text = _ALPHABET[rest] + text
-        if not number:
-            return text
+def _new_link_token() -> str:
+    return "".join(secrets.choice(_ALPHABET) for _ in range(LINK_TOKEN_LENGTH))
 
 
-def link_id(url: str) -> str:
+def _valid_link_entry(entry: Any, now: float) -> bool:
+    return (isinstance(entry, dict)
+            and isinstance(entry.get("url"), str) and bool(entry["url"])
+            and isinstance(entry.get("owner"), str) and bool(entry["owner"])
+            and isinstance(entry.get("action"), str) and bool(entry["action"])
+            and isinstance(entry.get("exp"), (int, float))
+            and not isinstance(entry.get("exp"), bool)
+            and float(entry["exp"]) > now)
+
+
+def _prune_links(now: float) -> None:
+    """Drop legacy/malformed/expired link entries. Caller holds the lock."""
+    links = data.get("links")
+    if not isinstance(links, dict):
+        data["links"] = {}
+        return
+    for key in [key for key, entry in links.items() if not _valid_link_entry(entry, now)]:
+        links.pop(key, None)
+
+
+def link_id(url: str, owner: str = "", action: str = "") -> str:
+    """Issue (or renew) the token for url+owner+action.
+
+    Without a known owner or action the token is returned unregistered, so
+    it can never resolve: issuing fails closed instead of creating a
+    global bearer link, and reply generation never crashes over it.
+    """
+    owner = (owner or "").strip().lower()
+    action = (action or "").strip().lower()
+    if not url or not owner or not action:
+        return _new_link_token()
+    now = time.time()
     with lock:
+        _prune_links(now)
         links: dict[str, Any] = data["links"]
         for key, entry in links.items():
-            if entry[0] == url:
-                entry[1] = time.time()
+            if entry["url"] == url and entry["owner"] == owner and entry["action"] == action:
+                entry["exp"] = now + LINK_TTL_SECONDS
+                _save_soon()
                 return key
-        data["link_seq"] += 1
-        key = "k" + _encode(data["link_seq"])
-        links[key] = [url, time.time()]
+        key = _new_link_token()
+        while key in links:
+            key = _new_link_token()
+        links[key] = {"url": url, "owner": owner, "action": action,
+                      "exp": now + LINK_TTL_SECONDS}
         if len(links) > LINK_LIMIT:
-            for old in sorted(links, key=lambda item: links[item][1])[: len(links) - LINK_LIMIT]:
+            for old in sorted(links, key=lambda item: float(links[item]["exp"]))[: len(links) - LINK_LIMIT]:
                 links.pop(old, None)
     _save_soon()
     return key
@@ -521,11 +572,31 @@ def _save_soon() -> None:
             _save_timer.start()
 
 
-def resolve_link(token: str) -> str:
+def resolve_link(token: str, owner: str = "", action: str = "") -> str:
+    """URL for token only when owner and action match the issued binding.
+
+    Legacy k<N> tokens, other people's tokens, cross-action use and expired
+    tokens all resolve to "" (callers show "enlace caducado"); an expired or
+    legacy entry is purged when presented.
+    """
     token = (token or "").strip().lower()
+    owner = (owner or "").strip().lower()
+    action = (action or "").strip().lower()
+    if not token or not owner or not action:
+        return ""
+    now = time.time()
     with lock:
-        entry = data["links"].get(token)
-    return entry[0] if entry else ""
+        links = data.get("links")
+        entry = links.get(token) if isinstance(links, dict) else None
+        if entry is None:
+            return ""
+        if not _valid_link_entry(entry, now):
+            links.pop(token, None)
+            _save_soon()
+            return ""
+        if entry["owner"] != owner or entry["action"] != action:
+            return ""
+        return str(entry["url"])
 
 
 # ---------------------------------------------------------------------------

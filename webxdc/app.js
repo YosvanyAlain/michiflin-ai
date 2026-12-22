@@ -3381,8 +3381,12 @@ function openHref(href) {
   if (href.startsWith("mailto:")) {
     const body = mailBody(href).trim();
     // Reader HTML is untrusted: only the bot's own reader actions may run
-    // from a mailto, never an arbitrary command (admin included).
-    if (/^\/(pdf|captura|descargar)(\s+https?:\/\/\S+)?$/i.test(body) || /^\/mas_[\w-]+$/i.test(body)) runCommand(body);
+    // from a mailto, never an arbitrary command (admin included). The
+    // continuation command carries a link token (25 base36 chars, bound to
+    // this user and the "more" action on the bot; legacy k<N> ids reach the
+    // bot only to be told the link expired).
+    if (/^\/(pdf|captura|screenshot|descargar|bajar|download)(\s+https?:\/\/\S+)?$/i.test(body)
+        || /^\/(mas|more)_(?:[0-9a-z]{25}|k[0-9a-z]{1,12})(_\d+)?$/i.test(body)) runCommand(body);
     else if (body) go("reader", { url: normalUrl(body) });
     return;
   }

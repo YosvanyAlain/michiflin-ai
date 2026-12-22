@@ -2511,10 +2511,17 @@ def op_command(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     text = raw_text[:2000]
     parsed = commands.parse(text)
     if parsed and parsed[0] in {"web", "more"} and parsed[1]:
-        url = links.resolve(parsed[1][0])
+        # Bound to this person and this action: another user's token, a
+        # cross-action replay, an expired token and legacy k<N> ids all fail
+        # here instead of opening someone else's URL inside the app.
+        url = links.resolve(parsed[1][0], parsed[0])
         if url:
             page = int(parsed[1][1]) if parsed[0] == "more" and len(parsed[1]) > 1 and parsed[1][1].isdigit() else 1
             return {"page": op_read(chat_id, {"url": url, "page": page}, locale)}
+        if links.is_token(parsed[1][0]):
+            raise AppError(tr(locale,
+                              "⌛ Ese enlace caducó. Pide el resultado otra vez para obtener uno nuevo.",
+                              "⌛ That link expired. Ask for the result again to get a fresh one."))
     reply = run_captured(lambda: commands.dispatch(chat_id, text, locale), locale)
     return reply | {"jobs": jobs_view(chat_id, locale)}
 

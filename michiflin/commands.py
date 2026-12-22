@@ -1,4 +1,4 @@
-"""Command parsing and handlers. Tap-friendly forms use underscores: /vid_k3_360.
+"""Command parsing and handlers. Tap-friendly forms use underscores: /vid_<token>_360.
 
 Handlers are registered under canonical keys (see names.py); Spanish and English spellings
 are both accepted, and every reply shows commands in the reader's language only.
@@ -209,16 +209,32 @@ def dispatch(chat_id: int, text: str, locale: str) -> bool:
     return True
 
 
-def _target(args: list[str], rest: str) -> str:
-    """A URL from the text or a link token from the command (/v_k3)."""
+def _target(args: list[str], rest: str, action: str) -> str:
+    """A URL from the text or a link token from the command (/v_<token>).
+
+    The token only resolves for the person it was issued to and for this
+    command's canonical action; anything else is a dead link, not a URL.
+    """
     url = first_url(rest)
     if url:
         return url
     for token in args:
-        found = links.resolve(token)
+        found = links.resolve(token, action)
         if found:
             return found
     return ""
+
+
+def _dead_link(args: list[str]) -> bool:
+    """True when the command carried a link token that did not resolve
+    (expired, legacy k<N>, another person's, or for another action)."""
+    return any(links.is_token(arg) for arg in args)
+
+
+def _expired(chat_id: int, locale: str) -> None:
+    chat.text(chat_id, tr(locale,
+                          "⌛ Ese enlace caducó. Pide el resultado otra vez para obtener uno nuevo.",
+                          "⌛ That link expired. Ask for the result again to get a fresh one."))
 
 
 def _ask(chat_id: int, key: str, locale: str, es: str, en: str) -> None:
@@ -409,8 +425,10 @@ def cmd_mode(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 # ---------------------------------------------------------------------------
 @command("web", "v", "leer", "read", "vista", "preview", "abrir", "open")
 def cmd_web(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    url = _target(args, rest)
+    url = _target(args, rest, "web")
     if not url:
+        if _dead_link(args):
+            return _expired(chat_id, locale)
         return _ask(chat_id, "web", locale, "🌐 Envía el enlace a abrir.", "🌐 Send the link to open.")
     web.read(chat_id, url, locale)
 
@@ -418,26 +436,32 @@ def cmd_web(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 @command("more", "más")
 def cmd_more(chat_id: int, args: list[str], rest: str, locale: str) -> None:
     if args:
-        url = links.resolve(args[0])
+        url = links.resolve(args[0], "more")
         page = int(args[1]) if len(args) > 1 and args[1].isdigit() else 2
         if url:
             web.read(chat_id, url, locale, page)
             return
+        if _dead_link(args):
+            return _expired(chat_id, locale)
     chat.text(chat_id, agent.more(chat_id, locale))
 
 
 @command("pdf")
 def cmd_pdf(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    url = _target(args, rest)
+    url = _target(args, rest, "pdf")
     if not url:
+        if _dead_link(args):
+            return _expired(chat_id, locale)
         return _ask(chat_id, "pdf", locale, "📄 Envía el enlace para el PDF.", "📄 Send the link for the PDF.")
     web.pdf(chat_id, url, locale)
 
 
 @command("capture", "cap", "capturar")
 def cmd_capture(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    url = _target(args, rest)
+    url = _target(args, rest, "capture")
     if not url:
+        if _dead_link(args):
+            return _expired(chat_id, locale)
         return _ask(chat_id, "capture", locale, "📸 Envía el enlace a capturar.", "📸 Send the link to capture.")
     web.capture(chat_id, url, locale)
 
@@ -465,8 +489,10 @@ def cmd_summary(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 
 @command("info", "calidades", "qualities")
 def cmd_info(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    url = _target(args, rest)
+    url = _target(args, rest, "info")
     if not url:
+        if _dead_link(args):
+            return _expired(chat_id, locale)
         return _ask(chat_id, "info", locale, "⚙️ Envía el enlace del video.", "⚙️ Send the video link.")
     web.route(chat_id, url, locale)
 
@@ -478,8 +504,10 @@ def _media_command(chat_id: int, kind: str, args: list[str], rest: str, locale: 
     words = rest.split()
     quality_word = words[0] if words and not words[0].startswith("http") else ""
     default = int(state.setting("audio_kbps" if kind == "audio" else "video_height"))
-    url = _target(args, rest)
-    tail = [item for item in args if not links.resolve(item)]
+    url = _target(args, rest, kind)
+    if not url and _dead_link(args):
+        return _expired(chat_id, locale)
+    tail = [item for item in args if not links.is_token(item)]
     quality = media.resolve_quality(kind, quality_word or (tail[0] if tail else ""), default)
     if url:
         web.enqueue_media(chat_id, url, kind, quality, locale)
@@ -507,16 +535,20 @@ def cmd_audio(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 
 @command("download", "dl", "descargar", "d")
 def cmd_download(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    url = _target(args, rest)
+    url = _target(args, rest, "download")
     if not url:
+        if _dead_link(args):
+            return _expired(chat_id, locale)
         return _ask(chat_id, "download", locale, "⬇️ Envía el enlace del archivo.", "⬇️ Send the file link.")
     web.enqueue_download(chat_id, url, locale)
 
 
 @command("transcript", "subtitles", "subs", "transcripcion")
 def cmd_transcript(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    url = _target(args, rest)
+    url = _target(args, rest, "transcript")
     if not url:
+        if _dead_link(args):
+            return _expired(chat_id, locale)
         return _ask(chat_id, "transcript", locale, "📝 Envía el enlace del video.", "📝 Send the video link.")
     if not media.available():
         chat.text(chat_id, tr(locale, "⚠️ Las descargas de video no están disponibles.", "⚠️ Video downloads are unavailable."))
@@ -1056,8 +1088,10 @@ def cmd_estado(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 # ---------------------------------------------------------------------------
 @command("estimar", "estimate")
 def cmd_estimar(chat_id: int, args: list[str], rest: str, locale: str) -> None:
-    url = _target(args, rest)
+    url = _target(args, rest, "estimar")
     if not url:
+        if _dead_link(args):
+            return _expired(chat_id, locale)
         return _ask(chat_id, "estimar", locale, "🔗 Envía el enlace a estimar.", "🔗 Send the link to estimate.")
     if not media.available():
         chat.text(chat_id, tr(locale, "⚠️ Las descargas de video no están disponibles.", "⚠️ Video downloads are unavailable."))

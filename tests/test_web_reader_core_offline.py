@@ -43,7 +43,7 @@ def test_reader_chat_message_preserves_html_and_fallback_text_in_offline_core(tm
                        blocks=['<p>Texto legible.</p>', '<figure><img src="data:image/jpeg;base64,AA==" alt="Imagen">'
                                '<figcaption>Pie de imagen</figcaption></figure>'])
     monkeypatch.setattr(state, 'setting', lambda key: 30)
-    monkeypatch.setattr(state, 'link_id', lambda _url: 'fixture')
+    monkeypatch.setattr(state, 'link_id', lambda *_args: 'fixture')
     monkeypatch.setattr(state, 'check_work_allowed', lambda: None)
     document, summary, _ = reader.build(page, 1, 'es')
     with IOTransport(str(root), rpc_executable=executable, stderr=subprocess.DEVNULL) as transport:

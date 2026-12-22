@@ -106,8 +106,10 @@ class CommandTests(Base):
 
     def test_link_tokens_resolve(self) -> None:
         url = "https://example.org/a?b=1"
+        chat.set_sender("alice@example.org")
+        self.addCleanup(chat.set_sender, "")
         token = links.command("v", url).split("_", 1)[1]
-        self.assertEqual(links.resolve(token), url)
+        self.assertEqual(links.resolve(token, "web"), url)
         self.assertEqual(links.command("v", url), links.command("v", url))
 
     def test_settings_validation(self) -> None:

@@ -258,7 +258,7 @@ def test_chat_keeps_html_and_plain_summary_without_claiming_native_presentation(
     page = reader.Page('https://fixture.example/story', title='Historia',
                        blocks=['<p>Texto de muestra.</p>', '<figure><img src="data:image/jpeg;base64,AA==" alt="Portada"><figcaption>Pie</figcaption></figure>'])
     monkeypatch.setattr(reader, 'load', lambda _url: page)
-    monkeypatch.setattr(state, 'link_id', lambda _url: 'fixture')
+    monkeypatch.setattr(state, 'link_id', lambda *_args: 'fixture')
     monkeypatch.setattr(web.media, 'available', lambda: False)
     sent = []
     monkeypatch.setattr(chat, 'send', lambda _chat, text, **kwargs: sent.append((text, kwargs['html'])))
