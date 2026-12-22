@@ -97,6 +97,9 @@ jobs:
       BOT_VERIFIED_CONTACTS_ONLY: ${{ vars.BOT_VERIFIED_CONTACTS_ONLY || '0' }}
       OWNER_PGP_FINGERPRINT: ${{ secrets.OWNER_PGP_FINGERPRINT }}
       MAINTENANCE_MODE: ${{ vars.MAINTENANCE_MODE || '0' }}
+      # Generic bilingual reply to a rejected SecureJoin guest; same text
+      # for every refusal reason, so the access mode never leaks.
+      INVITE_GENERIC_REPLY: "1"
       MAINTENANCE_TEST_ADDRESS: ${{ secrets.MAINTENANCE_TEST_ADDRESS }}
       MAINTENANCE_TEST_UNTIL: ${{ vars.MAINTENANCE_TEST_UNTIL || '0' }}
       MAINTENANCE_BROADCAST_ID: ${{ vars.MAINTENANCE_BROADCAST_ID || '' }}
@@ -162,6 +165,9 @@ jobs:
       STATE_BACKUP_RETAIN_ALL: "1"
       # Private draft generations preserve history without hitting 1000 assets.
       STATE_BACKUP_GENERATIONS: "1"
+      # Anti-rollback: sequenced snapshots; restore refuses anything below
+      # the highest sequence present (2026-12-22 deployment decision).
+      STATE_BACKUP_SEQUENCE: "1"
       # Historical sessions reject the reversible release-description fence.
       # This reviewed runtime must not start unless that fence is in place.
       STATE_BACKUP_FENCE_REQUIRED: "1"
