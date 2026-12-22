@@ -33,9 +33,9 @@ def _isolated_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(state, "save", lambda: None)
 
 
-def test_workflow_sets_unlimited_daily_downloads_and_shared_host_caps():
+def test_workflow_sets_soft_guest_quota_and_shared_host_caps():
     wf = (REPO / ".github" / "workflows" / "michiflin.yml").read_text(encoding="utf-8")
-    assert 'USER_DAILY_MB: "0"' in wf
+    assert "USER_DAILY_MB: ${{ vars.USER_DAILY_MB || '2048' }}" in wf
     assert 'MAX_FILE_MB: "2048"' in wf
     assert 'TRANSFER_DYNAMIC_LIMITS: "1"' in wf
     assert 'MAX_QUEUE_MB: "4096"' in wf
@@ -49,6 +49,7 @@ def test_workflow_sets_unlimited_daily_downloads_and_shared_host_caps():
 def test_unlimited_daily_downloads_never_marks_over_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _isolated_state(tmp_path, monkeypatch)
     monkeypatch.setitem(config.DEFAULTS, "user_daily_mb", 0)
+    state.data["settings"]["user_daily_mb"] = 0
     now = time.time()
     # Even after 10 GiB delivered in the last 24h, user is NOT over budget when user_daily_mb == 0.
     state.data["sent"] = [[now - 60, 10 * 1024 * 1024 * 1024, "alice@example.test"]]
@@ -178,7 +179,7 @@ def test_usage_retains_35_days_and_builds_day_week_month_analytics(tmp_path: Pat
     assert rep["windows"]["week"]["jobs"] == 5
     assert rep["windows"]["month"]["jobs"] == 9
     assert rep["host_limits"]["retain_media"] is False
-    assert rep["host_limits"]["user_daily_mb"] == 0
+    assert rep["host_limits"]["user_daily_mb"] == 2048
 
     by_addr = {p["address"]: p for p in rep["people"]}
     alice = by_addr["alice@example.test"]
@@ -195,3 +196,16 @@ def test_usage_retains_35_days_and_builds_day_week_month_analytics(tmp_path: Pat
     assert alice["last_active"] == _day_ago(0)
     assert "idle@example.test" in by_addr
     assert by_addr["idle@example.test"]["last_active"] == ""
+
+
+def test_default_soft_quota_marks_guest_but_never_admin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _isolated_state(tmp_path, monkeypatch)
+    assert config.DEFAULTS["user_daily_mb"] == 2048
+    now = time.time()
+    over = 2049 * 1024 * 1024
+    state.data["sent"] = [[now - 60, over, "alice@example.test"],
+                          [now - 60, over, "owner@example.test"]]
+    monkeypatch.setattr(config, "OWNER_ADDRESS", "owner@example.test")
+    monkeypatch.setattr(config, "ADMIN_ADDRESSES", {"owner@example.test"})
+    assert usage.over_budget("alice@example.test") is True
+    assert usage.over_budget("owner@example.test") is False

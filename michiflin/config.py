@@ -291,7 +291,9 @@ DEFAULTS = {
     "image_daily": env_int("USER_IMAGE_DAILY", 15),
     "code_daily": env_int("USER_CODE_DAILY", 4),
     "ai_reserve": env_int("AI_RESERVE_PERCENT", 25),
-    "user_daily_mb": env_int("USER_DAILY_MB", 0),
+    # Soft guest quota: past this, guests are served last, never refused.
+    # Admins are exempt (usage.over_budget). 0 disables it explicitly.
+    "user_daily_mb": env_int("USER_DAILY_MB", 2048),
 }
 
 # Community defaults are concurrency/capacity based, not tiny fixed daily
@@ -299,7 +301,9 @@ DEFAULTS = {
 if INVITE_AUTO_ACCESS:
     DEFAULTS.update({
         "user_jobs": env_int("USER_MAX_JOBS", 5),
-        "user_daily_mb": env_int("USER_DAILY_MB", 0),
+        # Soft guest quota: past this, guests are served last, never refused.
+    # Admins are exempt (usage.over_budget). 0 disables it explicitly.
+    "user_daily_mb": env_int("USER_DAILY_MB", 2048),
         "daily_cap_mb": env_int("MAIL_SAFETY_CAP_MB", 0),
         "ai_daily": env_int("USER_AI_DAILY", 0),
         "image_daily": env_int("USER_IMAGE_DAILY", 0),

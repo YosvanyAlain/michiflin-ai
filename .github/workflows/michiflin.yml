@@ -169,8 +169,9 @@ jobs:
       # Owner requested a light runtime: no archived or completed download copies across handovers.
       STATE_BACKUP_INCLUDE_MEDIA: "0"
       RETAIN_DOWNLOADED_MEDIA: "0"
-      # Unlimited daily downloads per user (0 = no daily MB quota); protect the host with shared size/disk caps.
-      USER_DAILY_MB: "0"
+      # Soft guest quota (MB/day served last past it, never refused; admins
+      # exempt). Set the repository variable to 0 for unlimited guests.
+      USER_DAILY_MB: ${{ vars.USER_DAILY_MB || '2048' }}
       # Host-saturation limits shared across all concurrent users.
       MEDIA_PUBLIC_FIRST: "0"
       TRANSFER_DYNAMIC_LIMITS: "1"
