@@ -674,15 +674,46 @@ def remaining_for(key: str) -> tuple[int, int] | None:
     return int(entry[0]), int(entry[1])
 
 
+# The sent history only feeds 24-hour quota windows (sent_today /
+# sent_last_day). Keep twice that for clock skew and prune by age on every
+# record and from the queue janitor, so the list cannot grow forever on a
+# long-lived runner that rarely delivers.
+SENT_RETENTION_SECONDS = 48 * 3600
+
+
+def prune_sent(now: float | None = None) -> int:
+    """Drop sent-history entries outside the retention window; return count."""
+    moment = time.time() if now is None else now
+    with lock:
+        history = data.get("sent")
+        if not isinstance(history, list):
+            data["sent"] = []
+            return 0
+        kept = []
+        for item in history:
+            try:
+                stamp = float(item[0])
+                int(item[1])
+            except (TypeError, ValueError, IndexError):
+                continue  # malformed entries can never feed a quota window
+            if abs(moment - stamp) <= SENT_RETENTION_SECONDS:
+                kept.append(item)
+        removed = len(history) - len(kept)
+        if removed:
+            data["sent"] = kept
+        return removed
+
+
 def record_sent(size: int, address: str = "") -> None:
     with lock:
         data["sent"].append([time.time(), int(size), address.lower()] if address else [time.time(), int(size)])
+        prune_sent()
 
 
 def sent_last_day() -> int:
     now = time.time()
     with lock:
-        return sum(int(item[1]) for item in data["sent"] if now - item[0] < 86400)
+        return sum(int(item[1]) for item in data["sent"] if 0 <= now - item[0] < 86400)
 
 
 def flag(name: str) -> Any:

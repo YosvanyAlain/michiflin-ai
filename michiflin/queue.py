@@ -43,6 +43,18 @@ STATUS_LABELS = {
 }
 
 PREPARERS = 2  # downloads run side by side, so one long download never blocks everyone else
+# Fairness aging: a job waiting this long outranks turn order and the soft
+# daily quota, so nobody starves behind a stream of newer arrivals. Below
+# the threshold the soft quota decides before turn order.
+AGING_SECONDS = 1800
+# Retry dead-ends become visible dead letters after this many attempts
+# instead of looping forever: held, error-coded, owner-notified where the
+# target is verified, and resumable/cancellable by the owner.
+DEAD_LETTER_SEND_ZERO = 5
+DEAD_LETTER_UNVERIFIED = 10
+DEAD_LETTER_SENDER_ERRORS = 5
+DEAD_LETTER_CODES = frozenset({"send_rejected", "target_unverified", "daily_cap_below_part",
+                               "delivery_unknown", "sender_error"})
 _wake = threading.Event()
 _claim = threading.Lock()
 _admission_lock = threading.RLock()
@@ -53,6 +65,8 @@ _delivery_job_turns: dict[str, int] = {}
 _prepare_seq = 0
 _delivery_seq = 0
 _stop_flags: dict[str, threading.Event] = {}
+_job_claims: dict[str, tuple[str, int]] = {}
+_claim_seq = 0
 _claim_generations: dict[str, int] = {}
 _delivery_generations: dict[str, int] = {}
 _notices: dict[str, progress.Notice] = {}
@@ -86,6 +100,8 @@ LISTENERS: list[Callable[[dict[str, Any], dict[str, Any]], None]] = []
 
 def update(job: dict[str, Any], **values: Any) -> None:
     with state.lock:
+        if values.get("status") in {"queued", "ready", "sending"} and job.get("status") != values["status"]:
+            values.setdefault("wait_since", time.time())  # fairness aging clock
         job.update(values)
         job["updated"] = time.time()
     state.save()
@@ -136,7 +152,7 @@ def _new_job(chat_id: int, kind: str, url: str, title: str, size: int, **extra: 
         "part_mb": delivery["part_mb"], "part_format": state.setting("part_format"), "status": "queued",
         "delivery_batch": delivery["batch"], "delivery_delay": delivery["delay"],
         "delivery_daily_cap_mb": delivery["daily_cap_mb"],
-        "hold": False, "parts": 0, "todo": [], "sent": 0, "sha": "", "created": time.time(), "updated": time.time(),
+        "hold": False, "parts": 0, "todo": [], "sent": 0, "sha": "", "created": time.time(), "updated": time.time(), "wait_since": time.time(),
         "error": "", "not_before": 0.0, "retries": 0, "progress": 0, "messages": [], "resumable": False,
         "locale": _locale, "source_msg": progress.hand_off(), "origin": "app" if chat.capturing() else "chat",
         "addr": address, "epoch": config.BOT_EPOCH,
@@ -990,6 +1006,71 @@ def _blocked(job: dict[str, Any]) -> bool:
             or owner in (state.flag("limited") or []))
 
 
+def _try_claim(job: dict[str, Any], kind: str) -> int | None:
+    """Exclusive per-job worker claim; None when another worker owns the job.
+
+    Selection alone is not enough: cancel+retry can requeue a job while its
+    first preparer is still running, and a second preparer must not prepare
+    the same job concurrently. The claim is released by the owning loop.
+    """
+    global _claim_seq
+    with _claim:
+        key = str(job["id"])
+        if key in _job_claims:
+            return None
+        _claim_seq += 1
+        _job_claims[key] = (kind, _claim_seq)
+        return _claim_seq
+
+
+def _release_claim(job: dict[str, Any], token: int | None) -> None:
+    if token is None:
+        return
+    with _claim:
+        current = _job_claims.get(str(job["id"]))
+        if current is not None and current[1] == token:
+            _job_claims.pop(str(job["id"]), None)
+
+
+def _wait_seconds(job: dict[str, Any], now: float) -> float:
+    try:
+        since = float(job.get("wait_since") or job.get("created") or now)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, now - since)
+
+
+def _age_rank(job: dict[str, Any], now: float) -> tuple[int, float]:
+    wait = _wait_seconds(job, now)
+    return (0, -wait) if wait >= AGING_SECONDS else (1, 0.0)
+
+
+def _dead_letter(job: dict[str, Any], code: str, notice: str) -> bool:
+    """Park a job that cannot progress, visibly, instead of retrying forever.
+
+    Held + error-coded (existing owner operations keep working: resume
+    clears the dead letter, cancel discards it), logged for the operator,
+    and notified to the owner when the target is verified. Returns False
+    when the same dead letter was already recorded, so notices never spam.
+    """
+    if job.get("dead_letter_at") and job.get("error") == code and job.get("hold"):
+        return False
+    log.warning("job %s dead-lettered: %s", job.get("id"), code)
+    update(job, hold=True, error=code, dead_letter_at=time.time())
+    _status(job, notice, timer=False)
+    _notify(job, notice)
+    return True
+
+
+def _clear_dead_letter(job: dict[str, Any]) -> dict[str, Any]:
+    """Field resets for an explicit owner resume/retry/resend."""
+    values: dict[str, Any] = {"dead_letter_at": 0, "send_zero_attempts": 0,
+                              "unverified_attempts": 0, "sender_errors": 0}
+    if job.get("error") in DEAD_LETTER_CODES:
+        values["error"] = ""
+    return values
+
+
 def _next_queued() -> dict[str, Any] | None:
     """Take turns by person without starving someone who previously used more."""
     global _prepare_seq
@@ -1009,7 +1090,11 @@ def _next_queued() -> dict[str, Any] | None:
                 _prepare_turns.pop(owner, None)
         for owner in owners:
             _prepare_turns.setdefault(owner, _prepare_seq)
-        job = min(pending, key=lambda item: (_prepare_turns[usage.job_owner(item)], *usage.priority(item, busy)))
+        now = time.time()
+        def prepare_key(item: dict[str, Any]) -> tuple:
+            over, busy_count, sent, number = usage.priority(item, busy)
+            return (*_age_rank(item, now), over, _prepare_turns[usage.job_owner(item)], busy_count, sent, number)
+        job = min(pending, key=prepare_key)
         _prepare_seq += 1
         _prepare_turns[usage.job_owner(job)] = _prepare_seq
         _claim_generations[str(job["id"])] = state.work_generation(usage.job_owner(job))
@@ -1039,6 +1124,15 @@ def _prepare_loop() -> None:
             owner = usage.job_owner(job)
             with _claim:
                 generation = _claim_generations.pop(str(job["id"]), state.work_generation(owner))
+            token = _try_claim(job, "prepare")
+            if token is None:
+                # Cancel+retry requeued this job while its first preparer is
+                # still running; never prepare the same job twice at once.
+                with state.lock:
+                    if job.get("status") == "downloading":
+                        job["status"] = "queued"
+                log.warning("job %s already claimed; preparation deferred", job["id"])
+                break
             try:
                 with state.person(job.get("addr", "")):
                     _prepare(job, generation)
@@ -1060,6 +1154,8 @@ def _prepare_loop() -> None:
                 _finish_job(job, "failed")
                 _notify(job, tr(job.get("locale", "es"), f"❌ #{job['id']} {job['title'][:60]}: {_error_text(code, 'es')}",
                                 f"❌ #{job['id']} {job['title'][:60]}: {_error_text(code, 'en')}") + "\n" + names.cmd(job.get("locale", "es"), "retry", job["id"]))
+            finally:
+                _release_claim(job, token)
             _wake.set()
 
 
@@ -1121,6 +1217,21 @@ def _error_text(code: str, locale: str) -> str:
         return tr(locale, "no se pudo dividir en partes", "splitting into parts failed")
     if code == "network":
         return tr(locale, "la conexión falló repetidamente", "the connection failed repeatedly")
+    if code == "send_rejected":
+        return tr(locale, "el envío fue rechazado repetidamente; pausado para revisión",
+                  "sending was repeatedly rejected; paused for review")
+    if code == "target_unverified":
+        return tr(locale, "el destino no pudo verificarse; pausado para revisión",
+                  "the destination could not be verified; paused for review")
+    if code == "daily_cap_below_part":
+        return tr(locale, "el tope diario es menor que una parte; no podrá enviarse así",
+                  "the daily cap is smaller than one part; it can never send like this")
+    if code == "delivery_unknown":
+        return tr(locale, "entrega incierta; revisa el chat antes de repetir",
+                  "delivery uncertain; check the chat before retrying")
+    if code == "sender_error":
+        return tr(locale, "errores repetidos de envío; pausado para revisión",
+                  "repeated delivery errors; paused for review")
     if code == "source_restricted":
         return tr(locale, "ese archivo de Internet Archive no es público confirmado (préstamo o restringido); no se descargó",
                   "that Internet Archive file is not confirmed public (loan or restricted); it was not downloaded")
@@ -1232,8 +1343,11 @@ def _deliverable() -> dict[str, Any] | None:
             _delivery_turns.setdefault(owner, _delivery_seq)
         for key in identifiers:
             _delivery_job_turns.setdefault(key, _delivery_seq)
-        job = min(candidates, key=lambda item: (_delivery_turns[usage.job_owner(item)],
-                                                _delivery_job_turns[str(item["id"])], *usage.priority(item)))
+        def deliver_key(item: dict[str, Any]) -> tuple:
+            over, _busy_count, sent, number = usage.priority(item)
+            return (*_age_rank(item, now), over, _delivery_turns[usage.job_owner(item)],
+                    _delivery_job_turns[str(item["id"])], sent, number)
+        job = min(candidates, key=deliver_key)
         _delivery_seq += 1
         _delivery_turns[usage.job_owner(job)] = _delivery_seq
         _delivery_job_turns[str(job["id"])] = _delivery_seq
@@ -1330,7 +1444,22 @@ def _send_one(job: dict[str, Any]) -> None:
         if _blocked(job) or state.work_interrupted(owner, generation) or job.get("hold"):
             return
     if not _verified_target(job):
-        return  # old/mismatched chat IDs must not receive data
+        # Old/mismatched chat IDs must not receive data, but silently
+        # retrying every few seconds forever helps nobody: back off, then
+        # park it as a visible dead letter (log + queue list; no notice can
+        # be sent to an unverified target).
+        attempts = int(job.get("unverified_attempts") or 0) + 1
+        if attempts >= DEAD_LETTER_UNVERIFIED:
+            locale = job.get("locale", "es")
+            _dead_letter(job, "target_unverified", tr(
+                locale, f"⚠️ #{job['id']} pausado: el destino no pudo verificarse.",
+                f"⚠️ #{job['id']} paused: the destination could not be verified."))
+        else:
+            update(job, unverified_attempts=attempts,
+                   not_before=time.time() + min(900, 60 * attempts))
+        return
+    if job.get("unverified_attempts"):
+        update(job, unverified_attempts=0)
     inflight = job.get("inflight") if isinstance(job.get("inflight"), dict) else None
     index = int(inflight["index"]) if inflight else int(job["todo"][0])
     locale = job.get("locale", "es")
@@ -1349,9 +1478,9 @@ def _send_one(job: dict[str, Any]) -> None:
         size = int(inflight.get("size") or 0)
         msg_id = int(inflight.get("msg_id") or 0)
         if not msg_id:
-            update(job, hold=True, error="delivery_unknown")
-            _status(job, tr(locale, "⚠️ Entrega incierta: revisa el chat antes de repetir para evitar duplicados.",
-                            "⚠️ Delivery uncertain: check the chat before retrying to avoid duplicates."), timer=False)
+            _dead_letter(job, "delivery_unknown", tr(
+                locale, "⚠️ Entrega incierta: revisa el chat antes de repetir para evitar duplicados.",
+                "⚠️ Delivery uncertain: check the chat before retrying to avoid duplicates."))
             return
     else:
         paths = job.get("part_files") or []
@@ -1375,6 +1504,13 @@ def _send_one(job: dict[str, Any]) -> None:
                 _notify(job, notice)
             return
         cap = int(delivery["daily_cap_mb"]) * MIB
+        if cap and size > cap:
+            # No future day can ever fit this part under the cap.
+            _dead_letter(job, "daily_cap_below_part", tr(
+                locale,
+                f"⚠️ #{job['id']} pausado: tu tope diario ({human_size(cap)}) es menor que una parte ({human_size(size)}), así nunca podrá enviarse. Sube el tope o cancela y vuelve a encolarlo con partes menores; luego continúa con /seguir_{job['id']}.",
+                f"⚠️ #{job['id']} paused: your daily cap ({human_size(cap)}) is smaller than one part ({human_size(size)}), so it can never send. Raise the cap or cancel and requeue with smaller parts; then resume with /resume_{job['id']}."))
+            return
         if cap and usage.sent_today(usage.job_owner(job)) + size > cap:
             update(job, not_before=time.time() + 1800)
             _status(job, tr(locale, "🕒 Tope diario de envío alcanzado; sigue más tarde.", "🕒 Daily send cap reached; continuing later."), timer=False)
@@ -1404,13 +1540,20 @@ def _send_one(job: dict[str, Any]) -> None:
                            viewtype=_viewtype(job), interrupted=interrupted, before_handoff=mark_handoff)
         if not msg_id:
             if job.get("inflight"):
-                update(job, hold=True, error="delivery_unknown")
-                _status(job, tr(locale, "⚠️ Entrega incierta: revisa el chat antes de repetir para evitar duplicados.",
-                                "⚠️ Delivery uncertain: check the chat before retrying to avoid duplicates."), timer=False)
+                _dead_letter(job, "delivery_unknown", tr(
+                    locale, "⚠️ Entrega incierta: revisa el chat antes de repetir para evitar duplicados.",
+                    "⚠️ Delivery uncertain: check the chat before retrying to avoid duplicates."))
             elif not interrupted():
-                update(job, not_before=time.time() + 60)
+                attempts = int(job.get("send_zero_attempts") or 0) + 1
+                if attempts >= DEAD_LETTER_SEND_ZERO:
+                    _dead_letter(job, "send_rejected", tr(
+                        locale,
+                        f"⚠️ #{job['id']} pausado: el envío fue rechazado {attempts} veces. Continúa con /seguir_{job['id']} para reintentar o cancélalo.",
+                        f"⚠️ #{job['id']} paused: sending was rejected {attempts} times. Resume with /resume_{job['id']} to retry or cancel it."))
+                else:
+                    update(job, send_zero_attempts=attempts, not_before=time.time() + 60 * attempts)
             return
-        update(job, inflight={"index": index, "size": size, "msg_id": msg_id})
+        update(job, inflight={"index": index, "size": size, "msg_id": msg_id}, send_zero_attempts=0)
     cancel_stop = _stop_flags.setdefault(job["id"], threading.Event())
     class DeliveryStop:
         def is_set(self) -> bool:
@@ -1451,9 +1594,9 @@ def _send_one(job: dict[str, Any]) -> None:
     if outcome in {"timeout", "missing"}:
         # The message may still be delivered. Keep its id and require review;
         # resuming only checks that same id, rather than sending another copy.
-        update(job, hold=True, error="delivery_unknown")
-        _status(job, tr(locale, "⚠️ Sin confirmación: revisa el chat antes de repetir para evitar duplicados.",
-                        "⚠️ No confirmation: check the chat before retrying to avoid duplicates."), timer=False)
+        _dead_letter(job, "delivery_unknown", tr(
+            locale, "⚠️ Sin confirmación: revisa el chat antes de repetir para evitar duplicados.",
+            "⚠️ No confirmation: check the chat before retrying to avoid duplicates."))
         return
     delivery_error = chat.message_error(msg_id) if outcome == "failed" else ""
     update(job, inflight=None)
@@ -1481,15 +1624,30 @@ def _sender() -> None:
             if job is None:
                 _window_notices()
                 continue
+            token = _try_claim(job, "deliver")
+            if token is None:
+                continue  # another worker already owns this job
             try:
                 with state.person(job.get("addr", "")):
                     _send_one(job)
+                if job.get("sender_errors"):
+                    update(job, sender_errors=0)
             except Exception as exc:
                 log.warning("delivery error on #%s: %s", job.get("id"), type(exc).__name__)
                 try:
-                    update(job, not_before=time.time() + 120)
+                    errors = int(job.get("sender_errors") or 0) + 1
+                    if errors >= DEAD_LETTER_SENDER_ERRORS:
+                        locale = job.get("locale", "es")
+                        _dead_letter(job, "sender_error", tr(
+                            locale,
+                            f"⚠️ #{job['id']} pausado tras errores repetidos de envío. Revisa y continúa con /seguir_{job['id']} o cancélalo.",
+                            f"⚠️ #{job['id']} paused after repeated delivery errors. Review it and resume with /resume_{job['id']} or cancel it."))
+                    else:
+                        update(job, sender_errors=errors, not_before=time.time() + 120)
                 except Exception:
                     pass
+            finally:
+                _release_claim(job, token)
         except Exception as exc:
             # The only sender thread must survive corrupt jobs and RPC faults.
             log.warning("sender loop error: %s", type(exc).__name__)
@@ -1518,6 +1676,7 @@ def _janitor() -> None:
 
 
 def cleanup() -> None:
+    pruned = state.prune_sent()  # age-prune the quota history even if idle
     ttl = int(state.setting("ttl_hours")) * 3600
     now = time.time()
     with state.lock:
@@ -1542,7 +1701,7 @@ def cleanup() -> None:
             shutil.rmtree(folder(job), ignore_errors=True)
             if free_disk() >= config.MIN_FREE_DISK_BYTES * 2:
                 break
-    if expired:
+    if expired or pruned:
         state.save()
 
 
@@ -1714,7 +1873,9 @@ def status_label(job: dict[str, Any], locale: str) -> str:
     label = pair[1] if locale == "en" else pair[0]
     if state.maintenance_active() and job["status"] not in FINAL:
         label += tr(locale, " · 🛠️ mantenimiento", " · 🛠️ maintenance")
-    if job.get("hold") and job["status"] not in FINAL:
+    if job.get("dead_letter_at") and job["status"] not in FINAL:
+        label += tr(locale, " · ⚠️ requiere revisión", " · ⚠️ needs review")
+    elif job.get("hold") and job["status"] not in FINAL:
         label += tr(locale, " · ⏸️ pausa manual", " · ⏸️ manually paused")
     return label
 
@@ -1745,7 +1906,7 @@ def describe_job(job: dict[str, Any], locale: str, detailed: bool = False) -> st
         lines[-1] += f" · {delivered}/{job['parts']} " + tr(locale, "partes", "parts")
     if float(job.get("not_before") or 0) > time.time() + 60:
         lines.append("   🕒 " + local_time(float(job["not_before"]), "%d/%m %H:%M"))
-    if (job["status"] == "failed" or job.get("error") == "source_preservation") and job.get("error"):
+    if (job["status"] == "failed" or job.get("error") == "source_preservation" or job.get("dead_letter_at")) and job.get("error"):
         lines.append(f"   {_error_text(job['error'], locale)}")
     if warning := recovery_warning(job, locale):
         lines.append(f"   ⚠️ {warning}")
@@ -1812,7 +1973,8 @@ def hold(job_id: str, value: bool, locale: str) -> str:
                 return tr(locale, "⚠️ El límite verificado sigue bloqueando esta parte. Cancela el trabajo y vuelve a encolarlo con partes menores.",
                           "⚠️ The verified limit still blocks this part. Cancel the job and requeue it with smaller parts.")
         status = "sending" if job["status"] == "ready" else job["status"]
-        update(job, hold=False, profile_blocked=False, status=status, not_before=0, send_requested=True)
+        update(job, hold=False, profile_blocked=False, status=status, not_before=0, send_requested=True,
+               **_clear_dead_letter(job))
         _wake.set()
         return tr(locale, f"▶️ #{job['id']} continúa.", f"▶️ #{job['id']} resumed.")
     update(job, hold=True)
@@ -1837,7 +1999,8 @@ def retry(job_id: str, locale: str) -> str:
     if not job or job["status"] not in {"failed", "cancelled"}:
         return tr(locale, "⚠️ Solo se reintentan trabajos fallidos o cancelados.", "⚠️ Only failed or cancelled jobs can be retried.")
     _stop_flags.pop(job["id"], None)
-    update(job, status="sending" if job.get("inflight") else "queued", error="", hold=False, not_before=0)
+    update(job, status="sending" if job.get("inflight") else "queued", hold=False, not_before=0,
+           **{**_clear_dead_letter(job), "error": ""})
     _finish_job(job, "working")
     _wake.set()
     return tr(locale, f"🔁 #{job['id']} en cola de nuevo.", f"🔁 #{job['id']} queued again.")
@@ -1855,7 +2018,8 @@ def resend(job_id: str, part: int, locale: str) -> str:
     todo = sorted(set((job.get("todo") or []) + [part - 1]))
     paths = job.get("part_files") or []
     missing = not paths or not Path(paths[part - 1]).exists()
-    update(job, todo=todo, status="queued" if missing else "sending", hold=False, not_before=0, send_requested=True)
+    update(job, todo=todo, status="queued" if missing else "sending", hold=False, not_before=0, send_requested=True,
+           **_clear_dead_letter(job))
     _wake.set()
     return tr(locale, f"🔁 #{job['id']}: reenviando parte {part}.", f"🔁 #{job['id']}: resending part {part}.")
 
@@ -1914,4 +2078,5 @@ def readiness_snapshot() -> dict[str, Any]:
             counts[status] = counts.get(status, 0) + 1
         return {"nonterminal_total": len(pending),
                 "held_nonterminal": sum(bool(job.get("hold")) for job in pending),
+                "dead_letter_nonterminal": sum(bool(job.get("dead_letter_at")) for job in pending),
                 "by_status": counts, "queue_paused": bool(state.flag("queue_paused"))}

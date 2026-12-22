@@ -11,7 +11,8 @@ def test_all_nonterminal_jobs_are_counted_without_access_filter(monkeypatch):
     monkeypatch.setattr(state, 'flag', lambda _key: False)
     assert queue.active_count() == 0
     assert queue.readiness_snapshot() == {'nonterminal_total': 3, 'held_nonterminal': 1,
-        'by_status': {'queued': 1, 'ready': 1, 'future_state': 1}, 'queue_paused': False}
+        'by_status': {'queued': 1, 'ready': 1, 'future_state': 1}, 'queue_paused': False,
+        'dead_letter_nonterminal': 0}
     assert jobs['1']['hold'] is True
     assert len(jobs) == 6
 
