@@ -21,3 +21,40 @@ The daily `Technical maintenance` workflow removes **only GitHub Actions log fil
 A future explicitly requested one-time user purge may leave older verified recovery snapshots under the above retention schedule. Successful verification of a sanitized snapshot is **not** proof that all older copies, caches, remote mail, or external copies were immediately erased.
 
 GitHub Actions remains a temporary host with policy and availability risks; this maintenance does not turn it into a guaranteed permanent server or a complete disaster-recovery service.
+
+## Cross-generation pruning (operator tool)
+
+Automatic rotation only prunes the generation currently being written, so
+older generations keep growing. `backup_prune.py` is the operator tool for
+pruning across all generations. It is **dry-run by default**: it prints how
+many snapshots exist, how many would be deleted, how many bytes that frees
+and an exact confirmation phrase, and deletes nothing. Execution requires
+re-running with `--execute --confirm <phrase>`; the inventory is re-fetched
+and the plan revalidated before the first deletion, so any change since the
+dry-run aborts the run. Hard protections cannot be overridden: the newest
+snapshot, the anchor (oldest) snapshot, every asset in the active
+generation, and unknown/pending/malformed assets are never deleted, and
+releases themselves are never deleted. At least `--min-keep` snapshots
+(default 14, floor 2) and everything younger than `--min-age-days`
+(default 30, floor 1) are retained; retention otherwise mirrors the
+automatic 6-recent/5-daily/3-weekly policy applied globally. Deletion is
+batched (`--max-delete`, default 200) and stops at the first error, so
+re-running resumes. Verify two independently decryptable copies exist
+before executing, and never run it against production from an unreviewed
+checkout.
+
+## Anti-rollback snapshot sequence
+
+With `STATE_BACKUP_SEQUENCE=1` each new snapshot carries a strictly
+increasing sequence in its asset name and in a marker inside the encrypted
+archive. Restore refuses snapshots below the highest sequence present in
+the inventory (or below `STATE_BACKUP_MIN_SEQUENCE` when pinned), including
+unsequenced snapshots once sequencing exists, so hiding or deleting the
+newest copies cannot silently roll back grants or budgets; a corrupt newest
+snapshot no longer falls back to an older sequenced one. Pre-sequence
+snapshots remain restorable while no sequenced snapshot and no floor exist.
+The flag defaults off because older writers do not recognise sequenced
+names: enable it only once every writer runs current code. A deliberate
+recovery to an older sequence requires setting
+`STATE_BACKUP_ALLOW_ROLLBACK_TO=<sequence>` for that restore and unsetting
+it afterwards.

@@ -61,22 +61,37 @@ RELEASE_MARKER = "Managed encrypted Michiflin state snapshots v1"
 RELEASE_WRITER_FENCE = "Michiflin retained-state writer fence v1.\n"
 ASSET_PREFIX = "michiflin-state-"
 PENDING_PREFIX = "michiflin-pending-"
-ASSET_PATTERN = re.compile(r"^michiflin-(?:state|pending)-\d{8}T\d{6}Z-[0-9a-f]{16}\.bin$")
+ASSET_PATTERN = re.compile(r"^michiflin-(?:state|pending)-\d{8}T\d{6}Z(?:-s\d{12})?-[0-9a-f]{16}\.bin$")
 GITHUB_NATIVE_NAMESPACE = "github-native-v1"
 GITHUB_NATIVE_ASSET_PREFIX = "michiflin-github-state-"
 GITHUB_NATIVE_PENDING_PREFIX = "michiflin-github-pending-"
-GITHUB_NATIVE_ASSET_PATTERN = re.compile(r"^michiflin-github-(?:state|pending)-\d{8}T\d{6}Z-[0-9a-f]{16}\.bin$")
+GITHUB_NATIVE_ASSET_PATTERN = re.compile(r"^michiflin-github-(?:state|pending)-\d{8}T\d{6}Z(?:-s\d{12})?-[0-9a-f]{16}\.bin$")
 CLEAN_OWNER_NAMESPACE = "owner-clean-v1"
 CLEAN_OWNER_READY_TAG = "michiflin-owner-clean-ready-v1"
 CLEAN_OWNER_ORIGIN = ".owner-clean-origin-v1.json"
 CLEAN_OWNER_ASSET_PREFIX = "michiflin-owner-clean-state-"
 CLEAN_OWNER_PENDING_PREFIX = "michiflin-owner-clean-pending-"
-CLEAN_OWNER_ASSET_PATTERN = re.compile(r"^michiflin-owner-clean-(?:state|pending)-\d{8}T\d{6}Z-[0-9a-f]{16}\.bin$")
+CLEAN_OWNER_ASSET_PATTERN = re.compile(r"^michiflin-owner-clean-(?:state|pending)-\d{8}T\d{6}Z(?:-s\d{12})?-[0-9a-f]{16}\.bin$")
 # The owner's bounded policy retains no more than 14 automated snapshots:
 # 6 recent, plus representatives from 5 different days and 3 different weeks.
 KEEP_RECENT = 6
 KEEP_DAILY = 5
 KEEP_WEEKLY = 3
+# Anti-rollback sequence. When STATE_BACKUP_SEQUENCE=1 every new snapshot
+# carries a strictly increasing sequence in its asset name
+# (``...-s000000000042-<hex>.bin``) and, authenticated by the encryption,
+# in a marker file inside the archive. Restore refuses any snapshot whose
+# sequence is below the highest sequence present in the inventory (or
+# below STATE_BACKUP_MIN_SEQUENCE), so deleting or hiding the newest
+# snapshots cannot silently roll the bot back to older grants/budgets.
+# Snapshots written before sequencing have no sequence: they stay
+# restorable while no sequenced snapshot and no floor exist, and are
+# refused once either does. The flag defaults off because older writers
+# do not recognise sequenced names; enable it only once every writer runs
+# this code. An operator who deliberately needs an older sequenced
+# snapshot sets STATE_BACKUP_ALLOW_ROLLBACK_TO=<sequence> for that restore.
+SEQUENCE_MARKER = ".snapshot-sequence-v1.json"
+_SEQUENCE_NAME = re.compile(r"-s(\d{12})-[0-9a-f]{16}\.bin$")
 
 
 def _backup_names() -> tuple[str, str, re.Pattern[str]]:
@@ -133,8 +148,14 @@ def _is_sqlite(path: Path) -> bool:
         return False
 
 
-def archive(source: Path) -> bytes:
-    """Build an in-memory gzip archive; live databases are copied as consistent, compacted snapshots."""
+def archive(source: Path, sequence: int | None = None) -> bytes:
+    """Build an in-memory gzip archive; live databases are copied as consistent, compacted snapshots.
+
+    With ``sequence`` the archive carries a fresh sequence marker (any
+    marker already on disk is replaced, never duplicated); without it the
+    on-disk marker, if any, is archived unchanged so the floor survives
+    saves by writers that do not sequence yet.
+    """
     if not source.is_dir():
         raise FileNotFoundError(f"State directory does not exist: {source}")
     snapshots: dict[str, Path] = {}
@@ -168,6 +189,8 @@ def archive(source: Path) -> bytes:
                 if path.is_symlink():
                     raise ValueError("state directory contains a symbolic link; old backups kept")
                 relative = str(path.relative_to(source))
+                if sequence is not None and relative == SEQUENCE_MARKER:
+                    continue  # replaced by the fresh marker below
                 name = f"michiflin/{relative}"
                 if relative in snapshots:
                     info = tar.gettarinfo(str(snapshots[relative]), arcname=name)
@@ -183,6 +206,12 @@ def archive(source: Path) -> bytes:
                         tar.addfile(info, handle)
                 else:
                     tar.addfile(info)
+            if sequence is not None:
+                marker = json.dumps({"version": 1, "sequence": sequence},
+                                    separators=(",", ":")).encode()
+                info = tarfile.TarInfo("michiflin/" + SEQUENCE_MARKER)
+                info.size, info.mode = len(marker), 0o600
+                tar.addfile(info, io.BytesIO(marker))
         return data.getvalue()
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -493,6 +522,99 @@ def retention_ids(items: list[dict]) -> set[int]:
     return keep
 
 
+def sequence_enabled() -> bool:
+    value = os.getenv("STATE_BACKUP_SEQUENCE", "0").strip()
+    if value not in {"0", "1"}:
+        raise ValueError("invalid backup sequence policy")
+    return value == "1"
+
+
+def snapshot_sequence(item: dict) -> int | None:
+    """Sequence encoded in a snapshot asset name; None for legacy snapshots."""
+    match = _SEQUENCE_NAME.search(str(item.get("name") or ""))
+    return int(match[1]) if match else None
+
+
+def _sequence_env(name: str) -> int:
+    value = os.getenv(name, "").strip()
+    if not value:
+        return 0
+    if not re.fullmatch(r"[0-9]{1,12}", value):
+        raise ValueError(f"invalid {name}")
+    return int(value)
+
+
+def sequence_floor(items: list[dict]) -> int:
+    """Highest sequence a restore must not go below.
+
+    The inventory itself establishes the floor: if a sequenced snapshot
+    exists, anything older (or unsequenced) is a rollback, even when the
+    newest snapshot turns out corrupt. STATE_BACKUP_MIN_SEQUENCE lets an
+    operator pin the floor independently of what the inventory shows.
+    """
+    present = [seq for item in items if _managed(item)
+               for seq in [snapshot_sequence(item)] if seq is not None]
+    return max([_sequence_env("STATE_BACKUP_MIN_SEQUENCE"), *present], default=0)
+
+
+def sequence_acceptable(sequence: int | None, floor: int) -> bool:
+    """True unless accepting this snapshot would roll state backwards."""
+    if sequence is None:
+        return floor == 0  # legacy snapshot: only before sequencing existed
+    if sequence >= floor:
+        return True
+    allow = _sequence_env("STATE_BACKUP_ALLOW_ROLLBACK_TO")
+    return bool(allow) and sequence >= allow
+
+
+def _local_sequence() -> int:
+    """Last sequence this state directory accepted or wrote (0 if none)."""
+    try:
+        value = json.loads((config_dir() / SEQUENCE_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    if isinstance(value, dict) and value.get("version") == 1 \
+            and type(value.get("sequence")) is int and value["sequence"] > 0:
+        return value["sequence"]
+    return 0
+
+
+def _next_sequence() -> int:
+    """Strictly greater than every sequence this writer knows about."""
+    return max(_local_sequence(), _sequence_env("STATE_BACKUP_MIN_SEQUENCE")) + 1
+
+
+def _record_sequence(sequence: int) -> None:
+    """Persist the accepted sequence inside the state directory, atomically."""
+    target = config_dir() / SEQUENCE_MARKER
+    temporary = target.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"version": 1, "sequence": sequence},
+                                    separators=(",", ":")), encoding="utf-8")
+    temporary.chmod(0o600)
+    os.replace(temporary, target)
+
+
+def _embedded_sequence(plaintext: bytes) -> int | None:
+    """Sequence marker inside the encrypted archive; None when absent."""
+    try:
+        with tarfile.open(fileobj=io.BytesIO(plaintext), mode="r:gz") as tar:
+            member = tar.getmember("michiflin/" + SEQUENCE_MARKER)
+            if not member.isfile() or member.size > 4096:
+                raise ValueError("snapshot sequence marker is invalid")
+            stream = tar.extractfile(member)
+            value = json.load(stream) if stream is not None else None
+    except KeyError:
+        return None
+    except tarfile.TarError:
+        return None  # not an archive at all: _verify_plaintext rejects it
+    except (TypeError, ValueError, UnicodeError):
+        raise ValueError("snapshot sequence marker is invalid") from None
+    if not isinstance(value, dict) or value.get("version") != 1 \
+            or type(value.get("sequence")) is not int or value["sequence"] <= 0:
+        raise ValueError("snapshot sequence marker is invalid")
+    return value["sequence"]
+
+
 def decrypt_backup(blob: bytes, passphrase: str) -> bytes:
     if not blob.startswith(MAGIC) or len(blob) <= len(MAGIC) + SALT_BYTES:
         raise ValueError("remote file is not a valid Michiflin AI backup")
@@ -647,7 +769,8 @@ def _prune(token: str, repo: str, release_id: int, newly_verified: int, passphra
 
 def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True) -> None:
     _assert_private(token, repo)
-    plaintext = archive(config_dir())
+    sequence = _next_sequence() if sequence_enabled() else None
+    plaintext = archive(config_dir(), sequence=sequence)
     if os.getenv("STATE_BACKUP_NAMESPACE", "").strip() == CLEAN_OWNER_NAMESPACE:
         # A wrong/old account can never be uploaded into the clean namespace.
         _verify_clean_origin(plaintext)
@@ -663,7 +786,9 @@ def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True
     if backup_generations.enabled():
         release = backup_generations.write_release(token, repo, release)
     rid = release["id"]
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(8) + ".bin"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") \
+        + (f"-s{sequence:012d}" if sequence is not None else "") \
+        + "-" + secrets.token_hex(8) + ".bin"
     state_prefix, pending_prefix, _pattern = _backup_names()
     pending_name, final_name = pending_prefix + stamp, state_prefix + stamp
     # Construct the upload URL ourselves; never send credentials to a URL from a response.
@@ -683,7 +808,9 @@ def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True
             if attempt >= _UPLOAD_ATTEMPTS or not _is_transient_request_error(exc):
                 raise
             # Use a fresh pending name on retry in case GitHub left a partial starter asset.
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(8) + ".bin"
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") \
+                + (f"-s{sequence:012d}" if sequence is not None else "") \
+                + "-" + secrets.token_hex(8) + ".bin"
             pending_name, final_name = pending_prefix + stamp, state_prefix + stamp
             time.sleep(3 * attempt)
     downloaded = _download_asset(token, repo, asset_id)
@@ -705,6 +832,10 @@ def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True
     if renamed.get("name") != final_name or renamed.get("id") != asset_id or renamed.get("state") != "uploaded":
         raise RuntimeError("verified backup could not be marked ready; old copies were kept")
     _mark_ready(token, repo)
+    if sequence is not None:
+        # Only now is the sequence consumed: a failed save reuses it, and a
+        # crash before this point can at worst repeat it, never go below it.
+        _record_sequence(sequence)
     print(f"[backup] encrypted and verified snapshot saved ({len(encrypted) // 1024} KB)")
     # Only the verified primary backend is used. Legacy Drive settings are
     # deliberately ignored; existing external copies are never touched here.
@@ -891,11 +1022,25 @@ def restore() -> None:
                  else _assets(token, repo, release["id"]))
         snapshots = sorted((x for x in items if _managed(x)),
                            key=lambda x: (_created(x), x["id"]), reverse=True)
+        floor = sequence_floor(items)
+        rejected_rollback = 0
         for index, item in enumerate(snapshots):
+            if not sequence_acceptable(snapshot_sequence(item), floor):
+                # Older than the last accepted sequence (or unsequenced
+                # once sequencing exists): accepting it would replay
+                # revoked grants and spent budgets. Never download it.
+                rejected_rollback += 1
+                continue
             # Network failures are not mistaken for corruption or an empty account.
             blob = _download_asset(token, repo, item["id"])
             try:
                 plaintext = decrypt_backup(blob, passphrase)
+                embedded = _embedded_sequence(plaintext)
+                named = snapshot_sequence(item)
+                if named is not None and embedded != named:
+                    raise ValueError("snapshot sequence marker does not match its name")
+                if embedded is not None and not sequence_acceptable(embedded, floor):
+                    raise ValueError("snapshot sequence is below the accepted floor")
                 _verify_plaintext(plaintext)
                 if namespace == GITHUB_NATIVE_NAMESPACE:
                     _verify_native_origin(plaintext)
@@ -912,6 +1057,12 @@ def restore() -> None:
             _install_restored(plaintext, target)
             print("[backup] restored a verified release snapshot" + (" (older recovery copy)" if index else ""))
             return
+        if rejected_rollback and floor:
+            raise RuntimeError(
+                "anti-rollback: every restorable snapshot is older than the last "
+                f"accepted sequence ({floor}); refusing to roll back. Set "
+                "STATE_BACKUP_ALLOW_ROLLBACK_TO=<sequence> only for a deliberate, "
+                "operator-approved recovery to that sequence")
         if snapshots or ready:
             raise RuntimeError("no verified release snapshot could be restored; old copies were kept")
     if ready or namespace in {GITHUB_NATIVE_NAMESPACE, CLEAN_OWNER_NAMESPACE}:
