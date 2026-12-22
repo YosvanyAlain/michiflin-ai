@@ -175,6 +175,20 @@ def test_replay_with_fresh_request_is_rejected():
         open_envelope(envelope, "archive-extract-password")
 
 
+def test_tampered_copy_of_used_envelope_is_invalid_not_expired():
+    purpose, context = "archive-extract-password", CONTEXTS["archive-extract-password"]
+    envelope = seal_v2("clave-sintetica", purpose, context)
+    assert open_envelope(envelope, purpose, context) == "clave-sintetica"
+    body = bytearray(base64.b64decode(envelope["ciphertext"]))
+    body[0] ^= 1
+    tampered = dict(envelope, ciphertext=base64.b64encode(body).decode())
+    with pytest.raises(filekit.FileKitError, match="secret_invalid"):
+        open_envelope(tampered, purpose, context)
+    # The intact envelope is still a replay, reported as expired/used.
+    with pytest.raises(filekit.FileKitError, match="secret_expired"):
+        open_envelope(envelope, purpose, context)
+
+
 def test_malformed_or_downgraded_v2_is_rejected():
     purpose, context = "import-digest", CONTEXTS["import-digest"]
     envelope = seal_v2("a" * 64, purpose, context)

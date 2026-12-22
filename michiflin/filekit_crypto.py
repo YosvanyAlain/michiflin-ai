@@ -217,9 +217,9 @@ def _decrypt(envelope: Any, max_bytes: int, *, purpose: str, context: Iterable[s
                     {"v", "purpose", "keyId", "sender", "exp", "ephemeral", "nonce", "ciphertext"})
                 fingerprint = hashlib.sha256(
                     f"{purpose}|{tag}|".encode("ascii") + ephemeral + nonce).digest()
-                entry = _replay_cache.get(fingerprint)
-                if entry is not None and entry[0] > now:
-                    raise FileKitError("secret_expired")
+                # Authenticate before the replay verdict: a tampered copy of
+                # an already-used envelope is secret_invalid, not expired.
+                # _consume under the same lock keeps single-use atomic.
                 text = _open(ephemeral, nonce, ciphertext, _info(purpose),
                              _aad(purpose, _KEY_ID, tag, exp, context))
                 _consume(fingerprint, purpose, exp + CLOCK_SKEW, now)
@@ -230,11 +230,6 @@ def _decrypt(envelope: Any, max_bytes: int, *, purpose: str, context: Iterable[s
                 ephemeral, nonce, ciphertext = _fields(
                     envelope, max_bytes, {"keyId", "ephemeral", "nonce", "ciphertext"})
                 fingerprint = hashlib.sha256(b"v1|" + ephemeral + nonce + ciphertext).digest()
-                entry = _replay_cache.get(fingerprint)
-                if entry is not None and entry[0] > now:
-                    pair = {"rar-list-password", "rar-extract-password"}
-                    if not (purpose in pair and entry[1] <= pair and purpose not in entry[1]):
-                        raise FileKitError("secret_expired")
                 text = _open(ephemeral, nonce, ciphertext, _INFO_V1,
                              _INFO_V1 + b"|" + _KEY_ID.encode())
                 _consume(fingerprint, purpose, now + _LEGACY_REPLAY_WINDOW, now, legacy_pair=True)
