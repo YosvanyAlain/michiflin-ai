@@ -25,16 +25,3 @@ def test_archive_restricted_list_flag():
     assert book_library._archive_restricted(data) is True
     assert book_library._archive_restricted({"metadata": {"access-restricted-item": True}}) is True
     assert book_library._archive_restricted({"metadata": {"access-restricted-item": "false"}}) is False
-
-
-def test_retry_after_capped(monkeypatch):
-    import time
-    from types import SimpleNamespace
-    book_library._source_pause.clear()
-    exc = Exception()
-    exc.response = SimpleNamespace(status_code=429, headers={"Retry-After": "999999999"})
-    book_library._pause_after_http("gutenberg", exc)
-    deadline = book_library._source_pause["gutenberg"]
-    assert deadline != float("inf")
-    assert deadline - time.monotonic() <= 7 * 86400 + 5
-    book_library._source_pause.clear()

@@ -267,10 +267,10 @@ def _pause_after_http(source: str, exc: Exception, statuses: frozenset[int] = fr
             wait_seconds = until.timestamp() - time.time()
         except (TypeError, ValueError, OverflowError):
             wait_seconds = 300
-    # Preserve long server-requested waits, but cap them: an implausible
-    # Retry-After must not disable a source for the process lifetime.
-    delay = min(max(60, wait_seconds), 7 * 86400)
-    deadline = time.monotonic() + delay
+    # Preserve long server-requested waits instead of silently reducing them.
+    # Implausibly large values remain paused for this process's lifetime.
+    delay = max(60, wait_seconds)
+    deadline = float('inf') if delay > 366 * 86400 else time.monotonic() + delay
     with _cache_lock:
         if deadline >= _source_pause.get(source, 0):
             _source_pause[source] = deadline
