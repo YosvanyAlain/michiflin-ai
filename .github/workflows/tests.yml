@@ -76,9 +76,18 @@ jobs:
           deno-version: v2.x
 
       - name: Install test toolchains
+        timeout-minutes: 12
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential ffmpeg default-jdk-headless socat iproute2 util-linux gnupg xvfb xdotool xclip
+          # A hung mirror once ate the whole 40-minute job in apt-get
+          # update. Bound every fetch and retry the whole step instead.
+          APT_OPTS="-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+          for attempt in 1 2 3; do
+            if sudo apt-get $APT_OPTS update && sudo apt-get $APT_OPTS install --yes --no-install-recommends build-essential ffmpeg default-jdk-headless socat iproute2 util-linux gnupg xvfb xdotool xclip; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 15
+          done
 
       - name: Install Python dependencies
         run: |
@@ -91,6 +100,7 @@ jobs:
           echo "MICHIFLIN_UNRAR_LIB=$RUNNER_TEMP/michiflin-unrar/libunrar.so" >> "$GITHUB_ENV"
 
       - name: Install Playwright Chromium and WebKit
+        timeout-minutes: 15
         run: python -m playwright install --with-deps chromium webkit
 
       - name: Complete discovered regression suite
