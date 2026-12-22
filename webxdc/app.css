@@ -15,9 +15,9 @@
   --text-3: #546e68; /* AA on --bg (was 4.0:1) */
   --line: rgba(20, 23, 41, 0.08);
   --line-strong: rgba(20, 23, 41, 0.14);
-  --ok: #14915a;
+  --ok: #0e7350; /* AA on its tint */
   --ok-soft: rgba(20, 145, 90, 0.11);
-  --warn: #c76a00;
+  --warn: #9a5200; /* AA on its tint */
   --warn-soft: rgba(230, 140, 20, 0.13);
   --danger: #d12b5e;
   --danger-soft: rgba(209, 43, 94, 0.10);
@@ -183,7 +183,7 @@ small { font-size: 12.5px; }
   .top h1 { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.16; }
 }
 .activity {
-  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; min-height: 44px; border: 0; font-family: inherit;
   border-radius: 99px; background: var(--accent-soft); color: var(--accent); font: 700 12.5px/1 inherit; cursor: pointer;
 }
 .view {
@@ -273,7 +273,7 @@ small { font-size: 12.5px; }
 .btn.tonal { background: var(--accent-soft); color: var(--accent); }
 .btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
 .btn.ghost:hover { background: var(--surface-2); }
-.btn.danger { background: var(--danger); color: #fff; }
+.btn.danger { background: #b4234f; color: #fff; } /* fixed fill: --danger is a text tint in dark */
 .btn.small { min-height: 38px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
 .btn.round { width: 42px; height: 42px; min-height: 42px; padding: 0; border-radius: 50%; flex: none; }
 .btn.wide { width: 100%; }
@@ -1309,7 +1309,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 /* Depth is expressed with light and shadow, without animated 3D transforms. */
 :focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), inset 0 1px rgba(255, 255, 255, .08); }
-.bubble.me { background: linear-gradient(135deg, var(--accent-fill), var(--accent)); box-shadow: 0 8px 20px rgba(81, 70, 224, .18), inset 0 1px rgba(255, 255, 255, .17); }
+.bubble.me { background: linear-gradient(135deg, var(--accent-fill), var(--accent-fill)); /* solid: white text AA in dark too */ box-shadow: 0 8px 20px rgba(81, 70, 224, .18), inset 0 1px rgba(255, 255, 255, .17); }
 .bubble.bot { background-image: linear-gradient(145deg, rgba(255, 255, 255, .045), transparent 65%); box-shadow: var(--premium-shadow); }
 .rail .tab.on { box-shadow: inset 0 1px rgba(255, 255, 255, .08), 0 6px 16px rgba(5, 66, 59, .08); }
 .tab-badge, .tile-badge { z-index: 1; }
@@ -4557,3 +4557,5 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
   .rate-banner .rate-banner-values > span.rate-pill { padding:7px; column-gap:2px; }
   .rate-banner .rate-kicker { font-size:9px; letter-spacing:0; }
 }
+
+.model-filter:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

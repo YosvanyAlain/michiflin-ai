@@ -315,20 +315,23 @@ function previewHtml(files) {
     .replace(/<script[^>]*\ssrc=["'](\.\/)?webxdc\.js["'][^>]*><\/script>/gi, "")
     .replace(/<link[^>]+href=["']([^"']+\.css)["'][^>]*>/gi, (tag, href) => {
       const file = local(href);
-      return file && file.text !== undefined ? `<style>${file.text}</style>` : tag;
+      return file && file.text !== undefined ? `<style>${file.text}</style>` : ""; // non-local: drop, never load
     })
     .replace(/<script([^>]*)\ssrc=["']([^"']+\.m?js)["']([^>]*)><\/script>/gi, (tag, before, href, after) => {
       const file = local(href);
-      return file && file.text !== undefined ? `<script${before}${after}>${file.text.replace(/<\/script/gi, "<\\/script")}</script>` : tag;
+      return file && file.text !== undefined ? `<script${before}${after}>${file.text.replace(/<\/script/gi, "<\\/script")}</script>` : ""; // non-local: drop
     })
     .replace(/(<img[^>]+src=)["']([^"':]+\.(png|jpe?g|gif|webp|svg))["']/gi, (tag, start, href, kind) => {
       const file = local(href);
-      if (!file) return tag;
+      if (!file) return "";
       const type = `image/${kind.toLowerCase().replace("jpg", "jpeg").replace("svg", "svg+xml")}`;
       const data = file.b64 || (file.text !== undefined ? btoa(unescape(encodeURIComponent(file.text))) : "");
-      return data ? `${start}"data:${type};base64,${data}"` : tag;
+      return data ? `${start}"data:${type};base64,${data}"` : "";
     });
-  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (tag) => tag + PREVIEW_SHIM) : PREVIEW_SHIM + html;
+  // Offline by construction: only inline code/styles and data: images run.
+  // This also blocks any spelling of webxdc.js or package files (app.js...).
+  const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; form-action \'none\'; base-uri \'none\'">';
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (tag) => tag + csp + PREVIEW_SHIM) : csp + PREVIEW_SHIM + html;
 }
 
 // The preview frame has no origin, so web storage throws there: give pages an in-memory stand-in.
@@ -352,7 +355,7 @@ const PREVIEW_SHIM = `<script>(() => {
 
 function previewSheet(html) {
   openSheet(t("coder_preview"), [
-    h("iframe", { class: "code-preview", sandbox: "allow-scripts allow-modals allow-forms", srcdoc: html, title: t("coder_preview") }),
+    h("iframe", { class: "code-preview", sandbox: "allow-scripts", srcdoc: html, title: t("coder_preview") }),
     h("p", { class: "muted small" }, t("coder_preview_hint")),
   ]);
 }

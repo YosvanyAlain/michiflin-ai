@@ -902,3 +902,5 @@
 @media(prefers-reduced-motion:reduce){.hg-message .hg-bubble{transition:none}}
 
 .hg-pro .hg-message { position:relative; }
+
+.hg-compose:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

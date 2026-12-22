@@ -95,7 +95,14 @@ let visibilityRevision = 0;
 let imagesReadyToAcknowledge = false;
 
 function saveCache() {
-  store.set("cache", cache);
+  // result_link is a bearer URL: keep it in memory only, never on disk.
+  const jobs = (cache.jobs || []).map((job) => {
+    if (!job || !job.result_link) return job;
+    const copy = { ...job };
+    delete copy.result_link;
+    return copy;
+  });
+  store.set("cache", { ...cache, jobs });
 }
 
 // Daily AI allowance of people who are not administrators (null for administrators).
@@ -486,7 +493,7 @@ function empty(text, name = "info") {
 }
 
 function loading(text) {
-  return h("div", { class: "loading" }, h("i", { class: "spinner" }), h("span", {}, text || t("waiting")), since(now()),
+  return h("div", { class: "loading", role: "status", "aria-live": "polite" }, h("i", { class: "spinner" }), h("span", {}, text || t("waiting")), since(now()),
     h("small", { class: "muted" }, t("waiting_hint")));
 }
 
@@ -3373,7 +3380,9 @@ function openHref(href) {
   if (!href || href.startsWith("#")) return;
   if (href.startsWith("mailto:")) {
     const body = mailBody(href).trim();
-    if (body.startsWith("/")) runCommand(body);
+    // Reader HTML is untrusted: only the bot's own reader actions may run
+    // from a mailto, never an arbitrary command (admin included).
+    if (/^\/(pdf|captura|descargar)(\s+https?:\/\/\S+)?$/i.test(body) || /^\/mas_[\w-]+$/i.test(body)) runCommand(body);
     else if (body) go("reader", { url: normalUrl(body) });
     return;
   }
@@ -3482,7 +3491,7 @@ function drawPage(box, data, params) {
         metaParts.length ? h("small", { class: "muted" }, metaParts.join(" · ")) : null),
       h("h2", {}, titleText || hostOf(data.url)),
       showDeck ? h("p", { class: "reader-deck" }, desc) : null,
-      hasHero ? h("img", { class: "reader-hero", src: data.hero, alt: titleText }) : null,
+      hasHero ? h("img", { class: "reader-hero", src: data.hero, alt: "", loading: "lazy", decoding: "async" }) : null,
       ),
     h('details',{class:'card reader-options'},
       h('summary',{},icon('settings'),t('page_options'),icon('down','caret')),

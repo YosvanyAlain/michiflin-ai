@@ -599,7 +599,7 @@ const bridge = {
       return { id: null, promise, error };
     }
     const pending = this.pending();
-    pending[id] = { op, ctx, quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, p: size <= RESENDABLE ? payload : null };
+    pending[id] = { op, ctx, quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, p: size <= RESENDABLE && !["admin", "owner_only", "invitacion", "feedback", "community", "notas"].includes(op) ? payload : null };
     // Never send a potentially chargeable operation if the app cannot retain
     // even its minimal tracking metadata for a later response or reopen.
     if (!this.save(pending, false)) {
@@ -666,11 +666,11 @@ const bridge = {
     if (payload.t === "res") this.settle(payload, true);
     else if (payload.t === "chunk") this.piece(payload, update.serial);
     else if (payload.t === "ack") this.acked(payload.re);
-    else if (payload.t === "push" && !replay && this.pushes[payload.kind]) this.pushes[payload.kind](payload.data);
+    else if (payload.t === "push" && !replay && typeof payload.kind === "string" && Object.prototype.hasOwnProperty.call(this.pushes, payload.kind)) this.pushes[payload.kind](payload.data);
   },
   acked(id) {
     const pending = this.pending();
-    if (!pending[id]) return;
+    if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(pending, id)) return;
     pending[id].ack = Date.now();
     this.save(pending);
     this.changed();
