@@ -306,5 +306,6 @@ def test_inline_notice_is_provisional_until_paint_even_during_view_fade():
     # Coder/chat/download replies can land while the view is still fading
     # in (viewReady false). They must still enter pending-paint so no badge
     # shows before the reply paints, and leaving publishes them unread.
-    assert "item.observeInPlace = !!(item.unread && inline && samePlace(target));" in app
+    assert "item.observeInPlace = !!(item.unread && inline && samePlace(target) && resultsVisible());" in app
+    assert "item.observeInPlace = !!(item.unread && inline && samePlace(target));" not in app
     assert "item.observeInPlace = !!(item.unread && inline && viewVisible);" not in app

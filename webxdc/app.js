@@ -996,7 +996,15 @@ function confirmPendingNoticePaint(id) {
         read = store.set("notices", list);
       }
       if (read) bus.emit("notices");
-      else { refreshNoticePaint(); scheduleInPlaceNoticeRead(); }
+      else {
+        // Covered after arrival (sheet opened during the fade): hand the
+        // notice to the deferred reveal instead of losing it.
+        if (entry && entry.unread && !resultsVisible() && samePlace(entry.target)) {
+          entry.observeInPlace = false;
+          if (store.set("notices", list)) { activeNoticeId = entry.id; deferredNoticeId = entry.id; }
+        }
+        refreshNoticePaint(); scheduleInPlaceNoticeRead();
+      }
     });
   });
 }
@@ -1050,10 +1058,12 @@ function notice(text, kind = "info", options = {}) {
   const inline = !!(job || item.messageId || item.resultId || (target && target.view === "images" && item.imageId));
   const visible = viewVisible && !inline;
   item.unread = options.local !== true && !visible;
-  // Same place but not yet paint-ready (view fade, covered, splash): the
-  // reply is still provisional. Suppress its badge until the two-frame
-  // paint check runs or the person leaves, which publishes it unread.
-  item.observeInPlace = !!(item.unread && inline && samePlace(target));
+  // Same place, uncovered, but not yet paint-ready (view fade): the reply
+  // is provisional. Suppress its badge until the two-frame paint check
+  // runs or the person leaves, which publishes it unread. Covered by a
+  // sheet/splash/hidden document it is NOT provisional: the badge counts
+  // at once and the deferred reveal below owns acknowledgement.
+  item.observeInPlace = !!(item.unread && inline && samePlace(target) && resultsVisible());
   const provisional = item.observeInPlace;
   if (provisional) pendingNoticePaint.add(item.id);
   list.unshift(item);
