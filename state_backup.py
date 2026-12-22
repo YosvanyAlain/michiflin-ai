@@ -504,7 +504,7 @@ def decrypt_backup(blob: bytes, passphrase: str) -> bytes:
         raise ValueError("could not decrypt backup; check STATE_BACKUP_PASSPHRASE") from exc
 
 
-def _verify_plaintext(plaintext: bytes) -> None:
+def _verify_plaintext(plaintext: bytes, *, require_state: bool = True) -> None:
     """Prove the encrypted download is extractable and SQLite snapshots are sound."""
     with tempfile.TemporaryDirectory(prefix=".backup-verify-") as directory:
         root = Path(directory)
@@ -530,7 +530,7 @@ def _verify_plaintext(plaintext: bytes) -> None:
                 database = accounts / folder / "dc.db"
                 if not database.is_file() or not _is_sqlite(database):
                     raise ValueError("account database is missing or invalid")
-        if not has_state and not manifest.exists():
+        if require_state and not has_state and not manifest.exists():
             # An empty/wrong CONFIG_DIR must never verify as a good snapshot.
             raise ValueError("backup has no state metadata or account manifest")
         for path in state_dir.rglob("*"):

@@ -49,7 +49,7 @@ def make_bundle(account: bytes, verification: bytes, password: str, *, confirmed
     if not confirmed:
         raise CutoverError("out-of-band owner confirmation is required")
     raw_account = state_backup.decrypt_backup(account, password)
-    state_backup._verify_plaintext(raw_account)
+    state_backup._verify_plaintext(raw_account, require_state=False)
     metadata = json.loads(state_backup.decrypt_backup(verification, password))
     if not isinstance(metadata, dict) or metadata.get("verified") is not True:
         raise CutoverError("candidate proof is missing")
@@ -72,7 +72,7 @@ def unpack_bundle(blob: bytes, password: str, path: Path) -> dict[str, Any]:
     account = base64.b64decode(packet["account"], validate=True)
     verification = base64.b64decode(packet["verification"], validate=True)
     raw_account = state_backup.decrypt_backup(account, password)
-    state_backup._verify_plaintext(raw_account)
+    state_backup._verify_plaintext(raw_account, require_state=False)
     metadata = json.loads(state_backup.decrypt_backup(verification, password))
     if not isinstance(metadata, dict) or metadata.get("verified") is not True:
         raise CutoverError("candidate verification is absent")
