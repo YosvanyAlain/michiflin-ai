@@ -4,7 +4,6 @@ Synthetic documents only; no network, no real attachments.
 """
 from __future__ import annotations
 
-import io
 import sys
 import zipfile
 from types import SimpleNamespace
