@@ -111,3 +111,67 @@ def test_filekit_quota_chip_is_additive_and_validated():
     # Malformed numbers render as 0, never NaN; missing quota renders nothing.
     assert "Number.isFinite(Number(value))" in kit
     assert 'if (!quota || "object" != typeof quota) return fill(quotaBox);' in kit
+
+
+# --- Commit 2: document CSP + complete local wipe ---------------------------
+
+def test_document_csp_covers_own_resources_only():
+    html = read("index.html")
+    meta = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html)
+    assert meta, "meta CSP missing"
+    # CSP must precede every script/style it governs.
+    assert meta.start() < html.index("<style>") and meta.start() < html.index("<script")
+    directives = {}
+    for part in meta.group(1).split(";"):
+        tokens = part.split()
+        if tokens:
+            directives[tokens[0]] = tokens[1:]
+    assert directives["default-src"] == ["'none'"]
+    # Inline boot/recovery scripts and styles exist, so unsafe-inline stays
+    # until they move to files; no eval, no external origin anywhere.
+    assert "<script>\n(function()" in html and "<style>" in html
+    assert directives["script-src"] == ["'self'", "'unsafe-inline'"]
+    assert directives["style-src"] == ["'self'", "'unsafe-inline'"]
+    assert "'unsafe-eval'" not in meta.group(1)
+    assert "http:" not in meta.group(1) and "https:" not in meta.group(1)
+    assert "*" not in meta.group(1)
+    # Own resources: package scripts/styles/avatar are 'self'; reader and
+    # preview media are data:/blob:; Coder preview is a srcdoc frame.
+    for src in re.findall(r'<script src="([^"]+)"', html):
+        assert not re.match(r"[a-z]+:", src), src
+    for href in re.findall(r'<link rel="stylesheet" href="([^"]+)"', html):
+        assert not re.match(r"[a-z]+:", href), href
+    assert set(directives["img-src"]) == {"'self'", "data:", "blob:"}
+    assert set(directives["media-src"]) == {"data:", "blob:"}
+    assert "'self'" in directives["frame-src"]  # coder srcdoc preview
+    assert directives["connect-src"] == ["'self'"]  # host bridge variants
+    assert directives["object-src"] == ["'none'"]
+    assert directives["base-uri"] == ["'none'"]
+    assert directives["form-action"] == ["'none'"]
+    # The client really has no eval/fetch/WebSocket/worker to break.
+    code = "\n".join(read(rel) for rel in (
+        "app.js", "core.js", "coder.js", "live.js", "filekit.js", "utilities.js",
+        "books.js", "notifications.js", "views/community.js", "views/help.js"))
+    for forbidden in ("eval(", "new Function", "fetch(", "XMLHttpRequest",
+                      "WebSocket", "EventSource", "sendBeacon", "new Worker"):
+        assert forbidden not in code, forbidden
+
+
+def test_complete_local_wipe_keeps_only_prefs_and_bridge():
+    app = read("app.js")
+    keep = re.search(r'const keep = new Set\(\[([^\]]+)\]\)', app).group(1)
+    assert set(re.findall(r'"(mf\.[^"]+)"', keep)) == {
+        "mf.prefs", "mf.pending", "mf.serial", "mf.botSession",
+        "mf.intents", "mf.floors"}
+    assert 'key.startsWith("mf.") && !keep.has(key)' in app
+    assert "sessionStorage.clear()" in app
+    assert 'wipe(t("wipe_all"), () => wipeAllLocal(), t("wipe_all_q"))' in app
+    # In-memory copies are dropped too, and state is re-fetched from the bot
+    # (the wipe itself sends/deletes nothing server-side).
+    body = re.search(r"function wipeAllLocal\(\) \{(.*?)\n\}", app, re.S).group(1)
+    assert "memo.clear()" in body and "hello(true)" in body
+    assert "bridge.call" not in body
+    for lang in ("es", "en"):
+        table = read(f"i18n/{lang}.js")
+        for key in ("wipe_all", "wipe_all_q"):
+            assert re.search(rf"^\s+{key}:", table, re.M), (lang, key)

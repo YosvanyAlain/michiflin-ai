@@ -1128,6 +1128,8 @@ var I18N_EN = {
     kit_quota_used: "Storage used: {used}",
     kit_quota_entries: "{n} of {m} items",
     kit_quota_ops: "{n} of {m} operations today",
+    wipe_all: "Delete all local data",
+    wipe_all_q: "This deletes chats, history, notices, cache, the Coder project, drafts and saved queries from this device. Language, appearance and in-flight requests are kept. Nothing is deleted on the bot. This cannot be undone.",
 
     uptime: "Running for",
     active: "Active downloads",

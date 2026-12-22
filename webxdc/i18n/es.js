@@ -1128,6 +1128,8 @@ var I18N_ES = {
     kit_quota_used: "Almacenamiento usado: {used}",
     kit_quota_entries: "{n} de {m} elementos",
     kit_quota_ops: "{n} de {m} operaciones hoy",
+    wipe_all: "Borrar todos los datos locales",
+    wipe_all_q: "Se borran de este dispositivo los chats, el historial, los avisos, la caché, el proyecto del Programador, los borradores y las consultas guardadas. Se conservan el idioma, la apariencia y las solicitudes en curso. No se borra nada en el bot. Esta acción no se puede deshacer.",
 
     uptime: "Activo desde hace",
     active: "Descargas activas",

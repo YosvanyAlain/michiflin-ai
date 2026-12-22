@@ -4616,6 +4616,28 @@ function clearKeys(prefix) {
   Object.keys(localStorage).filter((key) => key.startsWith("mf." + prefix)).forEach((key) => localStorage.removeItem(key));
 }
 
+// Complete local wipe: every mf.* record (chats, history, notices, result
+// cache, Coder project, community draft, saved queries, weather/rates,
+// tour/changelog marks...) except preferences and the bridge state that
+// keeps in-flight requests resumable and deduplicated (pending, serial,
+// botSession, intents, floors). Nothing is sent to or deleted on the bot.
+function wipeAllLocal() {
+  const keep = new Set(["mf.prefs", "mf.pending", "mf.serial", "mf.botSession", "mf.intents", "mf.floors"]);
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith("mf.") && !keep.has(key))
+    .forEach((key) => localStorage.removeItem(key));
+  try { sessionStorage.clear(); } catch (_) {}
+  memo.clear(); resultMemoTimes.clear(); resultMemoErrors.clear();
+  imageFailureMemory.length = 0;
+  latestTranslationId = ""; latestWeatherId = "";
+  for (const key of Object.keys(cache)) delete cache[key];
+  Object.assign(cache, { version: "", admin: false, models: null, health: null,
+    settings: null, jobs: [], maintenance_notice: null, lang: "", at: 0, quota: null });
+  bus.emit("notices");
+  render();
+  hello(true);
+}
+
 VIEWS.settings = {
   title: () => t("tab_settings"),
   render(main, params = {}) {
@@ -4624,8 +4646,8 @@ VIEWS.settings = {
       if (control) control.setAttribute("aria-label", label);
       return h("div", { class: "setting" }, h("span", { class: "grow" }, label), control);
     };
-    const wipe = (title, work) => h("button", { class: "list-row", onclick: async () => {
-      if (await confirmBox(title, t("wipe_q"), t("delete"))) {
+    const wipe = (title, work, question = "") => h("button", { class: "list-row", onclick: async () => {
+      if (await confirmBox(title, question || t("wipe_q"), t("delete"))) {
         await work();
         toast(t("done"), "ok");
       }
@@ -4675,7 +4697,8 @@ VIEWS.settings = {
       foldSection(t("set_data"), h("div", { class: "card list" },
         wipe(t("wipe_chats"), () => clearKeys("chat.")),
         wipe(t("wipe_images"), () => { imageFailureMemory.length = 0; store.del("img.errors"); store.del("img.delivery"); }),
-        wipe(t("wipe_history"), () => { store.set("visited", []); store.set("recent", []); store.set("notices", []); store.del(RESULT_CACHE_KEY); store.del("tr.result"); store.del("tool.last"); store.del("img.errors"); imageFailureMemory.length = 0; memo.clear(); resultMemoTimes.clear(); resultMemoErrors.clear(); bus.emit("notices"); }))),
+        wipe(t("wipe_history"), () => { store.set("visited", []); store.set("recent", []); store.set("notices", []); store.del(RESULT_CACHE_KEY); store.del("tr.result"); store.del("tool.last"); store.del("img.errors"); imageFailureMemory.length = 0; memo.clear(); resultMemoTimes.clear(); resultMemoErrors.clear(); bus.emit("notices"); }),
+        wipe(t("wipe_all"), () => wipeAllLocal(), t("wipe_all_q")))),
       foldSection(t("about_title"), card(
         h("div", { class: "row wrap" }, icon("apps"), h("b", {}, "Michiflin AI"),
           h("span", { class: "chip subtle" }, `Bot v${cache.version || APP_VERSION}`),

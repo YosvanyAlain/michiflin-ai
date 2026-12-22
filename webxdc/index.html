@@ -2,6 +2,13 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<!-- Offline document CSP. 'unsafe-inline' is still required by the boot and
+     startup-recovery inline scripts/styles; everything else is same-package
+     ('self'), data:/blob: media (reader images, previews, attachments), and
+     the Coder srcdoc preview frame. connect-src 'self' (not 'none') keeps
+     host webxdc.js bridge variants working; no external origin is allowed.
+     Needs validation in the three WebXDC clients (browser suites). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob: data:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <title>Michiflin AI</title>
