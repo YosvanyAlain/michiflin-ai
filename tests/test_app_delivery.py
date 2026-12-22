@@ -110,7 +110,7 @@ def test_two_welcome_texts_after_a_transient_lookup_failure_are_deduplicated(app
     apps = [text for text, kwargs in sent if kwargs.get("viewtype") == "Webxdc"]
     assert apps == [""]
     assert "201" in state.data["apps"]
-    assert any("no se ha eliminado" in text for text, kwargs in sent if not kwargs.get("viewtype"))
+    assert any("/app recuperar" in text for text, kwargs in sent if not kwargs.get("viewtype"))
 
 
 def test_repeated_welcome_does_not_resend_a_known_current_app(app_state, monkeypatch):
@@ -157,6 +157,7 @@ def test_app_command_preserves_current_and_replaces_only_retired(app_state, monk
 
     monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', current_only)
     app_state.update(build="old-build" if current_only else "new-build", sent=time.time() - 3600)
+    monkeypatch.setattr(miniapp, "latest_instance", lambda _chat: 0 if current_only else 100)
     send = mock.Mock(return_value=201)
     monkeypatch.setattr(chat, "send", send)
     commands.cmd_app(CHAT, [], "", "es")
@@ -580,3 +581,35 @@ def test_recovery_command_forwards_explicit_flag(app_state, monkeypatch):
     monkeypatch.setattr(miniapp, 'request_app', request := mock.Mock(return_value=201))
     commands.cmd_app(CHAT, ['recuperar'], '', 'es')
     request.assert_called_once_with(CHAT, 'es', recover=True)
+
+
+def test_plain_app_recovers_unavailable_message_without_dropping_old_binding(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    original = dict(app_state)
+    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 0)
+    monkeypatch.setattr(chat, 'send', send := mock.Mock(return_value=201))
+    assert miniapp.request_app(CHAT, 'es') == 201
+    assert send.call_args.kwargs['viewtype'] == 'Webxdc'
+    assert state.data['apps']['100'] == original
+    assert set(state.data['apps']) == {'100', '201'}
+
+
+def test_repeated_explicit_app_requests_always_explain_device_recovery(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 100)
+    monkeypatch.setattr(chat, 'send', send := mock.Mock(return_value=202))
+    assert miniapp.request_app(CHAT, 'es') == 100
+    assert miniapp.request_app(CHAT, 'es') == 100
+    assert send.call_count == 2
+    assert all('/app recuperar' in c.args[1] for c in send.call_args_list)
+    assert not any(c.kwargs.get('viewtype') for c in send.call_args_list)
+
+
+def test_missing_message_passive_pointer_explains_recovery_without_claiming_client_copy(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 0)
+    monkeypatch.setattr(chat, 'send', send := mock.Mock(return_value=202))
+    miniapp.point_to_app(CHAT, 'es')
+    assert '/app recuperar' in send.call_args.args[1]
+    assert 'no se ha eliminado' not in send.call_args.args[1]
+    assert not send.call_args.kwargs.get('viewtype')

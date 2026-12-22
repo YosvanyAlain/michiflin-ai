@@ -274,7 +274,7 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
 
 
 def request_app(chat_id: int, locale: str, *, recover: bool = False) -> int:
-    """Idempotent /app; an uncertain lookup never implies automatic replacement."""
+    """Explicit /app may recover an unavailable message; passive paths never replace it."""
     sender = str(chat.sender() or "").strip().casefold()
     if not sender or not admin.is_allowed(sender) or not _verified_binding({"chat": chat_id, "addr": sender}):
         return 0
@@ -282,22 +282,23 @@ def request_app(chat_id: int, locale: str, *, recover: bool = False) -> int:
         bound = [e for e in _bound_apps(chat_id) if str(e.get("addr") or "").casefold() == sender]
         if bound:
             existing = latest_instance(chat_id)
-            if not recover:
-                point_to_app(chat_id, locale)
+            if not recover and existing:
+                point_to_app(chat_id, locale, explicit=True)
                 return existing
             # A message present in the bot's mailbox does not prove that a new
-            # device has it. Only an explicit recovery may send another copy;
-            # preserve every older instance and deduplicate consecutive asks.
+            # device has it. An explicit /app may recover a missing message;
+            # /app recuperar also works when the server retains its own copy.
+            # Preserve every older instance and deduplicate consecutive asks.
             marker = (chat_id, app_build())
             if time.time() - _upgraded.get(marker, 0.0) < UPGRADE_GAP:
-                point_to_app(chat_id, locale)
+                point_to_app(chat_id, locale, explicit=True)
                 return existing
             new_id = send_app(chat_id, locale, updated=True)
             if new_id:
                 _upgraded[marker] = time.time()
             return new_id
         if _registered_app_for_sender(chat_id) and not _authorized_retired_app_for_sender(chat_id):
-            point_to_app(chat_id, locale)
+            point_to_app(chat_id, locale, explicit=True)
             return 0
         return send_app(chat_id, locale)
 
@@ -345,7 +346,7 @@ def latest_instance(chat_id: int) -> int:
     return 0
 
 
-def point_to_app(chat_id: int, locale: str) -> None:
+def point_to_app(chat_id: int, locale: str, *, explicit: bool = False) -> None:
     """Point at an app, or deliver one only when no current binding is known."""
     with _upgrade_lock:
         msg_id = latest_instance(chat_id)
@@ -356,12 +357,12 @@ def point_to_app(chat_id: int, locale: str) -> None:
             # access was revoked, cannot justify an automatic replacement.
             send_app(chat_id, locale)
             return
-    if time.time() - _pointed.get(chat_id, 0) < 180:
+    if not explicit and time.time() - _pointed.get(chat_id, 0) < 180:
         return
     _pointed[chat_id] = time.time()
     if msg_id:
-        text = tr(locale, "Michiflin funciona dentro de la mini app de este chat: ábrela con «Iniciar» y pide ahí lo que necesites.",
-                  "Michiflin works inside the mini app in this chat: open it with “Start” and ask for what you need there.")
+        text = tr(locale, "Abre la miniapp de este chat con «Iniciar». Si vaciaste el chat o no la tienes en este dispositivo, escribe /app recuperar para recibir otra copia.",
+                  "Open the mini app in this chat with “Start”. If you cleared the chat or do not have it on this device, type /app recuperar to receive another copy.")
     elif known and not bound and _authorized_retired_app_for_sender(chat_id):
         text = tr(locale, "La miniapp anterior ya no puede operar este bot. No envié otra automáticamente; si deseas la actual, escribe /app en este chat.",
                   "The previous mini app can no longer operate this bot. I did not send another automatically; if you want the current one, type /app in this chat.")
@@ -372,8 +373,8 @@ def point_to_app(chat_id: int, locale: str) -> None:
     else:
         # An RPC failure is not proof the previous message disappeared.
         # Keep the existing instance instead of automatically creating another.
-        text = tr(locale, "No pude localizar la mini app ahora. La que ya tienes no se ha eliminado; vuelve a abrirla.",
-                  "I could not locate the mini app now. Your existing instance was not deleted; try opening it again.")
+        text = tr(locale, "No pude comprobar si conservas la miniapp en este dispositivo. Si vaciaste el chat o no la encuentras, escribe /app recuperar para recibir otra copia.",
+                  "I could not check whether you still have the mini app on this device. If you cleared the chat or cannot find it, type /app recuperar to receive another copy.")
     chat.send(chat_id, text, quote=msg_id or None)
 
 

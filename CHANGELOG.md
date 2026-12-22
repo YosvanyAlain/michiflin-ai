@@ -2,6 +2,10 @@
 
 ## 6.2.14 (2026-12-03)
 
+### Cleared-chat miniapp recovery hotfix
+- An explicit /app can resend an authorized miniapp when its message cannot be located, while preserving earlier bindings and local data.
+- Repeated explicit requests always receive guidance instead of being silently suppressed; device-local deletion is not inferred from the server mailbox. The recovery command is included when the server still retains its own message.
+
 ### Retained backup capacity hotfix
 - Encrypted state can roll over into private draft generations before a release reaches its asset limit, without deleting historical snapshots or publishing release notifications.
 - Recovery searches the fenced generations and verifies the newest snapshot; unreadable generation catalogs and invalid newest clean snapshots fail closed instead of restoring stale state.
