@@ -2219,7 +2219,10 @@ def op_code(chat_id: int, args: dict[str, Any], locale: str) -> Any:
                   else coder.run(text, files, locale, model))
     except coder.CoderError as exc:
         raise AppError(str(exc))
-    if result.get("files") and address and (not use_local or result.get("project_complete", True)):
+    ran = any(isinstance(step, dict) and step.get("kind") == "run" for step in result.get("steps") or [])
+    if address and ((result.get("files") and (not use_local or result.get("project_complete", True))) or ran):
+        # A project that executed commands consumed the slot and the models
+        # even if it ends with no files; otherwise it could repeat forever.
         usage.spend(address, "code")
     result["models"] = models_view()
     return result

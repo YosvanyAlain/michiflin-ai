@@ -65,10 +65,11 @@ mkdir -m 1777 "$ROOT/dev/shm"
 mount -t proc -o nosuid,nodev,noexec proc "$ROOT/proc"
 mount -t tmpfs -o size=256m,mode=1777,nosuid,nodev tmpfs "$ROOT/tmp"
 mount --bind "$WORK" "$ROOT/work"
+mount -o remount,bind,nosuid,nodev "$ROOT/work"
 chroot "$ROOT" /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
   /usr/bin/env -i "PATH=$TOOLPATH" HOME=/tmp LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 \
   'JAVA_TOOL_OPTIONS=-Xms16m -Xmx256m -Xss512k -XX:MaxMetaspaceSize=256m -XX:CompressedClassSpaceSize=128m -XX:ReservedCodeCacheSize=64m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC' \
-  /usr/bin/prlimit --cpu=20 --as=2147483648 --fsize=20971520 --nproc=256 -- \
+  /usr/bin/prlimit --cpu=20 --as=2147483648 --fsize=20971520 --nproc=128 --nofile=1024 --core=0 --memlock=0 --msgqueue=0 --sigpending=64 -- \
   /bin/bash -c "cd /work; umask 000; $CMD"
 '''
 
@@ -113,7 +114,7 @@ def run(work: Path, command: str, *, timeout: int, tool_path: str) -> tuple[int,
         return 1, "[sandbox unavailable]"
     try:
         args = ["sudo", "-n", "timeout", "-k", "3", str(timeout),
-                "unshare", "--net", "--mount", "--pid", "--fork", "--kill-child", "--",
+                "unshare", "--net", "--mount", "--pid", "--ipc", "--uts", "--propagation", "private", "--fork", "--kill-child", "--",
                 "/bin/sh", "-c", RUNNER, "coder-jail", str(jail), str(work), tool_path, command, *runtime_roots()]
         # No bot credentials or runtime environment are inherited by the
         # privileged setup process; the command receives a second clean env.
@@ -123,7 +124,7 @@ def run(work: Path, command: str, *, timeout: int, tool_path: str) -> tuple[int,
             # file instead of allocating its whole output in the bot's memory;
             # the jail's file-size limit applies to this inherited descriptor.
             with tempfile.TemporaryFile() as captured:
-                result = subprocess.run(args, stdout=captured, stderr=subprocess.STDOUT, timeout=timeout + 10, env=env)
+                result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=captured, stderr=subprocess.STDOUT, timeout=timeout + 10, env=env)
                 size = captured.tell()
                 captured.seek(0)
                 if size > 32_000:

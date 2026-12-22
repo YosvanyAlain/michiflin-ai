@@ -127,8 +127,16 @@ def _lock_private() -> None:
 def _remove(folder: Path) -> None:
     if not folder.exists():
         return
-    if isolation():
-        subprocess.run(["sudo", "-n", "rm", "-rf", "--", str(folder)], capture_output=True, timeout=30)
+    # Only ever sudo-delete a project folder we created under ROOT.
+    try:
+        inside = folder.resolve().parent == ROOT.resolve()
+    except OSError:
+        inside = False
+    if inside and isolation():
+        try:
+            subprocess.run(["sudo", "-n", "rm", "-rf", "--", str(folder)], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass  # cleanup must never mask the project result or error
     shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -319,10 +327,40 @@ def _open_up(folder: Path) -> None:
             continue
 
 
+def _project_paths(folder: Path, issues: list[str] | None) -> list[Path]:
+    """Bounded iterative walk: sandbox output must not make the bot enumerate
+    an unbounded tree (hundreds of thousands of files) in its own process."""
+    paths: list[Path] = []
+    stack: list[tuple[Path, int]] = [(folder, 0)]
+    visited = 0
+    while stack:
+        current, depth = stack.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            continue
+        for entry in entries:
+            visited += 1
+            if visited > 2000:
+                if issues is not None:
+                    issues.append("Project has too many files to export safely")
+                return sorted(paths)
+            path = Path(entry.path)
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if depth < 12 and entry.name not in SKIP_DIRS:
+                        stack.append((path, depth + 1))
+                    continue
+            except OSError:
+                continue
+            paths.append(path)
+    return sorted(paths)
+
+
 def read_files(folder: Path, issues: list[str] | None = None) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     total = 0
-    for path in sorted(folder.rglob("*")):
+    for path in _project_paths(folder, issues):
         relative = path.relative_to(folder)
         if any(part in SKIP_DIRS for part in relative.parts) or path.suffix == ".pyc":
             continue
