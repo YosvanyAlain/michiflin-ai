@@ -424,3 +424,23 @@ def test_emergency_owner_close_overrides_maintenance_tester(monkeypatch):
     access.close_immediately()
     assert not admin.is_allowed(ALICE)
     assert not community.admit_from_securejoin(Rpc(), 1, 15)
+
+
+def test_admission_rejection_is_observable_without_leaking_address(caplog):
+    """A refused guest stays silent, but the owner sees a fixed reason code."""
+    import logging
+    rpc = Rpc()
+    rpc.contact.is_verified = False
+    with caplog.at_level(logging.WARNING, logger="michiflin"):
+        assert not community.admit_from_securejoin(rpc, 1, 15)
+    assert "secure-join admission rejected: contact_unverified" in caplog.text
+    assert ALICE not in caplog.text
+
+    rpc = Rpc()
+    assert community.admit_from_securejoin(rpc, 1, 15)
+    assert community.revoke(ALICE, block=True)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="michiflin"):
+        assert not community.admit_from_securejoin(rpc, 1, 15)
+    assert "secure-join admission rejected: banned" in caplog.text
+    assert ALICE not in caplog.text

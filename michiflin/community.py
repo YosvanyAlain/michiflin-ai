@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -23,6 +24,18 @@ _pending: set[str] = set()
 _STAMP = re.compile(r"^[0-9a-f]{32}$")
 _KEY = re.compile(r"^[0-9a-f]{64}$")
 _ADDRESS = re.compile(r"[^\s@]{1,128}@[^\s@]{1,255}")
+log = logging.getLogger("michiflin")
+
+
+def _reject(reason: str) -> bool:
+    """Make a silent admission refusal observable to the owner.
+
+    Only a fixed reason code is logged (warning level reaches the owner's
+    Registros buffer): never the address, key or invitation. The guest still
+    receives nothing, so no access-mode information leaks to them.
+    """
+    log.warning("secure-join admission rejected: %s", reason)
+    return False
 
 
 class CheckpointError(RuntimeError):
@@ -186,44 +199,47 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
     SecureJoin; administrator email recovery never applies to invitees.
     """
     if not config.INVITE_AUTO_ACCESS:
-        return False
+        return _reject("auto_access_off")
     from . import access, identity_guard
     contact = rpc.get_contact(account, int(contact_id))
     address = _address(getattr(contact, "address", ""))
     if config.MAINTENANCE_MODE and not config.maintenance_test_allowed(address):
-        return False
-    if (not _ADDRESS.fullmatch(address) or config.is_owner_admin(address)
-            or getattr(contact, "is_verified", None) is not True or getattr(contact, "verifier_id", None) != 1
+        return _reject("maintenance")
+    if not _ADDRESS.fullmatch(address):
+        return _reject("bad_address")
+    if config.is_owner_admin(address):
+        return _reject("owner_admin")
+    if (getattr(contact, "is_verified", None) is not True or getattr(contact, "verifier_id", None) != 1
             or getattr(contact, "is_key_contact", None) is not True or getattr(contact, "e2ee_avail", None) is not True):
-        return False
+        return _reject("contact_unverified")
     chat_id = int(rpc.create_chat_by_contact_id(account, int(contact_id)))
     info = rpc.get_basic_chat_info(account, chat_id)
     kind = getattr(info.chat_type, "value", info.chat_type)
     members = rpc.get_chat_contacts(account, chat_id)
     if (chat_id <= 9 or str(kind) != "Single" or info.is_encrypted is not True or info.is_self_talk is not False
             or len(members) != 1 or int(members[0]) != int(contact_id)):
-        return False
+        return _reject("chat_invalid")
     # SecureJoin, not a mere incoming message, is the reason to accept a request.
     if getattr(info, "is_contact_request", False):
         rpc.accept_chat(account, chat_id)
         info = rpc.get_basic_chat_info(account, chat_id)
         if info.is_contact_request is not False:
-            return False
+            return _reject("contact_request_stuck")
     fingerprint = identity_guard.contact_fingerprint(rpc, account, int(contact_id))
     digest = identity_guard._key_digest(fingerprint)
     if not digest:
-        return False
+        return _reject("key_missing")
     with _transition:
         mode = access.snapshot()
         if mode["private_mode"] and not (config.maintenance_test_allowed(address) and not mode["owner_only"]):
-            return False
+            return _reject("private_mode")
         with state.lock:
             records = _records()
             previous = copy.deepcopy(records.get(address))
             if previous is not None and not isinstance(previous, dict):
-                return False
+                return _reject("registry_invalid")
             if previous and previous.get("banned") is True:
-                return False
+                return _reject("banned")
             if (previous and previous.get("active") is True and previous.get("key") == digest
                     and int(previous.get("chat") or 0) == chat_id and _STAMP.fullmatch(str(previous.get("stamp") or ""))):
                 return True
