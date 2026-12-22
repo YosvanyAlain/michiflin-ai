@@ -200,7 +200,7 @@ def test_action_test_workflow_is_fail_closed_and_preserves_handover():
               "Clean temporary local AI test", "Next session")
     offsets = [workflow.index("- name: " + label) for label in labels]
     assert offsets == sorted(offsets)
-    prepare = workflow[offsets[0]:offsets[0] + 300]
+    prepare = workflow[offsets[0]:workflow.index('- name: Media egress', offsets[0])]
     start = workflow[offsets[3]:offsets[4]]
     ready = workflow[offsets[4]:offsets[5]]
     assert "continue-on-error: true" in prepare and "continue-on-error: true" in start
