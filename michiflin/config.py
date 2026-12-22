@@ -55,8 +55,10 @@ def maintenance_test_allowed(address: str) -> bool:
 MAINTENANCE_BROADCAST_ID = env("MAINTENANCE_BROADCAST_ID")
 MAINTENANCE_BROADCAST_ES = env("MAINTENANCE_BROADCAST_ES")
 MAINTENANCE_BROADCAST_EN = env("MAINTENANCE_BROADCAST_EN")
-# Still private: only the configured owner and explicitly named backup admin.
-OWNER_ONLY = env("OWNER_ONLY", "0").lower() in {"1", "true", "yes", "on"}
+# Fail closed by default: a deployment that forgets OWNER_ONLY stays
+# owner-only instead of opening to the allow-list. Production sets it
+# explicitly in the workflow, so this changes no live behaviour.
+OWNER_ONLY = env("OWNER_ONLY", "1").lower() in {"1", "true", "yes", "on"}
 # Separate opt-in: a completed, directly verified SecureJoin automatically
 # admits that key as an ordinary user. It never grants administrative powers.
 INVITE_AUTO_ACCESS = env("INVITE_AUTO_ACCESS", "0").lower() in {"1", "true", "yes", "on"}
@@ -66,10 +68,12 @@ EMAIL_KEY_RECOVERY = env("EMAIL_KEY_RECOVERY", "0").lower() in {"1", "true", "ye
 ALLOWED_SENDERS = {item.lower() for item in env_list("ALLOWED_SENDERS")}
 if OWNER_ADDRESS:
     ALLOWED_SENDERS.add(OWNER_ADDRESS)
-if not OWNER_ADDRESS and not (OWNER_ONLY or MAINTENANCE_MODE) and len(ALLOWED_SENDERS) == 1:
-    OWNER_ADDRESS = next(iter(ALLOWED_SENDERS))
-ADMIN_ADDRESSES = (({OWNER_ADDRESS, OWNER_BACKUP_ADDRESS, *OWNER_EXTRA_ADDRESSES} - {""})
-                   if OWNER_ADDRESS else set(ALLOWED_SENDERS))
+# Never promote the allow-list: without an explicit OWNER_ADDRESS there is
+# no owner and no administrator, however many senders are allow-listed.
+# (Previously a lone allow-listed sender silently became the owner and,
+# with no owner, every allow-listed sender counted as an admin.)
+ADMIN_ADDRESSES = ({OWNER_ADDRESS, OWNER_BACKUP_ADDRESS, *OWNER_EXTRA_ADDRESSES} - {""}
+                   if OWNER_ADDRESS else set())
 if OWNER_BACKUP_ADDRESS and not OWNER_ADDRESS:
     raise RuntimeError("OWNER_BACKUP_ADDRESS requires OWNER_ADDRESS; refusing to start")
 if OWNER_EXTRA_ADDRESSES and not OWNER_ADDRESS:
@@ -107,7 +111,13 @@ MINIAPP_RELEASE = env("MINIAPP_RELEASE")
 # primary OpenPGP fingerprint independently before enabling it.
 BOT_VERIFIED_CONTACTS_ONLY = env("BOT_VERIFIED_CONTACTS_ONLY", "0").lower() in {"1", "true", "yes", "on"}
 OWNER_PGP_FINGERPRINT = env("OWNER_PGP_FINGERPRINT")
-if (MAINTENANCE_MODE or OWNER_ONLY or INVITE_AUTO_ACCESS) and not OWNER_ADDRESS:
+# Invitation admission and maintenance both need a designated owner to be
+# meaningful; refuse to start without one. An explicitly configured
+# OWNER_ONLY without an owner is likewise a misconfiguration worth
+# refusing. The bare default, though, is simply locked (nobody is admin),
+# which is the safe state for a freshly cloned deployment.
+if (MAINTENANCE_MODE or INVITE_AUTO_ACCESS
+        or (OWNER_ONLY and "OWNER_ONLY" in os.environ)) and not OWNER_ADDRESS:
     raise RuntimeError("OWNER_ONLY/MAINTENANCE_MODE/INVITE_AUTO_ACCESS requires OWNER_ADDRESS; refusing to start without an owner")
 
 
