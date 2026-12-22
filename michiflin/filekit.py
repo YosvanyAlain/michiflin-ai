@@ -3,6 +3,20 @@
 Names are virtual SQLite keys, not paths on the host. Immutable content objects
 are staged under random IDs, then metadata/history is committed atomically.
 The whole workspace is temporary like JOB_ROOT and is not part of state backups.
+
+Per-person quota (config.FILEKIT_*): stored entry bytes/entries plus daily
+mutating-operation and newly-written-byte counters, enforced atomically in
+the same SQLite transaction as the mutation, so every route into the
+workspace (mini-app dispatch, archive/RAR/join output, chat import) is
+covered without changing the envelope protocol. The owner/administrators
+are exempt from the daily counters and entry cap and have their own stored
+cap (0 = exempt; the shared MAX_FILEKIT_BYTES cap still applies to all).
+Deletes and history clearing are never quota-blocked: someone over quota
+can always free space, and growth from an already-over-quota workspace is
+refused while shrinking/renaming stays allowed. Daily counters live in the
+workspace database (they survive restarts and are purged with it) and reset
+on the bot's local day; a malformed counter row resets the daily counters
+only, never the stored-bytes cap, which is computed from the entries.
 """
 from __future__ import annotations
 
@@ -19,6 +33,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO, Iterator
 
@@ -55,6 +70,12 @@ def error_text(code: str, locale: str) -> str:
         "preview_limit": ("La previsualización remota admite hasta 200.000 bytes; envía una copia al chat para abrir este archivo.", "Remote preview supports up to 200,000 bytes; send a copy to the chat to open this file."),
         "binary_not_text": ("Este archivo no parece texto UTF-8 y no se modificó.", "This file does not appear to be UTF-8 text and was not modified."),
         "disk_full": ("No hay espacio seguro suficiente en el servidor.", "There is not enough safe free space on the server."),
+        "quota_storage": ("Alcanzaste tu cuota de espacio del kit de archivos; borra archivos para liberar espacio.",
+                          "You reached your file-kit storage quota; delete files to free space."),
+        "quota_entries": ("Alcanzaste tu cuota de elementos del kit de archivos; borra archivos o carpetas para seguir.",
+                          "You reached your file-kit item quota; delete files or folders to continue."),
+        "quota_daily": ("Alcanzaste tu cuota diaria del kit de archivos (operaciones o bytes escritos hoy); inténtalo mañana.",
+                        "You reached your daily file-kit quota (operations or bytes written today); try again tomorrow."),
         "input_limit": ("Los archivos superan la memoria o el tamaño disponible para esta operación.", "The files exceed the available memory or size for this operation."),
         "output_limit": ("El contenido supera los límites de tamaño o memoria; no se guardó nada.", "The content exceeds size or memory limits; nothing was saved."),
         "wrong_password": ("Contraseña incorrecta o archivo cifrado incompatible.", "Wrong password or incompatible encrypted archive."),
@@ -257,6 +278,7 @@ class Workspace:
     """The caller must derive `address` from the authenticated chat, not request arguments."""
 
     def __init__(self, address: str, root: Path | None = None) -> None:
+        self.address = (address or "").strip().lower()
         self.identity = _identity(address)
         self.root = (root or config.JOB_ROOT / "_filekit") / self.identity
         self.objects = self.root / "objects"
@@ -300,12 +322,83 @@ class Workspace:
             raise FileKitError("content_missing")
         return path
 
+    # -- per-person quota -------------------------------------------------
+    def _quota_limits(self) -> dict[str, int]:
+        """Effective limits for this person; 0 means unlimited/exempt."""
+        if config.is_owner_admin(self.address):
+            return {"stored": max(0, int(getattr(config, "FILEKIT_ADMIN_MAX_BYTES", 0) or 0)),
+                    "entries": 0, "ops": 0, "write": 0}
+        return {"stored": max(0, int(getattr(config, "FILEKIT_USER_MAX_BYTES", 0) or 0)),
+                "entries": max(0, int(getattr(config, "FILEKIT_USER_MAX_ENTRIES", 0) or 0)),
+                "ops": max(0, int(getattr(config, "FILEKIT_DAILY_OPS", 0) or 0)),
+                "write": max(0, int(getattr(config, "FILEKIT_DAILY_WRITE_BYTES", 0) or 0))}
+
+    @staticmethod
+    def _today() -> str:
+        return datetime.now(config.LOCAL_ZONE).date().isoformat()
+
+    def _quota_state(self, db: sqlite3.Connection) -> dict[str, Any]:
+        """Today's daily counters; a stale or malformed row reads as zero."""
+        row = db.execute("SELECT value FROM meta WHERE key='quota'").fetchone()
+        try:
+            saved = json.loads(row[0]) if row else {}
+        except (TypeError, ValueError):
+            saved = {}
+        if not isinstance(saved, dict) or saved.get("day") != self._today():
+            return {"day": self._today(), "ops": 0, "write": 0}
+        return {"day": saved["day"],
+                "ops": max(0, int(saved.get("ops") or 0)) if type(saved.get("ops")) is int else 0,
+                "write": max(0, int(saved.get("write") or 0)) if type(saved.get("write")) is int else 0}
+
+    def _quota_charge(self, db: sqlite3.Connection, all_entries: dict[str, dict],
+                      before: list[dict], after: list[dict], charge_bytes: int,
+                      *, charge_op: bool) -> None:
+        """Refuse growth past quota and charge daily counters, inside the
+        caller's transaction: a refusal rolls the whole mutation back."""
+        limits = self._quota_limits()
+        delta_bytes = sum(int(item.get("size") or 0) for item in after) \
+            - sum(int(item.get("size") or 0) for item in before)
+        if delta_bytes > 0 and limits["stored"]:
+            current = sum(int(item.get("size") or 0) for item in all_entries.values())
+            if current + delta_bytes > limits["stored"]:
+                raise FileKitError("quota_storage")
+        delta_entries = len(after) - len(before)
+        if delta_entries > 0 and limits["entries"] \
+                and len(all_entries) + delta_entries > limits["entries"]:
+            raise FileKitError("quota_entries")
+        if not charge_op and not charge_bytes:
+            return
+        counters = self._quota_state(db)
+        if charge_op and limits["ops"] and counters["ops"] + 1 > limits["ops"]:
+            raise FileKitError("quota_daily")
+        if charge_bytes > 0 and limits["write"] \
+                and counters["write"] + charge_bytes > limits["write"]:
+            raise FileKitError("quota_daily")
+        if charge_op:
+            counters["ops"] += 1
+        if charge_bytes > 0:
+            counters["write"] += charge_bytes
+        db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('quota',?)",
+                   (json.dumps(counters, separators=(",", ":")),))
+
+    def _quota_view(self, db: sqlite3.Connection, all_entries: dict[str, dict]) -> dict[str, Any]:
+        limits = self._quota_limits()
+        counters = self._quota_state(db)
+        return {"storedBytes": sum(int(item.get("size") or 0) for item in all_entries.values()),
+                "maxStoredBytes": limits["stored"], "entries": len(all_entries),
+                "maxEntries": limits["entries"], "opsToday": counters["ops"],
+                "opsLimit": limits["ops"], "writeBytesToday": counters["write"],
+                "writeLimitBytes": limits["write"],
+                "exempt": config.is_owner_admin(self.address)}
+
     def view(self) -> dict[str, Any]:
         with self.lock, self._db() as db:
             all_entries = _snapshot(db)
             history = _history(db)
             entries = [{key: value for key, value in item.items() if key != "blob"} for item in all_entries.values()]
-            return {"entries": entries, "canUndo": bool(history["past"]), "canRedo": bool(history["future"])}
+            # Additive key: older clients ignore it, current ones may show it.
+            return {"entries": entries, "canUndo": bool(history["past"]), "canRedo": bool(history["future"]),
+                    "quota": self._quota_view(db, all_entries)}
 
     def content(self, path: str) -> tuple[dict[str, Any], Path]:
         path = _path(path, root=False)
@@ -327,6 +420,16 @@ class Workspace:
         cap_shared = int(getattr(config, "MAX_FILEKIT_BYTES", 0) or 0)
         base_root = self.root.parent
         baseline = total_bytes(base_root) if cap_shared > 0 else 0
+        # Fail fast when today's write quota cannot cover this file; the
+        # authoritative charge still happens atomically at commit, so a
+        # failed operation never consumes quota.
+        write_limit = self._quota_limits()["write"]
+        write_remaining: int | None = None
+        if write_limit:
+            with self._db() as db:
+                write_remaining = write_limit - self._quota_state(db)["write"]
+            if write_remaining <= 0:
+                raise FileKitError("quota_daily")
         try:
             with temporary.open("xb") as target:
                 os.chmod(temporary, 0o600)
@@ -339,6 +442,8 @@ class Workspace:
                     count += blen
                     if count > config.MAX_FILE_BYTES:
                         raise FileKitError("input_limit")
+                    if write_remaining is not None and count > write_remaining:
+                        raise FileKitError("quota_daily")
                     if cap_shared > 0:
                         if count % (16 * 1024 * 1024) < blen:
                             baseline = max(0, total_bytes(base_root) - count + blen)
@@ -369,11 +474,17 @@ class Workspace:
                 with _staging_lock:
                     _staging_bytes = max(0, _staging_bytes - reserved)
 
-    def _transaction(self, label: str, plan: Any) -> None:
+    def _transaction(self, label: str, plan: Any, *, charge_bytes: int = 0) -> None:
         with self.lock, self._db() as db:
             db.execute("BEGIN IMMEDIATE")
-            before, after = plan(_snapshot(db))
+            all_entries = _snapshot(db)
+            before, after = plan(all_entries)
             state.check_work_allowed()
+            if before or after:
+                # Deletes are never quota-blocked (freeing space must always
+                # work); every other mutation charges one daily operation.
+                self._quota_charge(db, all_entries, before, after, charge_bytes,
+                                   charge_op=(label != "delete"))
             _event(db, label, before, after)
             db.commit()
 
@@ -451,7 +562,7 @@ class Workspace:
                         known[target] = entry
                         added.append(entry)
                     return [], added
-                self._transaction("import", plan)
+                self._transaction("import", plan, charge_bytes=total)
             except BaseException:
                 for identity in staged:
                     (self.objects / identity).unlink(missing_ok=True)
@@ -469,7 +580,7 @@ class Workspace:
                     if expected_blob is not None and old["blob"] != expected_blob:
                         raise FileKitError("edit_conflict")
                     return [old], [{**old, "blob": identity, "size": size, "mime": mime or old["mime"], "mtime": time.time()}]
-                self._transaction("edit", plan)
+                self._transaction("edit", plan, charge_bytes=size)
             except BaseException:
                 (self.objects / identity).unlink(missing_ok=True)
                 raise
@@ -567,8 +678,14 @@ class Workspace:
             if not source:
                 db.commit()
                 return False
-            event = source.pop()
-            _apply(db, event["after"] if reverse else event["before"], event["before"] if reverse else event["after"])
+            event = source[-1]
+            removed = event["after"] if reverse else event["before"]
+            added = event["before"] if reverse else event["after"]
+            # Undo/redo is a mutation like any other: restoring deleted
+            # content must not grow past the stored quota.
+            self._quota_charge(db, _snapshot(db), removed, added, 0, charge_op=True)
+            source.pop()
+            _apply(db, removed, added)
             destination.append(event)
             state.check_work_allowed()
             db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('history',?)", (json.dumps(history, ensure_ascii=False, separators=(",", ":")),))

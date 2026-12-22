@@ -383,6 +383,20 @@ TRANSFER_DYNAMIC_LIMITS = env("TRANSFER_DYNAMIC_LIMITS", "0") == "1"
 MAX_FILE_BYTES = env_int("MAX_FILE_MB", 1024) * MIB
 MAX_QUEUE_BYTES = env_int("MAX_QUEUE_MB", 4096) * MIB
 MAX_FILEKIT_BYTES = env_int("MAX_FILEKIT_MB", 2048) * MIB
+# Per-person file-kit quota, on top of the shared cap above: one guest must
+# not fill the whole temporary workspace or churn it without bound. Stored
+# bytes/entries are what the person's entries currently occupy; the daily
+# counters bound mutating operations and newly written bytes per local day.
+# 0 disables that limit. The owner/administrators are exempt from the daily
+# counters and from the entry cap, and use FILEKIT_ADMIN_MAX_MB for stored
+# bytes (0 = exempt there too; the shared cap and free-disk floor still
+# apply to everyone). Deletes and history clearing are never quota-blocked,
+# so a person over quota can always free space.
+FILEKIT_USER_MAX_BYTES = max(0, env_int("FILEKIT_USER_MAX_MB", 512)) * MIB
+FILEKIT_ADMIN_MAX_BYTES = max(0, env_int("FILEKIT_ADMIN_MAX_MB", 0)) * MIB
+FILEKIT_USER_MAX_ENTRIES = max(0, env_int("FILEKIT_USER_MAX_ENTRIES", 20000))
+FILEKIT_DAILY_OPS = max(0, env_int("FILEKIT_DAILY_OPS", 2000))
+FILEKIT_DAILY_WRITE_BYTES = max(0, env_int("FILEKIT_DAILY_WRITE_MB", 1024)) * MIB
 MIN_FREE_DISK_BYTES = env_int("MIN_FREE_DISK_MB", 2048) * MIB
 MAX_MEDIA_MINUTES = env_int("MAX_DURATION_MINUTES", 0)
 MAX_PAGE_BYTES = env_int("MAX_WEB_PREVIEW_MB", 8) * MIB
