@@ -1,5 +1,5 @@
 import pytest
-from tests.test_webxdc_browser import browser_fixture
+from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested
 
 MOCK="""({joined:true,me:{uid:'me',alias:'Ana Pérez',avatar:'123456789012345678901234',color:'blue',active:true},members:[{uid:'me',alias:'Ana Pérez',avatar:'123456789012345678901234',color:'blue',active:true}],messages:[],seq:1,colors:['blue','teal'],admin:false})"""
 
@@ -20,7 +20,7 @@ def test_opening_is_clear_during_script_and_network_load(engine,width):
         page.wait_for_function('typeof window.finishGroupLoading==="function"')
         assert page.locator('.hg-opening').get_attribute('aria-busy')=='true'
         assert page.evaluate('groupRequests')==1
-        page.screenshot(path=f'/home/user/.michiflin-agent/group-opening-{engine}-{width}.png')
+        screenshot_if_requested(page, f'group-opening-{engine}-{width}')
         page.evaluate('window.finishGroupLoading('+MOCK+')')
         page.locator('.hg-compose').wait_for()
         assert page.locator('.help-group').get_attribute('aria-busy')=='false'

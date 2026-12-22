@@ -2,7 +2,7 @@ from tests.group_contrast import CONTRAST
 """Two isolated browser clients sharing the real group handler (no canned snapshots)."""
 from michiflin import __version__
 from tests.test_help_group import group
-from tests.test_webxdc_browser import browser_fixture
+from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested
 
 
 def test_two_clients_converse_reply_react_and_keep_identity(group):
@@ -44,8 +44,8 @@ def test_two_clients_converse_reply_react_and_keep_identity(group):
             assert a.locator('.hg-author[data-color="rose"]').evaluate(CONTRAST)>=4.5
             for page in (a,b):
                 page.locator('.hg-messages').evaluate('e=>e.scrollTop=0')
-            a.screenshot(path='/home/user/.michiflin-agent/group-conversation-owner.png',animations='disabled')
-            b.screenshot(path='/home/user/.michiflin-agent/group-conversation-member.png',animations='disabled')
+            screenshot_if_requested(a, 'group-conversation-owner')
+            screenshot_if_requested(b, 'group-conversation-member')
             assert ae==[] and be==[]
         finally:
             context.close()

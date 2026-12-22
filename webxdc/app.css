@@ -1083,7 +1083,7 @@ details[open] > summary > .caret { transform: rotate(180deg); }
 .home-carousel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .home-banner-slot > .hero, .home-banner-slot > .rate-banner, .home-banner-slot > .weather-banner { min-height: 148px; }
 .home-banner-controls { display: flex; align-items: center; justify-content: center; gap: 4px; }
-.home-banner-dot { position: relative; display: grid; place-items: center; width: 32px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.home-banner-dot { position: relative; display: grid; place-items: center; width: 32px; height: 20px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 /* The painted dot stays small; the finger target does not. Dots have no
    vertical neighbours, so growing the hit area upward and downward cannot
    overlap another control. */

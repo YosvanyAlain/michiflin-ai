@@ -4,7 +4,7 @@ import io
 import pytest
 from PIL import Image
 from tests.test_help_group import group
-from tests.test_webxdc_browser import browser_fixture
+from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested
 from michiflin import state
 
 
@@ -54,7 +54,7 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         page.wait_for_function("document.querySelector('.hg-avatar-preview').getBoundingClientRect().width>=71")
         page.get_by_role('textbox',name='Nombre',exact=True).fill('Alex Rivera')
         assert page.locator('.hg-avatar-preview svg text').text_content()=='AR'
-        page.screenshot(path=f'/home/user/.michiflin-agent/group-simple-avatar-{engine}-{width}.png')
+        screenshot_if_requested(page, f'group-simple-avatar-{engine}-{width}')
         page.get_by_role('button',name='Guardar',exact=True).click()
         page.get_by_role('button',name='Adjuntar',exact=True).click()
         page.get_by_role('button',name='Encuesta',exact=True).click()
@@ -67,4 +67,4 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert page.locator('.hg-compose').evaluate('e=>e.scrollWidth<=e.clientWidth')
         assert errors==[]
-        page.screenshot(path=f'/home/user/.michiflin-agent/group-premium-{engine}-{width}.png')
+        screenshot_if_requested(page, f'group-premium-{engine}-{width}')

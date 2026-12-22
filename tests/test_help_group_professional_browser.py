@@ -1,5 +1,5 @@
 import pytest
-from tests.test_webxdc_browser import browser_fixture
+from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested
 from tests.test_help_group import group
 from michiflin import state
 
@@ -51,7 +51,7 @@ def test_real_group_reply_edit_pin_search_draft_and_layout(group,engine,width):
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert page.locator('.hg-header').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
         assert page.locator('.hg-compose').evaluate('(el)=>el.scrollWidth<=el.clientWidth')
-        page.screenshot(path=f'/home/user/.michiflin-agent/group-pro-{engine}-{width}.png')
+        screenshot_if_requested(page, f'group-pro-{engine}-{width}')
         assert errors==[]
 
 @pytest.mark.parametrize('width',[320,390,1280])

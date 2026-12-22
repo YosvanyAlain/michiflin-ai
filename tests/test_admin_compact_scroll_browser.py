@@ -1,5 +1,5 @@
 import pytest
-from tests.test_webxdc_browser import browser_fixture
+from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested
 
 @pytest.mark.parametrize('engine',['chromium','webkit'])
 @pytest.mark.parametrize('width',[320,390,1280])
@@ -25,7 +25,7 @@ def test_compact_admin_and_all_routes_have_one_page_axis(engine,width):
         directory.get_by_role('searchbox').fill('person-76@')
         assert directory.locator('.admin-person-grid > .list-row').count()==1
         assert 'person-76@' in directory.inner_text()
-        page.screenshot(path=f'/home/user/.michiflin-agent/admin-redesign/admin-{engine}-{width}.png',full_page=True)
+        screenshot_if_requested(page, f'admin-{engine}-{width}')
         assert errors==[]
 
 

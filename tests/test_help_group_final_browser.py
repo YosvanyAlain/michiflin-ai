@@ -1,6 +1,6 @@
 import pytest
 from tests.test_help_group import group
-from tests.test_webxdc_browser import browser_fixture
+from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested
 from tests.group_contrast import CONTRAST
 
 OPEN = '''()=>{
@@ -44,7 +44,7 @@ def test_full_names_custom_palette_and_filtered_navigation(group,engine,width,th
         page.wait_for_function("document.querySelector('#sheet').hidden")
         assert group('owner@x.org')['me']['color']=='#eeff00'
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        page.screenshot(path=f'/home/user/.michiflin-agent/final-audit/group-{engine}-{width}-{theme}.png')
+        screenshot_if_requested(page, f'group-{engine}-{width}-{theme}')
         assert errors==[]
 
 

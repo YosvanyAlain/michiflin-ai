@@ -2,7 +2,7 @@
 from pathlib import Path
 import pytest
 from michiflin import miniapp, filekit_archive
-from tests.test_webxdc_browser import browser_fixture
+from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested
 ROOT=Path(__file__).resolve().parents[1]
 
 
@@ -41,7 +41,7 @@ def test_catalogue_delivers_files_without_reader_or_device_storage(locale):
         page.wait_for_function("liteRequests.filter(x=>x.op==='action').length===2")
         assert page.evaluate("liteRequests.filter(x=>x.op==='action')[1].args.delivery")=='link'
         assert not page.evaluate("liteRequests.some(x=>x.op==='books' && x.args.do!=='search')")
-        page.screenshot(path=f'/home/user/.michiflin-agent/lite-local/library-{locale}.png',animations='disabled')
+        screenshot_if_requested(page, f'library-{locale}')
         assert errors==[]
 
 
