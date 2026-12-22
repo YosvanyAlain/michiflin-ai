@@ -34,6 +34,7 @@ def test_single_help_group_join_profile_send_and_members(width,engine):
         page.get_by_role('combobox',name='Color',exact=True).select_option('rose')
         page.get_by_role('button',name='Guardar',exact=True).click()
         page.get_by_role('button',name='Miembros',exact=True).click()
+        page.wait_for_function("document.querySelector('.hg-member b')?.textContent==='Nombre nuevo'")
         assert page.locator('.hg-member b').inner_text()=='Nombre nuevo'
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert errors==[]
