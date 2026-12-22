@@ -1490,8 +1490,6 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             relax_served_copy(root)  # WebKit ignores bypass_csp; harness copy only
             (root / "webxdc.js").write_text(BRIDGE, encoding="utf-8")
 
-            personal_lock = threading.Lock()
-
             class QuietHandler(http.server.SimpleHTTPRequestHandler):
                 def log_message(self, _format: str, *_args: object) -> None:
                     pass
