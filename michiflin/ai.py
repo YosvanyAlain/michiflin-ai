@@ -543,7 +543,8 @@ def _discover_gemini() -> None:
     provider = _providers.get("gemini")
     if not provider:
         return
-    response = requests.get(f"{provider.base_url}/models", params={"key": provider.api_key, "pageSize": 200},
+    response = requests.get(f"{provider.base_url}/models", params={"pageSize": 200},
+                            headers={"x-goog-api-key": provider.api_key},
                             timeout=20, allow_redirects=False)
     _reject_provider_redirect(response)
     response.raise_for_status()
@@ -845,7 +846,7 @@ def _track_headers(model: Model, headers: Any) -> None:
         state.set_cooldown(model.key, 60)
     remaining = headers.get("x-ratelimit-remaining-requests")
     limit = headers.get("x-ratelimit-limit-requests")
-    if remaining and limit and str(remaining).isdigit() and str(limit).isdigit():
+    if remaining and limit and str(remaining).isdigit() and str(limit).isdigit() and len(str(remaining)) <= 9 and len(str(limit)) <= 9:
         state.set_remaining(model.key, int(remaining), int(limit))
         if int(remaining) <= 0:
             state.set_cooldown(model.key, 3600)
@@ -895,6 +896,13 @@ def _call(item: Provider, model: Model, messages: list[dict[str, Any]], images: 
         state.set_cooldown(model.key, 120, "connection")
         log.warning("AI %s %s: connection failed (%s)", item.key, model.model, exc.__class__.__name__)
         return AIResult(provider=item.name, model=model.title(), error="connection")
+    except (ValueError, TypeError, AttributeError, IndexError, KeyError) as exc:
+        # A malformed body from a free gateway must fall back to the next
+        # candidate, not abort the whole request.
+        state.record_usage(model.key, False)
+        state.set_cooldown(model.key, 120, "response")
+        log.warning("AI %s %s: malformed response (%s)", item.key, model.model, exc.__class__.__name__)
+        return AIResult(provider=item.name, model=model.title(), error="response")
     if response is None:
         state.record_usage(model.key, False)
         return AIResult(provider=item.name, model=model.title(), error="policy")
@@ -1138,7 +1146,8 @@ def _gemini(item: Provider, model: Model, messages: list[dict[str, Any]], images
         payload["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "medium"}
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
-    response = requests.post(f"{item.base_url}/models/{model.model}:generateContent", params={"key": item.api_key}, json=payload,
+    response = requests.post(f"{item.base_url}/models/{model.model}:generateContent",
+                             headers={"x-goog-api-key": item.api_key}, json=payload,
                              timeout=max(config.AI_TIMEOUT, 120) if max_tokens >= 8000 else config.AI_TIMEOUT,
                              allow_redirects=False)
     if 300 <= int(response.status_code) < 400:

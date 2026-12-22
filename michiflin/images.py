@@ -594,7 +594,9 @@ def compress(data: bytes, max_side: int = 1280, quality: int = 82) -> bytes:
             image.save(output, "JPEG", quality=quality, optimize=True, progressive=True)
             return output.getvalue()
     except Exception:
-        return data
+        # Fail closed: never forward the original (EXIF, unbounded size)
+        # to an external vision provider when re-encoding did not happen.
+        return b""
 
 
 def status_lines() -> list[str]:

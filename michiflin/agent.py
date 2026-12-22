@@ -431,7 +431,7 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
         return
     match = WEATHER.search(stripped)
     if match and len(stripped) < 120:
-        if local_privacy and local_ai._PRIVATE_QUERY.search(stripped):
+        if local_ai._PRIVATE_QUERY.search(stripped):  # never send secret-shaped text to a search engine
             chat.text(chat_id, local_ai.display(local_ai.Result("private_query"), locale))
             return
         item.last_query, item.last_kind, item.last_results = stripped, "weather", []
@@ -447,14 +447,14 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
         return
     match = NEWS.match(stripped)
     if match and len(stripped) < 100:
-        if local_privacy and local_ai._PRIVATE_QUERY.search(stripped):
+        if local_ai._PRIVATE_QUERY.search(stripped):  # never send secret-shaped text to a search engine
             chat.text(chat_id, local_ai.display(local_ai.Result("private_query"), locale))
             return
         chat.text(chat_id, tools.news_text(match.group(3), locale))
         return
     match = VIDEO_SEARCH.match(stripped) or YOUTUBE_SEARCH.match(stripped)
     if match and len(stripped) < 160:
-        if local_privacy and local_ai._PRIVATE_QUERY.search(stripped):
+        if local_ai._PRIVATE_QUERY.search(stripped):  # never send secret-shaped text to a search engine
             chat.text(chat_id, local_ai.display(local_ai.Result("private_query"), locale))
             return
         query = next(group for group in match.groups() if group)
@@ -464,11 +464,13 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
     if match:
         if local_privacy:
             return local_reply(chat_id, stripped, locale, history, research=True, scope=scope)
+        elif local_ai._PRIVATE_QUERY.search(stripped):
+            chat.text(chat_id, local_ai.display(local_ai.Result("private_query"), locale))
         else:
             chat.text(chat_id, _search_reply(chat_id, match.group(2), locale))
         return
     match = DEFINITION.match(stripped)
-    if match and not CURRENT.search(stripped) and not (local_privacy and (_PERSONAL_CONTEXT.search(match.group(2)) or local_ai._PRIVATE_QUERY.search(stripped))):
+    if match and not CURRENT.search(stripped) and not ((local_privacy and _PERSONAL_CONTEXT.search(match.group(2))) or local_ai._PRIVATE_QUERY.search(stripped)):
         # Addressed/personal questions are conversation, not encyclopedia
         # definitions: do not silently send them to an external lookup.
         wiki_result = tools.wiki_summary(match.group(2), locale)
@@ -485,6 +487,10 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
                     and not _CODE_TASK.search(stripped) and not _PRIVATE_CURRENT.search(stripped)
                     and not local_ai._PRIVATE_QUERY.search(stripped) and not local_ai.test_unavailable())
         return local_reply(chat_id, stripped, locale, history, research=research, scope=scope)
+    elif local_ai._PRIVATE_QUERY.search(stripped):
+        # Without a local model the fallback would send the whole message to
+        # a search engine; secret-shaped text fails closed instead.
+        chat.text(chat_id, local_ai.display(local_ai.Result("private_query"), locale))
     else:
         chat.text(chat_id, reply(chat_id, stripped, locale))
 
@@ -550,6 +556,17 @@ def summarize_url(chat_id: int, url: str, instruction: str, locale: str) -> None
     chat.text(chat_id, f"📄 {compact(page.title, 120)}\n\n{body}\n\n{links.command('v', page.url)}")
 
 
+def _read_bounded(path: Any, limit: int) -> bytes:
+    """Read at most limit+1 bytes; never load an unbounded attachment."""
+    if not path:
+        return b""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(limit + 1)
+    except OSError:
+        return b""
+
+
 def handle_attachment(chat_id: int, message: Any, caption: str, locale: str) -> None:
     """Voice notes are transcribed, images analyzed, documents previewed or analyzed."""
     name = str(getattr(message, "file_name", "") or "")
@@ -558,10 +575,7 @@ def handle_attachment(chat_id: int, message: Any, caption: str, locale: str) -> 
     suffix = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
     path = getattr(message, "file", None)
     if viewtype in {"Voice", "Audio"} or suffix in documents.AUDIO_SUFFIXES or mime.startswith("audio/"):
-        try:
-            data = open(path, "rb").read() if path else b""
-        except OSError:
-            data = b""
+        data = _read_bounded(path, 25 * 1024 * 1024)
         if not data or len(data) > 25 * 1024 * 1024:
             chat.text(chat_id, tr(locale, "⚠️ No pude leer el audio (máx. 25 MB).", "⚠️ Could not read the audio (max 25 MB)."))
             return
@@ -581,16 +595,17 @@ def handle_attachment(chat_id: int, message: Any, caption: str, locale: str) -> 
         chat.text(chat_id, f"🎤 {compact(transcript, 3800)}")
         return
     if viewtype in {"Image", "Gif"} or suffix in documents.IMAGE_SUFFIXES or mime.startswith("image/"):
-        try:
-            data = open(path, "rb").read() if path else b""
-        except OSError:
-            data = b""
-        if not data:
+        data = _read_bounded(path, 25 * 1024 * 1024)
+        if not data or len(data) > 25 * 1024 * 1024:
             chat.text(chat_id, tr(locale, "⚠️ La imagen aún no está disponible.", "⚠️ The image is not available yet."))
             return
         question = caption or tr(locale, "Describe la imagen brevemente y transcribe cualquier texto visible.", "Briefly describe the image and transcribe any visible text.")
         messages = [{"role": "system", "content": system_prompt(locale)}, {"role": "user", "content": question}]
-        result = ai.complete(messages, "vision", images=[(mime or "image/jpeg", images.compress(data, 1600, 85))])
+        compressed = images.compress(data, 1600, 85)
+        if not compressed:
+            chat.text(chat_id, tr(locale, "⚠️ No pude procesar esa imagen.", "⚠️ I could not process that image."))
+            return
+        result = ai.complete(messages, "vision", images=[("image/jpeg", compressed)])
         chat.text(chat_id, f"{result.text}\n\n— {result.signature()}" if result.ok else ai.describe_error(result.error, locale, result))
         return
     progress.phase("📑 Leyendo el documento…", "📑 Reading the document…")

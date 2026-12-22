@@ -41,6 +41,10 @@ def _url(value: str) -> str:
         part = urlsplit(value)
         if part.scheme not in {"http", "https"} or not part.hostname or part.username or part.password:
             return ""
+        # Web reading only: a non-standard port turns this into a scanner or
+        # client for unrelated public services (etcd, Redis, admin panels).
+        if part.port not in (None, 443 if part.scheme == "https" else 80):
+            return ""
     except ValueError:
         return ""
     return value
@@ -106,10 +110,12 @@ def _read(url: str, *, total_timeout: float | None = None) -> str:
     from bs4 import BeautifulSoup
 
     # No cookies, credentials, proxy environment or browser session are used.
-    deadline = time.monotonic() + max(1.0, min(60.0, float(total_timeout))) if total_timeout is not None else None
+    # Always an absolute deadline: a drip-feeding server must not hold the
+    # worker (and the user's AI gate) indefinitely under the socket timeout.
+    deadline = time.monotonic() + max(1.0, min(60.0, float(total_timeout or 30.0)))
     current = url
     for _ in range(5):
-        remaining = 15.0 if deadline is None else min(15.0, deadline - time.monotonic())
+        remaining = min(15.0, deadline - time.monotonic())
         if remaining <= 0:
             raise TimeoutError("page_timeout")
         if not _url(current):
@@ -134,9 +140,22 @@ def _read(url: str, *, total_timeout: float | None = None) -> str:
             content_type = (response.getheader("Content-Type") or "").lower()
             if content_type and not any(kind in content_type for kind in ("text/html", "text/plain", "application/xhtml+xml")):
                 return "This tool can only read text or HTML pages."
-            raw = response.read(1_000_001)
-            if len(raw) > 1_000_000:
-                return "Page exceeds the size limit."
+            chunks: list[bytes] = []
+            size = 0
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("page_timeout")
+                if connection.sock is not None:
+                    connection.sock.settimeout(min(15.0, left))
+                chunk = response.read1(65_536) if hasattr(response, "read1") else response.read(65_536)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > 1_000_000:
+                    return "Page exceeds the size limit."
+                chunks.append(chunk)
+            raw = b"".join(chunks)
             encoding = (response.getheader("Content-Encoding") or "identity").lower().strip()
             if encoding == "gzip":
                 try:
