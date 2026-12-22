@@ -416,9 +416,12 @@ def _finish_job(job: dict[str, Any], outcome: str) -> None:
 
 def _discard_completed_download(job: dict[str, Any]) -> None:
     if (job.get("preserve_handover_metadata") or config.RETAIN_DOWNLOADED_MEDIA
-            or job.get("status") != "done" or job.get("inflight")
+            or job.get("status") != "done" or job.get("inflight") or job.get("media_discarded")
             or not re.fullmatch(r"[0-9a-z]+", str(job.get("id", "")))):
         return
+    # Mark first: the janitor must not rescan every chat for this job on
+    # every pass until its TTL expires.
+    job["media_discarded"] = True
     base = folder(job)
     if not base.is_symlink() and base.resolve().parent == config.JOB_ROOT.resolve():
         shutil.rmtree(base, ignore_errors=True)
@@ -731,12 +734,25 @@ def _retained_progress(job: dict[str, Any], work: Path) -> int:
     return 0
 
 
+def _account_link_delivery(job: dict[str, Any], size: int, digest: str) -> None:
+    """Link delivery counts toward the soft quota and usage, exactly once."""
+    if job.get("accounted_link") == digest:
+        return
+    job["accounted_link"] = digest
+    address = str(job.get("addr") or "")
+    state.record_sent(size, address)
+    usage.note(address, bytes=size)
+
+
 def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, interrupted: Callable[[], bool]) -> None:
     """External output is never split, mailed or retried after uncertain handoff."""
     _checkpoint(interrupted)
     phase = job.get("delivery_phase")
     if phase == "complete" and job.get("result_link") and job.get("sha") == digest:
+        _account_link_delivery(job, size, digest)
         update(job, status="done", done_at=time.time(), hold=False, todo=[])
+        _status_done(job)
+        _finish_job(job, "done")
         return
     if phase in {"started", "uncertain", "complete"}:
         update(job, status="queued", hold=True, error="delivery_review")
@@ -767,9 +783,12 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
         _checkpoint(interrupted)
         with state.lock:
             _checkpoint(interrupted)
+            _account_link_delivery(job, size, digest)
             update(job, result_link=result["url"], delivery_phase="complete", delivery_progress=size,
                    status="done", done_at=time.time(), hold=False, error="", todo=[], parts=0)
         _status(job, tr(job.get("locale", "es"), "Enlace listo", "Link ready"), timer=False)
+        _status_done(job)
+        _finish_job(job, "done")
     except delivery_adapter.RejectedDelivery as exc:
         # A definite rejection is not an ambiguous handoff. Retain the source,
         # but do not retry until the person explicitly resumes this job.
@@ -930,6 +949,8 @@ def _prepare(job: dict[str, Any], generation: int | None = None) -> None:
         # Do not turn an empty todo list back into a full resend.
         update(job, status="done", done_at=time.time(), todo=[], sha=digest, parts=len(parts),
                part_files=[str(path) for path in parts], source_complete="", source_complete_size=0, source_complete_sha="")
+        _status_done(job)
+        _finish_job(job, "done")
         shutil.rmtree(work, ignore_errors=True)
         shutil.rmtree(folder(job) / "named", ignore_errors=True)
         return
@@ -988,6 +1009,17 @@ def _next_queued() -> dict[str, Any] | None:
 
 
 def _preparer() -> None:
+    while True:
+        try:
+            _prepare_loop()
+        except Exception as exc:
+            # A corrupt persisted job or a failing save/notify must not kill
+            # a preparer thread for the rest of the session.
+            log.warning("preparer loop error: %s", type(exc).__name__)
+            time.sleep(5)
+
+
+def _prepare_loop() -> None:
     while True:
         _wake.wait(5)
         _wake.clear()
@@ -1427,18 +1459,26 @@ def _send_one(job: dict[str, Any]) -> None:
 def _sender() -> None:
     while True:
         time.sleep(3)
-        if not chat.ready():
-            continue
-        job = _deliverable()
-        if job is None:
-            _window_notices()
-            continue
         try:
-            with state.person(job.get("addr", "")):
-                _send_one(job)
+            if not chat.ready():
+                continue
+            job = _deliverable()
+            if job is None:
+                _window_notices()
+                continue
+            try:
+                with state.person(job.get("addr", "")):
+                    _send_one(job)
+            except Exception as exc:
+                log.warning("delivery error on #%s: %s", job.get("id"), type(exc).__name__)
+                try:
+                    update(job, not_before=time.time() + 120)
+                except Exception:
+                    pass
         except Exception as exc:
-            log.warning("delivery error on #%s: %s", job.get("id"), exc)
-            update(job, not_before=time.time() + 120)
+            # The only sender thread must survive corrupt jobs and RPC faults.
+            log.warning("sender loop error: %s", type(exc).__name__)
+            time.sleep(5)
 
 
 def _window_notices() -> None:
@@ -1792,6 +1832,9 @@ def resend(job_id: str, part: int, locale: str) -> str:
     job = get(job_id)
     if not job or not job.get("parts"):
         return tr(locale, "⚠️ Trabajo no encontrado.", "⚠️ Job not found.")
+    if job["status"] in {"downloading", "packing", "sending"}:
+        return tr(locale, "⚠️ Ese trabajo está en curso; espera a que termine o cancélalo.",
+                  "⚠️ That job is in progress; wait for it to finish or cancel it.")
     if not 1 <= part <= int(job["parts"]):
         return tr(locale, f"⚠️ Parte fuera de rango (1–{job['parts']}).", f"⚠️ Part out of range (1–{job['parts']}).")
     todo = sorted(set((job.get("todo") or []) + [part - 1]))

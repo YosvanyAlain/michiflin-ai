@@ -73,7 +73,7 @@ def sent_today(address: str) -> int:
     address = (address or "").lower()
     now = time.time()
     with state.lock:
-        return sum(int(item[1]) for item in state.data["sent"] if len(item) > 2 and item[2] == address and now - item[0] < 86400)
+        return sum(int(item[1]) for item in state.data["sent"] if len(item) > 2 and item[2] == address and 0 <= now - item[0] < 86400)
 
 
 def over_budget(address: str) -> bool:
@@ -83,7 +83,7 @@ def over_budget(address: str) -> bool:
 
 
 def job_owner(job: dict[str, Any]) -> str:
-    return str(job.get("addr") or f"chat:{job.get('chat')}")
+    return str(job.get("addr") or f"chat:{job.get('chat')}").strip().lower()
 
 
 def priority(job: dict[str, Any], busy: dict[str, int] | None = None) -> tuple:
