@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from michiflin import __version__, access, admin, chat, config, miniapp, queue, state
+from tests.browser_harness import relax_served_copy
 
 try:
     from playwright.sync_api import sync_playwright
@@ -213,6 +214,7 @@ def browser_fixture(language: str, viewport: dict[str, int], real_access: bool =
                 replaced = {str(p.relative_to(archive)) for p in archive.rglob("*") if p.is_file()}
             source = archive if legacy_package and name in replaced else miniapp.APP_DIR
             shutil.copy2(source / name, root / name)
+        relax_served_copy(root)  # WebKit ignores bypass_csp; harness copy only
         (root / "webxdc.js").write_text(BRIDGE, encoding="utf-8")
 
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -1479,6 +1481,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
             for name in miniapp.APP_FILES:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(miniapp.APP_DIR / name, root / name)
+            relax_served_copy(root)  # WebKit ignores bypass_csp; harness copy only
             (root / "webxdc.js").write_text(BRIDGE, encoding="utf-8")
 
             class QuietHandler(http.server.SimpleHTTPRequestHandler):

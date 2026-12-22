@@ -14,6 +14,7 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 from michiflin import __version__, config, miniapp
+from tests.browser_harness import relax_served_copy
 from tests.test_webxdc_browser import BRIDGE, browser_fixture
 
 DEVICES = [('chromium', 320, 640, True), ('chromium', 360, 800, True),
@@ -90,6 +91,7 @@ def packaged_app(tmp_path, monkeypatch):
     with zipfile.ZipFile(archive) as package:
         assert set(package.namelist()) == set(miniapp.package_names())
         package.extractall(root)
+    relax_served_copy(root)  # harness copy only; package stays strict
     (root / 'webxdc.js').write_text("try { localStorage.setItem('mf.tour_done','true'); localStorage.setItem('mf.changelog.seen',JSON.stringify(" + repr(__version__) + ")); } catch (_) {}\n" + BRIDGE)
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *_args):
