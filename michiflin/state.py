@@ -220,21 +220,61 @@ def reset_own_settings() -> None:
 
 
 def forget_person(address: str) -> None:
+    """Drop a revoked person's personal records, keeping enforcement state.
+
+    The invitee grant/ban tombstone and the blocked list are deliberately
+    retained: forgetting must never silently un-ban someone. Use
+    :func:`purge_person` for complete erasure with no trace left.
+    """
     with lock:
-        data["prefs"].pop((address or "").lower(), None)
         owner = (address or "").strip().lower()
+        for field in ("prefs", "people", "notes", "link_queue", "ui_guidance"):
+            records = data.get(field)
+            if isinstance(records, dict):
+                records.pop(owner, None)
+        weather = data.get("weather_home")
+        if isinstance(weather, dict):
+            for key in [key for key, entry in weather.items()
+                        if isinstance(entry, dict)
+                        and str(entry.get("address") or "").strip().lower() == owner]:
+                weather.pop(key, None)
         links = data.get("links")
         if isinstance(links, dict):
             for key in [key for key, entry in links.items()
                         if isinstance(entry, dict) and str(entry.get("owner") or "") == owner]:
                 links.pop(key, None)
-        prefix = (address or "").strip().lower() + ":"
+        prefix = owner + ":"
         for field in ("chat_interfaces", "chat_languages"):
             records = data.setdefault(field, {})
             for key in list(records):
                 if key.startswith(prefix):
                     records.pop(key, None)
     _save_soon()
+
+
+def purge_person(address: str) -> bool:
+    """Erase every trace of one person from state, invitees included.
+
+    Unknown fields are scrubbed by attribution (see ``person_purge``), so
+    records written by a newer or older runtime disappear too. The owner
+    and other people are never touched. Returns False without changing
+    anything for the owner, an administrator or an invalid address.
+    """
+    from . import person_purge
+
+    target = (address or "").strip().lower()
+    if not target or config.is_owner_admin(target):
+        return False
+    with lock:
+        try:
+            clean, _counts = person_purge.purge_person(
+                data, target, owner=config.OWNER_ADDRESS)
+        except ValueError:
+            return False
+        data.clear()
+        data.update(clean)
+    _save_soon()
+    return True
 
 
 def set_setting(key: str, value: Any) -> bool:

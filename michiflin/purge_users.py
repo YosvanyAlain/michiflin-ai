@@ -17,6 +17,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from . import person_purge
 from .profile import _account_rpc
 
 MARKER = "nonowner_purge_20261028"
@@ -292,7 +293,21 @@ def _owner_projection(data: dict[str, Any], owner: str, other_chats: set[int], o
         flags["limited"] = [addr for addr in limited if _owned_or_unknown(addr, owner)]
         counts["limited"] = len(limited) - len(flags["limited"])
     flags[MARKER] = True
+    # Field-name lists cannot keep up with the state schema: invitee grants,
+    # per-chat preferences, budgets and fields this runtime does not know
+    # about all survived the projection above. Scrub by attribution so
+    # anything recorded about a non-owner disappears, while unattributed
+    # or shared records and the owner's own data are preserved.
+    clean, scrubbed = person_purge.purge_non_owners(clean, owner)
+    for field, removed in scrubbed.items():
+        counts[field] = counts.get(field, 0) + removed
     return clean, counts
+
+
+def purge_person(data: dict[str, Any], address: str,
+                 owner: str = "") -> tuple[dict[str, Any], dict[str, int]]:
+    """Remove one user completely, leaving other users and the owner intact."""
+    return person_purge.purge_person(data, address, owner=owner)
 
 
 def _state_file(root: Path) -> Path:
