@@ -114,10 +114,12 @@ def parse_metadata(body: bytes, identifier: int) -> dict:
         try:
             url = mirror_url(node.get(ABOUT))
             prefix = "/".join(str(identifier)[:-1]) or "0"
-            if not url.startswith((f"{MIRROR}/cache/epub/{identifier}/pg{identifier}", f"{MIRROR}/{prefix}/{identifier}/")):
+            stem = f"{MIRROR}/cache/epub/{identifier}/pg{identifier}"
+            if not (url == stem or url.startswith((stem + ".", stem + "-", stem + "_", f"{MIRROR}/{prefix}/{identifier}/"))):
                 continue
-            extent = int(node.findtext("dc:extent", "0", NS))
-            if extent < 0:
+            extent_text = node.findtext("dc:extent", "0", NS) or "0"
+            extent = int(extent_text) if len(extent_text) <= 12 else -1
+            if extent < 0 or extent > 64_000_000:
                 continue
         except (AppError, ValueError):
             continue
@@ -125,7 +127,8 @@ def parse_metadata(body: bytes, identifier: int) -> dict:
             if mime.text:
                 files.append((extent or 1_000_000_000, mime.text, url))
     for _, mime, url in sorted(files):
-        formats.setdefault(mime, url)
+        if len(formats) < 24:
+            formats.setdefault(mime[:120], url)
     return {"id": identifier, "title": book.findtext("dc:title", "", NS)[:300],
             "authors": [{"name": name.text[:160]} for name in book.findall("dc:creator/pg:agent/pg:name", NS)[:8] if name.text],
             "languages": [node.text for node in book.findall("dc:language/rdf:Description/rdf:value", NS)[:8] if node.text],

@@ -123,9 +123,13 @@ class BookError(ValueError):
 
 def _public_url(url: str) -> None:
     try:
+        if not isinstance(url, str) or len(url) > 2048:
+            raise ValueError
         parsed = urlsplit(url)
+        keys = {part.split('=', 1)[0].lower() for part in parsed.query.split('&') if part}
         if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None or parsed.password is not None
-                or any(key in parsed.query.lower() for key in ['api_key=', 'access_token=', 'password='])):
+                or parsed.port not in (None, 443)
+                or keys & {'api_key', 'access_token', 'password', 'token', 'signature', 'key', 'sig'}):
             raise ValueError
     except (TypeError, ValueError):
         raise BookError('public_https_required') from None
@@ -263,10 +267,10 @@ def _pause_after_http(source: str, exc: Exception, statuses: frozenset[int] = fr
             wait_seconds = until.timestamp() - time.time()
         except (TypeError, ValueError, OverflowError):
             wait_seconds = 300
-    # Preserve long server-requested waits instead of silently reducing them.
-    # Implausibly large values remain paused for this process's lifetime.
-    delay = max(60, wait_seconds)
-    deadline = float('inf') if delay > 366 * 86400 else time.monotonic() + delay
+    # Preserve long server-requested waits, but cap them: an implausible
+    # Retry-After must not disable a source for the process lifetime.
+    delay = min(max(60, wait_seconds), 7 * 86400)
+    deadline = time.monotonic() + delay
     with _cache_lock:
         if deadline >= _source_pause.get(source, 0):
             _source_pause[source] = deadline
@@ -416,14 +420,17 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
         for row in data.get('results', [])[:24]:
             if not isinstance(row, dict) or row.get('copyright') is not False or type(row.get('id')) is not int:
                 continue
+            formats = row.get('formats') if isinstance(row.get('formats'), dict) else {}
             downloads = [{'format': 'txt' if mime.startswith('text/plain') else 'epub', 'url': url}
-                         for mime, url in row.get('formats', {}).items() if mime.startswith(('text/plain', 'application/epub+zip')) and isinstance(url, str) and url.startswith('https://')]
+                         for mime, url in list(formats.items())[:24]
+                         if isinstance(mime, str) and mime.startswith(('text/plain', 'application/epub+zip'))
+                         and isinstance(url, str) and url.startswith('https://')][:6]
             authors = [a.get('name', '') for a in row.get('authors', []) if isinstance(a, dict)]
             rank = book_search.relevance(query, row.get('title', ''), authors, row.get('subjects', []))
             rank += book_search.language_bonus(row.get('languages', []), locale)
             books.append(_row(source, str(row['id']), row.get('title', ''), authors,
                               f"https://www.gutenberg.org/ebooks/{row['id']}", downloads=downloads,
-                              cover_url=row.get('formats', {}).get('image/jpeg', ''), access='public_domain_us',
+                              cover_url=formats.get('image/jpeg', '') if isinstance(formats.get('image/jpeg', ''), str) else '', access='public_domain_us',
                               languages=row.get('languages', []), _rank=max(0, rank)))
         return books, bool(data.get('next'))
     if source == 'openlibrary':
@@ -825,8 +832,12 @@ def _archive_restricted(data: dict) -> bool:
     truthy = {'1', 'true', 'yes', 'on'}
     if not isinstance(metadata, dict):
         return True
+    def flagged(value) -> bool:
+        if isinstance(value, (list, tuple, set)):
+            return any(flagged(item) for item in value)
+        return value is True or (isinstance(value, (int, float)) and value == 1) or str(value).strip().lower() in truthy
     for key in ('access-restricted-item', 'is_restricted', 'is_dark', 'lending_enabled'):
-        if any(str(container.get(key, '')).strip().lower() in truthy for container in (data, metadata)):
+        if any(flagged(container.get(key, '')) for container in (data, metadata)):
             return True
     collections = []
     for key in ('collection', 'collection_set', 'collection_added'):
@@ -871,7 +882,8 @@ def archive_download(identifier: str, *, filename: str | None = None, expected_t
         if not isinstance(file, dict):
             continue
         name = str(file.get('name', ''))
-        private = str(file.get('private', '')).strip().lower() in {'true', '1', 'yes', 'on'}
+        raw_private = file.get('private', '')
+        private = raw_private is True or str(raw_private).strip().lower() in {'true', '1', 'yes', 'on'} or (isinstance(raw_private, list) and any(str(v).strip().lower() in {'true', '1', 'yes', 'on'} for v in raw_private))
         if (private or not name or '\\' in name or any(part in {'', '.', '..'} for part in name.split('/'))
                 or re.search(r'[\x00-\x1f\x7f]', name) or (filename is None and '/' in name)):
             continue
@@ -884,7 +896,7 @@ def archive_download(identifier: str, *, filename: str | None = None, expected_t
         if format == 'txt' and re.search(r'(?:^|/)(?:readme|license|licence|changelog|faq)(?:[._ -]|$)', lower):
             continue
         size = str(file.get('size', ''))
-        if size.isdigit() and int(size) > MAX_DOCUMENT:
+        if size.isdigit() and (len(size) > 12 or int(size) > MAX_DOCUMENT):
             continue
         candidates.append({'format': format, 'url': 'https://archive.org/download/' + quote(identifier, safe='') + '/' + quote(name, safe='/')})
     if filename is None:
