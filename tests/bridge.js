@@ -7,7 +7,7 @@ const assert = require("assert");
 function boot(storage, sent, maximum = 128000, hello = undefined, schedule = setTimeout) {
   const listeners = {};
   const ctx = {
-    console, Blob, TextEncoder, btoa, setTimeout: schedule, clearTimeout, setInterval: () => 0, Date, Math, JSON, Promise, Map, Set, Object, Array, String, Number,
+    console, Blob, TextEncoder, btoa, crypto, setTimeout: schedule, clearTimeout, setInterval: () => 0, Date, Math, JSON, Promise, Map, Set, Object, Array, String, Number,
     localStorage: { getItem: (k) => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; } },
     navigator: { language: "es" },
     document: { addEventListener: (n, f) => { listeners[n] = f; }, documentElement: { lang: "es", dataset: {} }, visibilityState: "visible",
@@ -144,4 +144,39 @@ setImmediate(() => {
   assert.ok(sent.every(payload => new Blob([JSON.stringify({payload})]).size <= 60000));
   const decoded = JSON.parse(Buffer.from(sent.map(p => p.s).join(''), 'base64').toString('utf8'));
   assert.equal(decoded.args.files[0].text.length, 60000);
+}
+
+// 8. Request ids are long and unique; malformed chunks cannot wedge an answer.
+{
+  const sent = [];
+  const b = boot({}, sent);
+  const ids = new Set();
+  for (let i = 0; i < 50; i += 1) {
+    const { id } = b.request("search", { q: "x" + i });
+    assert.ok(id.length >= 16, "rid is not guessable from the clock");
+    ids.add(id);
+  }
+  assert.strictEqual(ids.size, 50);
+  const target = [...ids][0];
+  // Inconsistent piece count and conflicting duplicate are dropped.
+  b.receive({ serial: 1, payload: { t: "chunk", re: target, i: 0, n: 2, s: '{"re":"' + target + '","ok":true,' } });
+  b.receive({ serial: 2, payload: { t: "chunk", re: target, i: 1, n: 3, s: '"data":1}' } });
+  b.receive({ serial: 3, payload: { t: "chunk", re: target, i: 0, n: 2, s: "conflict" } });
+  assert.ok(b.pending()[target], "malformed pieces do not settle the request");
+  b.receive({ serial: 4, payload: { t: "chunk", re: target, i: 1, n: 2, s: '"data":1}' } });
+  assert.ok(!b.pending()[target], "consistent pieces settle the request");
+  // Oversized piece counts are refused outright.
+  const other = [...ids][1];
+  b.receive({ serial: 5, payload: { t: "chunk", re: other, i: 0, n: 1000, s: "x" } });
+  assert.strictEqual(b.chunks.size, 0);
+}
+
+// 9. A throwing view handler does not swallow the answer for the waiter.
+{
+  const sent = [];
+  const b = boot({}, sent);
+  b.handlers.search = () => { throw new Error("view boom"); };
+  const { id, promise } = b.request("search", { q: "y" });
+  b.receive({ serial: 1, payload: { t: "res", re: id, ok: true, data: { hits: 1 } } });
+  promise.then((data) => assert.deepStrictEqual(data, { hits: 1 }));
 }

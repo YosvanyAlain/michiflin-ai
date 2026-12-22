@@ -572,7 +572,16 @@ const bridge = {
     return Math.max(0, Math.min(this.serial, ...floors));
   },
   request(op, args = {}, ctx = null, options = {}) {
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    // Unguessable id: the bot keys its anti-replay ledger by rid alone, so a
+    // predictable id lets another instance burn or collide with this request.
+    let id = "";
+    try {
+      const bytes = new Uint8Array(12);
+      crypto.getRandomValues(bytes);
+      id = [...bytes].map((b) => b.toString(36).padStart(2, "0")).join("").slice(0, 20);
+    } catch (_e) {
+      id = Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    }
     // The bot rotates this value after every restart. Requests queued under an
     // older session are refused rather than silently repeating provider calls.
     const payload = { t: "req", id, op, args, lang: lang(), session: store.get("botSession", "") };
@@ -667,10 +676,16 @@ const bridge = {
     this.changed();
   },
   piece(payload, serial) {
-    if (!this.pending()[payload.re] && !this.waiting.has(payload.re)) return;
-    if (!Number.isInteger(payload.n) || payload.n < 1 || payload.n > 1000 || !Number.isInteger(payload.i)
+    if (typeof payload.re !== "string" || (!this.pending()[payload.re] && !this.waiting.has(payload.re))) return;
+    // The bot caps one answer at 3 MB in 22500-char pieces: anything beyond
+    // ~140 pieces or inconsistent counts is not a bot answer, drop it rather
+    // than buffering tens of MB from a malformed update.
+    if (!Number.isInteger(payload.n) || payload.n < 1 || payload.n > 140 || !Number.isInteger(payload.i)
         || payload.i < 0 || payload.i >= payload.n || typeof payload.s !== "string" || payload.s.length > 45000) return;
     const parts = this.chunks.get(payload.re) || [];
+    if (parts.n !== undefined && parts.n !== payload.n) return;
+    if (parts[payload.i] !== undefined && parts[payload.i] !== payload.s) return;
+    parts.n = payload.n;
     if (!parts.length && this.pending()[payload.re]) {
       const floors = store.get("floors", {});
       if (!floors[payload.re]) {
@@ -703,6 +718,7 @@ const bridge = {
     if (changed) store.set("floors", floors);
   },
   settle(answer, received = false) {
+    if (!answer || typeof answer.re !== "string") return;
     const pending = this.pending();
     const meta = pending[answer.re];
     const waiter = this.waiting.get(answer.re);
@@ -725,7 +741,11 @@ const bridge = {
     if (answer.code === "session_changed" && typeof hello === "function") setTimeout(() => hello(true), 0);
     if (data && typeof data === "object" && !Array.isArray(data) && "quota" in data && typeof onQuota === "function") onQuota(data.quota);
     if (answer.ok) this.lastRecvAt = Date.now();
-    if (meta && this.handlers[meta.op]) this.handlers[meta.op](answer.ok ? answer.data : null, error, meta.ctx, answer.re, received);
+    // A throwing view handler must not swallow the answer for the waiter.
+    if (meta && this.handlers[meta.op]) {
+      try { this.handlers[meta.op](answer.ok ? answer.data : null, error, meta.ctx, answer.re, received); }
+      catch (_e) { /* waiter below still settles */ }
+    }
     if (waiter) {
       this.waiting.delete(answer.re);
       if (answer.ok) waiter.resolve(answer.data);
@@ -845,7 +865,7 @@ function rich(text, hooks) {
 }
 
 // Reader pages arrive as HTML: keep the structure, drop anything active.
-const DROP = "script,style,iframe,object,embed,form,input,button,link,meta,base,svg,noscript,template";
+const DROP = "script,style,iframe,object,embed,form,input,button,link,meta,base,svg,math,noscript,template,video,audio,source,track,canvas,details,dialog";
 
 function sanitize(html, hooks) {
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
@@ -855,9 +875,14 @@ function sanitize(html, hooks) {
     for (const attribute of [...node.attributes]) {
       const name = attribute.name.toLowerCase();
       const keep = ["href", "src", "alt", "title", "colspan", "rowspan", "data-card"].includes(name);
-      if (!keep || /^\s*javascript:/i.test(attribute.value)) node.removeAttribute(attribute.name);
+      const inlineImage = node.tagName === "IMG" && name === "src" && /^data:image\//i.test(attribute.value);
+      if (!keep || (!inlineImage && /^\s*(javascript|data|vbscript):/i.test(attribute.value))) node.removeAttribute(attribute.name);
     }
-    if (node.tagName === "IMG" && !/^data:image\//.test(node.getAttribute("src") || "")) node.remove();
+    // Only inline images may load; any other src would reach the network
+    // (tracking) or a local scheme from reader HTML.
+    if (node.tagName === "IMG") {
+      if (!/^data:image\//.test(node.getAttribute("src") || "")) node.remove();
+    } else if (node.hasAttribute && node.hasAttribute("src")) node.removeAttribute("src");
   });
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) node.nodeValue = node.nodeValue.replace(EMOJI, "");

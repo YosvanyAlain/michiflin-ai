@@ -4380,7 +4380,7 @@ function jobCard(job) {
       !maintenancePause && !FINAL.includes(job.status) ? tool("close", t("cancel"), "cancel") : null,
       job.status === "failed" || job.status === "cancelled" ? tool("refresh", t("retry"), "retry") : null,
       job.result_link ? h("button", { class: "chip action", onclick: () => copyText(job.result_link) }, icon("copy"), lang() === "en" ? "Copy" : "Copiar") : null,
-      job.result_link ? h("a", { class: "chip action", href: job.result_link, target: "_blank", rel: "noopener noreferrer" }, icon("web"), lang() === "en" ? "Open" : "Abrir") : null,
+      /^https:\/\//i.test(job.result_link || "") ? h("a", { class: "chip action", href: job.result_link, target: "_blank", rel: "noopener noreferrer" }, icon("web"), lang() === "en" ? "Open" : "Abrir") : null,
       job.status === "done" && job.parts > 0 ? h("button", { class: "chip action", onclick: () => resendSheet(job) }, icon("send"), t("act_resend")) : null,
       ["ready", "done"].includes(job.status) && job.parts > 0 ? h("button", { class: "chip action", onclick: () => go("downloads", { section: "kit", jobId: String(job.id), jobName: niceName(job.title, `Descarga ${job.id}`) }) }, icon("folder"), t("kit_import_job")) : null));
 }
