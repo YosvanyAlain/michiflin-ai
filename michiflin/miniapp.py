@@ -220,12 +220,16 @@ def _verified_binding(entry: dict[str, Any]) -> bool:
 
 
 def send_app(chat_id: int, locale: str, updated: bool = False, address: str = "", interrupted: Any = None,
-             recovery_revision: str = "", announce_release: bool = False) -> int:
+             recovery_revision: str = "", announce_release: bool = False, replace_previous: bool = False) -> int:
     locale = locale if locale in {"es", "en"} else "es"
     recipient = address or chat.sender()
     if not _verified_binding({"chat": chat_id, "addr": recipient}):
         return 0
-    if announce_release:
+    if replace_previous:
+        text = tr(locale,
+                  "Miniapp lista. Abre esta copia: las anteriores dejan de conectar con el bot. Aquí podrás consultar los datos guardados en el bot; los datos exclusivos de otras copias no se trasladan.",
+                  "Mini app ready. Open this copy: previous copies can no longer connect to the bot. You can access data saved by the bot here; data stored only in other copies is not transferred.")
+    elif announce_release:
         text = tr(locale,
                   "✨ Michiflin actualizado: nueva interfaz rediseñada, mejor rendimiento y correcciones. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan y no se trasladan automáticamente.",
                   "✨ Michiflin updated: redesigned interface, performance improvements, and bug fixes. Open this miniapp. Older ones no longer connect; local data is kept and is not moved automatically.")
@@ -264,6 +268,13 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
             _apps()[str(msg_id)] = {"chat": chat_id, "serial": 0, "addr": recipient, "sent": time.time(), "locale": locale,
                                     "build": app_build(), "epoch": config.BOT_EPOCH,
                                     "access_session": access.session_stamp(recipient)}
+            if replace_previous:
+                _apps()[str(msg_id)]["requested_replacement"] = True
+                for key, previous in _apps().items():
+                    if (key != str(msg_id) and isinstance(previous, dict)
+                            and str(previous.get("addr") or "").strip().casefold() == str(recipient).strip().casefold()
+                            and previous.get("epoch") == config.BOT_EPOCH):
+                        previous["superseded_by"] = msg_id
             if recovery_revision:
                 _apps()[str(msg_id)]["recovery_revision"] = recovery_revision
             # Every WebXDC instance owns its local storage. Dropping an old binding can
@@ -273,34 +284,31 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
     return msg_id
 
 
+APP_REQUEST_GAP = 15.0  # coalesce accidental double taps, not a later recovery
+
+
 def request_app(chat_id: int, locale: str, *, recover: bool = False) -> int:
-    """Explicit /app may recover an unavailable message; passive paths never replace it."""
+    """One command, one active copy; legacy recovery spelling remains an alias."""
     sender = str(chat.sender() or "").strip().casefold()
     if not sender or not admin.is_allowed(sender) or not _verified_binding({"chat": chat_id, "addr": sender}):
         return 0
     with _upgrade_lock:
         bound = [e for e in _bound_apps(chat_id) if str(e.get("addr") or "").casefold() == sender]
-        if bound:
-            existing = latest_instance(chat_id)
-            if not recover and existing:
-                point_to_app(chat_id, locale, explicit=True)
-                return existing
-            # A message present in the bot's mailbox does not prove that a new
-            # device has it. An explicit /app may recover a missing message;
-            # /app recuperar also works when the server retains its own copy.
-            # Preserve every older instance and deduplicate consecutive asks.
-            marker = (chat_id, app_build())
-            if time.time() - _upgraded.get(marker, 0.0) < UPGRADE_GAP:
-                point_to_app(chat_id, locale, explicit=True)
-                return existing
-            new_id = send_app(chat_id, locale, updated=True)
-            if new_id:
-                _upgraded[marker] = time.time()
-            return new_id
-        if _registered_app_for_sender(chat_id) and not _authorized_retired_app_for_sender(chat_id):
+        if not bound and _registered_app_for_sender(chat_id) and not _authorized_retired_app_for_sender(chat_id):
             point_to_app(chat_id, locale, explicit=True)
             return 0
-        return send_app(chat_id, locale)
+        recent = [e for e in bound if e.get("requested_replacement")
+                  and 0 <= time.time() - float(e.get("sent") or 0) < APP_REQUEST_GAP]
+        if recent:
+            chat.send(chat_id, tr(locale,
+                "Acabo de enviarte la miniapp. Espera a que llegue el archivo y abre esa copia. Si no llega, vuelve a escribir /app en unos segundos.",
+                "I just sent the mini app. Wait for the attachment and open that copy. If it does not arrive, type /app again in a few seconds."))
+            return latest_instance(chat_id)
+        new_id = send_app(chat_id, locale, replace_previous=True)
+        if not new_id:
+            chat.send(chat_id, tr(locale, "No pude enviar la miniapp. Tu copia anterior no se ha desactivado. Vuelve a intentar /app.",
+                                  "I could not send the mini app. Your previous copy was not disabled. Try /app again."))
+        return new_id
 
 
 def instance_ids() -> set[int]:
@@ -361,8 +369,8 @@ def point_to_app(chat_id: int, locale: str, *, explicit: bool = False) -> None:
         return
     _pointed[chat_id] = time.time()
     if msg_id:
-        text = tr(locale, "Abre la miniapp de este chat con «Iniciar». Si vaciaste el chat o no la tienes en este dispositivo, escribe /app recuperar para recibir otra copia.",
-                  "Open the mini app in this chat with “Start”. If you cleared the chat or do not have it on this device, type /app recuperar to receive another copy.")
+        text = tr(locale, "Abre la miniapp de este chat con «Iniciar». Si vaciaste el chat o no la tienes en este dispositivo, escribe /app para recibir otra copia.",
+                  "Open the mini app in this chat with “Start”. If you cleared the chat or do not have it on this device, type /app to receive another copy.")
     elif known and not bound and _authorized_retired_app_for_sender(chat_id):
         text = tr(locale, "La miniapp anterior ya no puede operar este bot. No envié otra automáticamente; si deseas la actual, escribe /app en este chat.",
                   "The previous mini app can no longer operate this bot. I did not send another automatically; if you want the current one, type /app in this chat.")
@@ -373,8 +381,8 @@ def point_to_app(chat_id: int, locale: str, *, explicit: bool = False) -> None:
     else:
         # An RPC failure is not proof the previous message disappeared.
         # Keep the existing instance instead of automatically creating another.
-        text = tr(locale, "No pude comprobar si conservas la miniapp en este dispositivo. Si vaciaste el chat o no la encuentras, escribe /app recuperar para recibir otra copia.",
-                  "I could not check whether you still have the mini app on this device. If you cleared the chat or cannot find it, type /app recuperar to receive another copy.")
+        text = tr(locale, "No pude comprobar si conservas la miniapp en este dispositivo. Si vaciaste el chat o no la encuentras, escribe /app para recibir otra copia.",
+                  "I could not check whether you still have the mini app on this device. If you cleared the chat or cannot find it, type /app to receive another copy.")
     chat.send(chat_id, text, quote=msg_id or None)
 
 
@@ -397,7 +405,7 @@ def welcome(chat_id: int, locale: str) -> None:
 def _instance(msg_id: int) -> dict[str, Any] | None:
     """Known instance; a release revocation denies old builds, even read-only recovery."""
     entry = _apps().get(str(msg_id))
-    if not isinstance(entry, dict):
+    if not isinstance(entry, dict) or entry.get("superseded_by"):
         return None
     if (config.REVOKE_LEGACY_MINIAPPS or config.MINIAPP_CURRENT_ONLY) and not compatible_build(entry):
         return None
@@ -686,7 +694,7 @@ def _notify_retired_instance(msg_id: int) -> bool:
     identity_fields = ("chat", "addr", "epoch", "build", "access_session")
 
     def entitled(entry: Any) -> bool:
-        return bool(isinstance(entry, dict) and entry.get("epoch") == config.BOT_EPOCH
+        return bool(isinstance(entry, dict) and not entry.get("superseded_by") and entry.get("epoch") == config.BOT_EPOCH
                     and entry.get("build") != build_id and access.bound_allowed(entry)
                     and admin.is_allowed(str(entry.get("addr") or "")) and _verified_binding(entry))
 
@@ -839,6 +847,9 @@ def _dispatch_handle(instance_id: int, entry: dict[str, Any], request: dict[str,
 
 def _release_allows(instance_id: int, admitted: dict[str, Any]) -> bool:
     """A request cannot claim another build or survive replacement of its binding."""
+    current_binding = _apps().get(str(instance_id))
+    if isinstance(current_binding, dict) and current_binding.get("superseded_by"):
+        return False
     if not (config.REVOKE_LEGACY_MINIAPPS or config.MINIAPP_CURRENT_ONLY):
         return True
     current = _instance(instance_id)
@@ -929,6 +940,9 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
 
 def _status_allowed(instance_id: int) -> bool:
     """Recheck epoch, access grant and verified contact at the actual handoff."""
+    current_binding = _apps().get(str(instance_id))
+    if isinstance(current_binding, dict) and current_binding.get("superseded_by"):
+        return False
     if not (config.MINIAPP_CURRENT_ONLY or config.REVOKE_LEGACY_MINIAPPS or config.BOT_EPOCH_STRICT or config.BOT_VERIFIED_CONTACTS_ONLY or config.EMAIL_KEY_RECOVERY or config.INVITE_AUTO_ACCESS):
         return True  # preserve existing deployments until a deliberate cutover
     try:
@@ -943,6 +957,9 @@ def _status_allowed(instance_id: int) -> bool:
 
 def _send_status(instance_id: int, payload: Any, notify: dict[str, str] | None = None,
                  *, private_check: Any = None) -> bool:
+    current_binding = _apps().get(str(instance_id))
+    if isinstance(current_binding, dict) and current_binding.get("superseded_by"):
+        return False
     if private_check is not None:
         # Check again under chat.send_update's handoff lock, including each
         # chunk and cached resend, rather than only when work was admitted.
@@ -954,7 +971,7 @@ def _send_status(instance_id: int, payload: Any, notify: dict[str, str] | None =
         return False
     if config.MINIAPP_CURRENT_ONLY or config.REVOKE_LEGACY_MINIAPPS or config.BOT_EPOCH_STRICT or config.BOT_VERIFIED_CONTACTS_ONLY or config.EMAIL_KEY_RECOVERY or config.INVITE_AUTO_ACCESS:
         return chat.send_update(instance_id, payload, notify, interrupted=lambda: not _status_allowed(instance_id))
-    return chat.send_update(instance_id, payload, notify) if notify else chat.send_update(instance_id, payload)
+    return chat.send_update(instance_id, payload, notify, interrupted=lambda: not _status_allowed(instance_id))
 
 
 def _ack(instance_id: int, rid: str, force: bool = False, entry: dict[str, Any] | None = None) -> None:

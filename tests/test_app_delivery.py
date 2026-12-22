@@ -110,7 +110,7 @@ def test_two_welcome_texts_after_a_transient_lookup_failure_are_deduplicated(app
     apps = [text for text, kwargs in sent if kwargs.get("viewtype") == "Webxdc"]
     assert apps == [""]
     assert "201" in state.data["apps"]
-    assert any("/app recuperar" in text for text, kwargs in sent if not kwargs.get("viewtype"))
+    assert any("/app" in text for text, kwargs in sent if not kwargs.get("viewtype"))
 
 
 def test_repeated_welcome_does_not_resend_a_known_current_app(app_state, monkeypatch):
@@ -152,7 +152,7 @@ def test_first_contact_still_receives_one_app(app_state, monkeypatch):
 
 
 @pytest.mark.parametrize('current_only', [False, True])
-def test_app_command_preserves_current_and_replaces_only_retired(app_state, monkeypatch, current_only):
+def test_app_command_replaces_current_and_retired(app_state, monkeypatch, current_only):
     from michiflin import commands
 
     monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', current_only)
@@ -162,7 +162,8 @@ def test_app_command_preserves_current_and_replaces_only_retired(app_state, monk
     monkeypatch.setattr(chat, "send", send)
     commands.cmd_app(CHAT, [], "", "es")
     send.assert_called_once()
-    assert set(state.data["apps"]) == ({"100", "201"} if current_only else {"100"})
+    assert set(state.data["apps"]) == {"100", "201"}
+    assert state.data["apps"]["100"]["superseded_by"] == 201
 
 
 def test_revoked_binding_does_not_suppress_a_new_welcome(app_state, monkeypatch):
@@ -534,7 +535,7 @@ def test_explicit_device_recovery_sends_copy_even_when_server_retains_message(ap
     assert miniapp.request_app(CHAT, 'es', recover=True) == 201
     send.assert_called_once()
     assert send.call_args.kwargs['viewtype'] == 'Webxdc'
-    assert state.data['apps']['100'] == original
+    assert state.data['apps']['100'] == {**original, 'superseded_by': 201}
     assert set(state.data['apps']) == {'100', '201'}
 
 
@@ -583,26 +584,29 @@ def test_recovery_command_forwards_explicit_flag(app_state, monkeypatch):
     request.assert_called_once_with(CHAT, 'es', recover=True)
 
 
-def test_plain_app_recovers_unavailable_message_without_dropping_old_binding(app_state, monkeypatch):
+def test_plain_app_recovers_unavailable_message_preserving_local_data(app_state, monkeypatch):
     app_state.update(build='new-build')
     original = dict(app_state)
-    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 0)
     monkeypatch.setattr(chat, 'send', send := mock.Mock(return_value=201))
     assert miniapp.request_app(CHAT, 'es') == 201
     assert send.call_args.kwargs['viewtype'] == 'Webxdc'
-    assert state.data['apps']['100'] == original
+    assert 'actualizado' not in send.call_args.args[1]
+    assert state.data['apps']['100'] == {**original, 'superseded_by': 201}
     assert set(state.data['apps']) == {'100', '201'}
+    assert miniapp._instance(100) is None
+    assert miniapp._instance(201) is not None
 
 
-def test_repeated_explicit_app_requests_always_explain_device_recovery(app_state, monkeypatch):
+def test_repeated_explicit_app_requests_always_answer_and_coalesce_double_taps(app_state, monkeypatch):
     app_state.update(build='new-build')
-    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 100)
-    monkeypatch.setattr(chat, 'send', send := mock.Mock(return_value=202))
-    assert miniapp.request_app(CHAT, 'es') == 100
-    assert miniapp.request_app(CHAT, 'es') == 100
+    monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 201)
+    monkeypatch.setattr(chat, 'send', send := mock.Mock(return_value=201))
+    assert miniapp.request_app(CHAT, 'es') == 201
+    assert miniapp.request_app(CHAT, 'es') == 201
     assert send.call_count == 2
-    assert all('/app recuperar' in c.args[1] for c in send.call_args_list)
-    assert not any(c.kwargs.get('viewtype') for c in send.call_args_list)
+    assert send.call_args_list[0].kwargs.get('viewtype') == 'Webxdc'
+    assert not send.call_args_list[1].kwargs.get('viewtype')
+    assert '/app' in send.call_args_list[1].args[1]
 
 
 def test_missing_message_passive_pointer_explains_recovery_without_claiming_client_copy(app_state, monkeypatch):
@@ -610,6 +614,56 @@ def test_missing_message_passive_pointer_explains_recovery_without_claiming_clie
     monkeypatch.setattr(miniapp, 'latest_instance', lambda _chat: 0)
     monkeypatch.setattr(chat, 'send', send := mock.Mock(return_value=202))
     miniapp.point_to_app(CHAT, 'es')
-    assert '/app recuperar' in send.call_args.args[1]
+    assert '/app' in send.call_args.args[1]
     assert 'no se ha eliminado' not in send.call_args.args[1]
     assert not send.call_args.kwargs.get('viewtype')
+
+
+@pytest.mark.parametrize('strict', [False, True])
+def test_superseded_copy_cannot_route_or_receive_even_without_release_fence(app_state, monkeypatch, strict):
+    monkeypatch.setattr(config, 'MINIAPP_CURRENT_ONLY', strict)
+    monkeypatch.setattr(config, 'REVOKE_LEGACY_MINIAPPS', strict)
+    app_state.update(build='new-build')
+    admitted = dict(app_state)
+    monkeypatch.setattr(chat, 'send', mock.Mock(return_value=201))
+    miniapp.request_app(CHAT, 'es')
+    assert not miniapp._release_allows(100, admitted)
+    assert not miniapp._status_allowed(100)
+    monkeypatch.setattr(chat, 'send_update', update := mock.Mock())
+    assert not miniapp._send_status(100, {'t': 'push'})
+    update.assert_not_called()
+    assert miniapp._status_allowed(201)
+
+
+def test_replacement_failure_keeps_old_copy_and_all_server_data(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    original = dict(app_state)
+    jobs = [{'id': 'preserved', 'status': 'held'}]
+    monkeypatch.setitem(state.data, 'jobs', jobs)
+    monkeypatch.setattr(chat, 'send', mock.Mock(return_value=0))
+    assert miniapp.request_app(CHAT, 'es') == 0
+    assert state.data['apps']['100'] == original
+    assert miniapp._instance(100) is not None
+    assert state.data['jobs'] is jobs
+
+
+def test_replacement_does_not_retire_other_people_or_another_epoch(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    other = {**app_state, 'addr': 'other@example.invalid'}
+    foreign = {**app_state, 'epoch': 'other-epoch'}
+    state.data['apps'].update({'101': other, '102': foreign})
+    monkeypatch.setattr(chat, 'send', mock.Mock(return_value=201))
+    miniapp.request_app(CHAT, 'es')
+    assert 'superseded_by' not in other
+    assert 'superseded_by' not in foreign
+
+
+def test_recovery_after_short_double_tap_gap_replaces_again(app_state, monkeypatch):
+    app_state.update(build='new-build')
+    monkeypatch.setattr(chat, 'send', mock.Mock(return_value=201))
+    assert miniapp.request_app(CHAT, 'es') == 201
+    state.data['apps']['201']['sent'] -= miniapp.APP_REQUEST_GAP + 1
+    monkeypatch.setattr(chat, 'send', mock.Mock(return_value=202))
+    assert miniapp.request_app(CHAT, 'es') == 202
+    assert miniapp._instance(100) is None and miniapp._instance(201) is None
+    assert miniapp._instance(202) is not None

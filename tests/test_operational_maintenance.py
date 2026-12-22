@@ -970,7 +970,7 @@ class OperationalMaintenanceTests(unittest.TestCase):
         rid = "large-answer"
         self.assertEqual(miniapp._admit(rid, 0, 1), "new")
         sent = []
-        with mock.patch.object(chat, "send_update", side_effect=lambda _instance, value, *_args: sent.append(value) or True):
+        with mock.patch.object(chat, "send_update", side_effect=lambda _instance, value, *_args, **_kwargs: sent.append(value) or True):
             miniapp.respond(1, rid, {"b64": payload})
             first = [part for part in sent if part.get("t") == "chunk"]
             self.assertGreater(len(first), 25)

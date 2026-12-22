@@ -2,6 +2,11 @@
 
 ## 6.2.14 (2026-12-03)
 
+### Single active miniapp recovery
+- /app now delivers the active replacement without requiring a recovery subcommand. The previous spelling remains accepted for compatibility.
+- Once the replacement is sent, previous copies for that recipient and bot identity cannot issue requests or receive replies. Their messages and local storage are not deleted; failed sends leave the previous copy active.
+- A neutral recovery caption explains that server-side data remains available, without claiming to restore deleted device-local data. A short double-tap guard always replies and replaces the former long recovery suppression.
+
 ### Cleared-chat miniapp recovery hotfix
 - An explicit /app can resend an authorized miniapp when its message cannot be located, while preserving earlier bindings and local data.
 - Repeated explicit requests always receive guidance instead of being silently suppressed; device-local deletion is not inferred from the server mailbox. The recovery command is included when the server still retains its own message.

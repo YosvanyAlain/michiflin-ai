@@ -1944,7 +1944,7 @@ class AppSyncTests(Base):
         rpc.get_webxdc_status_updates.side_effect = lambda acc, msg_id, serial: __import__("json").dumps(
             [update for update in self.updates if update["serial"] > serial])
         self.patches += [mock.patch.object(chat, "rpc", lambda: rpc), mock.patch.object(chat, "account", lambda: 1),
-                         mock.patch.object(chat, "send_update", lambda instance, payload, notify=None: self.out.append((instance, payload)) or True),
+                         mock.patch.object(chat, "send_update", lambda instance, payload, notify=None, **_kwargs: self.out.append((instance, payload)) or True),
                          mock.patch.object(chat, "delete_for_all", lambda ids: self.deleted.extend(ids)),
                          mock.patch.object(miniapp, "_pool", mock.Mock(submit=lambda fn, *args: fn(*args))),
                          mock.patch.object(miniapp, "_verified_binding", return_value=True)]
