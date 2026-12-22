@@ -12,7 +12,7 @@
   --surface-3: #dfeae7;
   --text: #0f1f1e;
   --muted: #506864;
-  --text-3: #667e79;
+  --text-3: #546e68; /* AA on --bg (was 4.0:1) */
   --line: rgba(20, 23, 41, 0.08);
   --line-strong: rgba(20, 23, 41, 0.14);
   --ok: #14915a;
@@ -274,7 +274,7 @@ small { font-size: 12.5px; }
 .btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
 .btn.ghost:hover { background: var(--surface-2); }
 .btn.danger { background: var(--danger); color: #fff; }
-.btn.small { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
+.btn.small { min-height: 38px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
 .btn.round { width: 42px; height: 42px; min-height: 42px; padding: 0; border-radius: 50%; flex: none; }
 .btn.wide { width: 100%; }
 .btn:disabled { opacity: 0.45; pointer-events: none; }
@@ -285,7 +285,7 @@ small { font-size: 12.5px; }
   border: 0; border-radius: 12px; background: transparent; color: inherit; transition: background 0.2s, color 0.2s;
 }
 .icon-btn:hover { background: var(--surface-2); }
-.icon-btn.tiny { width: 32px; height: 32px; border-radius: var(--r-sm); }
+.icon-btn.tiny { width: 36px; height: 36px; border-radius: var(--r-sm); }
 .icon-btn.tiny .ic { width: 17px; height: 17px; }
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
 .link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; word-break: break-word; }
