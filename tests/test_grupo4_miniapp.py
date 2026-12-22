@@ -281,3 +281,15 @@ def test_compat_inventory_covers_every_snapshot():
         assert hashlib.sha256(raw).hexdigest() == pinned, filename
         assert pinned in app_compat, filename
         assert filename in inventory
+
+
+def test_boot_language_race_cannot_render_raw_keys():
+    html = read("index.html")
+    core = read("core.js")
+    # The dynamically inserted dictionary script marks itself loaded and is
+    # tracked as lazy, so ensureScript waits for execution instead of
+    # treating the mere tag as proof and rendering raw i18n keys.
+    assert 'node.dataset.lazySrc = node.src' in html
+    assert 'node.dataset.loaded = "1"' in html
+    assert "existing.dataset.loaded" in core
+    assert "typeof I18N_ES" in core and "typeof I18N_EN" in core

@@ -292,6 +292,10 @@ function now() {
 function ensureLanguage(code) {
   const wanted = code === "es" ? "es" : "en";
   if (I18N[wanted] && Object.keys(I18N[wanted]).length) return Promise.resolve();
+  const loaded = wanted === "es"
+    ? (typeof I18N_ES !== "undefined" ? I18N_ES : null)
+    : (typeof I18N_EN !== "undefined" ? I18N_EN : null);
+  if (loaded) { I18N[wanted] = loaded; return Promise.resolve(); }
   return ensureScript("i18n/" + wanted + ".js").then(() => {
     I18N[wanted] = wanted === "es" ? I18N_ES : I18N_EN;
   });
@@ -303,13 +307,16 @@ function ensureScript(src) {
   if (__loadedScripts.has(src)) return Promise.resolve();
   if (__loadingScripts.has(src)) return __loadingScripts.get(src);
   const existing = document.querySelector(`script[data-lazy-src="${src}"]`) || document.querySelector(`script[src="${src}"]`);
-  if (existing && !existing.dataset.lazySrc) {
+  if (existing && existing.dataset.loaded) {
     __loadedScripts.add(src);
     return Promise.resolve();
   }
+  // An existing tag is not proof of execution: the boot language script is
+  // inserted dynamically and can still be in flight when deferred scripts
+  // run, so wait for its load event instead of resolving early.
   const pending = new Promise((resolve, reject) => {
     const node = existing || document.createElement("script");
-    node.addEventListener("load", () => { __loadedScripts.add(src); __loadingScripts.delete(src); resolve(); }, { once: true });
+    node.addEventListener("load", () => { node.dataset.loaded = "1"; __loadedScripts.add(src); __loadingScripts.delete(src); resolve(); }, { once: true });
     node.addEventListener("error", () => {
       __loadingScripts.delete(src); node.remove(); reject(new Error(src));
     }, { once: true });
@@ -318,6 +325,8 @@ function ensureScript(src) {
       node.dataset.lazySrc = src;
       node.async = false;
       document.head.appendChild(node);
+    } else {
+      node.dataset.lazySrc = src;
     }
   });
   __loadingScripts.set(src, pending);

@@ -124,6 +124,8 @@ requestAnimationFrame(function(){window.__michiflinPaintStart=Date.now();});
   } catch (_) {}
   var node = document.createElement("script");
   node.src = "i18n/" + lang + ".js";
+  node.dataset.lazySrc = node.src;
+  node.onload = function () { node.dataset.loaded = "1"; };
   node.async = false;
   document.head.appendChild(node);
 })();
