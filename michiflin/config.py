@@ -403,6 +403,18 @@ MAX_PAGE_BYTES = env_int("MAX_WEB_PREVIEW_MB", 8) * MIB
 MAX_DOCUMENT_BYTES = env_int("MAX_AI_DOCUMENT_MB", 20) * MIB
 MAX_DOCUMENT_CHARS = env_int("MAX_AI_DOCUMENT_CHARS", 60000)
 MAX_DOCUMENT_PAGES = env_int("MAX_AI_DOCUMENT_PAGES", 60)
+# Untrusted documents are parsed in a short-lived subprocess (rlimits, wall
+# timeout, bounded stdin/stdout, clean environment, no network namespace
+# when unshare allows it) instead of the bot process. DOCUMENT_SANDBOX:
+# "auto" falls back to in-process parsing only when the worker cannot be
+# spawned at all (a timeout/crash never gets a second in-process chance);
+# "require" fails closed instead; "off" restores the legacy in-process
+# parser. An invalid value refuses to start instead of silently weakening.
+DOCUMENT_SANDBOX = env("DOCUMENT_SANDBOX", "auto").lower()
+if DOCUMENT_SANDBOX not in {"auto", "require", "off"}:
+    raise RuntimeError(f"invalid DOCUMENT_SANDBOX={DOCUMENT_SANDBOX!r}; refusing to start")
+DOCUMENT_TIMEOUT_SECONDS = max(2, min(120, env_int("DOCUMENT_TIMEOUT_SECONDS", 20)))
+DOCUMENT_MEMORY_MB = max(256, min(8192, env_int("DOCUMENT_MEMORY_MB", 1024)))
 
 # Owner-adjustable defaults (stored settings override these).
 DEFAULTS = {
