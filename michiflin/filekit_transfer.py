@@ -17,6 +17,10 @@ MARKER = "MICHIFLIN-FILEKIT/1 "
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 _pending_lock = threading.Lock()
 _pending: dict[str, dict[str, Any]] = {}
+# The attachment travels as a chat/e-mail draft on slow links, so the
+# single-use, sender-bound token must outlive mail delivery; 30 minutes
+# expired real imports. Six hours stays bounded and single-use.
+IMPORT_TTL = 6 * 3600
 MAX_PENDING_PER_SENDER = 8
 MAX_PENDING_TOTAL = 256
 _MIME = re.compile(r"[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+(?:; [a-z0-9!#$&^_.+-]+=[a-z0-9!#$&^_.+-]+)?")
@@ -51,7 +55,7 @@ def prepare_import(address: str, folder: str, name: str, size: int, sha256: str)
             raise filekit.FileKitError("listing_limit")
         _pending[token] = {"address": address, "folder": folder, "name": name, "size": size, "sha256": sha256,
                            "stamp": access.session_stamp(address), "generation": state.work_generation(address),
-                           "expires": now + 1800, "busy": False}
+                           "expires": now + IMPORT_TTL, "busy": False}
     return {"caption": MARKER + token}
 
 

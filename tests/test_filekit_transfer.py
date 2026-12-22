@@ -1,6 +1,7 @@
 """Attachment and completed-job imports are explicit, isolated and reversible."""
 import copy
 import hashlib
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -145,3 +146,21 @@ class FileTransferTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ImportTtlTests(FileTransferTests):
+    def test_import_survives_slow_mail_but_still_expires(self):
+        data = b"from phone"
+        digest = hashlib.sha256(data).hexdigest()
+        caption = filekit_transfer.prepare_import(
+            "owner@example.invalid", "", "telefono.txt", len(data), digest)["caption"]
+        attachment = Path(self.tmp.name) / "attachment.txt"
+        attachment.write_bytes(data)
+        # Simulate mail taking over half an hour to arrive.
+        token = caption.split()[-1]
+        filekit_transfer._pending[token]["expires"] = time.time() + 3600
+        filekit_transfer.receive("owner@example.invalid",
+                                 SimpleNamespace(file=str(attachment), file_mime="text/plain"), caption)
+        self.assertEqual(self.space.content("/telefono.txt")[1].read_bytes(), data)
+        self.assertGreaterEqual(filekit_transfer.IMPORT_TTL, 2 * 3600)
+        self.assertLessEqual(filekit_transfer.IMPORT_TTL, 24 * 3600)
