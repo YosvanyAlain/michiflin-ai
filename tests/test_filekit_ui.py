@@ -12,6 +12,31 @@ from michiflin import config, filekit, filekit_rar_native, filekit_transfer
 from tests.test_webxdc_browser import browser_fixture, screenshot_if_requested, sync_playwright
 
 
+def without_purpose_names(value):
+    """Copy sent payloads with envelope purpose names removed.
+
+    Purposes such as ``rar-list-password`` legitimately contain the word
+    password; the leak check must still catch the password value itself
+    anywhere else in the traffic.
+    """
+    if isinstance(value, dict):
+        return {key: without_purpose_names(item) for key, item in value.items()
+                if key != "purpose"}
+    if isinstance(value, list):
+        return [without_purpose_names(item) for item in value]
+    return value
+
+
+class PurposeScrubTests(unittest.TestCase):
+    def test_purpose_names_do_not_mask_a_leaked_password(self):
+        sent = [{"args": {"secret": {"purpose": "rar-list-password",
+                                      "ciphertext": "abc"}}}]
+        self.assertNotIn("password", str(without_purpose_names(sent)))
+        leaked = [{"args": {"secret": {"purpose": "rar-list-password"},
+                            "note": "password"}}]
+        self.assertIn("password", str(without_purpose_names(leaked)))
+
+
 def wait_for_sheet_focus(page):
     # openSheet schedules initial focus in requestAnimationFrame. WebKit can
     # otherwise move focus away in the middle of fill(), losing typed input.
@@ -100,7 +125,8 @@ class FileKitUiTests(unittest.TestCase):
                     page.wait_for_selector('[data-kit-path="/seguro - archivos"]', timeout=30000)
                     self.assertEqual(space.content('/seguro - archivos/b.txt')[1].read_bytes(), b'This is from b.txt')
                     self.assertNotIn('/seguro - archivos/a.txt', [item['path'] for item in space.view()['entries']])
-                    sent = str(page.evaluate("window.__sentUpdates.map(x=>x.payload).filter(p=>p?.op==='filekit')"))
+                    sent = str(without_purpose_names(
+                        page.evaluate("window.__sentUpdates.map(x=>x.payload).filter(p=>p?.op==='filekit')")))
                     self.assertNotIn('password', sent)
                     self.assertNotIn('b.txt', sent)
                     self.assertIn('ciphertext', sent)
