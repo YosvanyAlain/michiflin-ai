@@ -299,3 +299,12 @@ def test_boot_language_race_cannot_render_raw_keys():
     assert 'node.dataset.loaded = "1"' in html
     assert "existing.dataset.loaded" in core
     assert "typeof I18N_ES" in core and "typeof I18N_EN" in core
+
+
+def test_inline_notice_is_provisional_until_paint_even_during_view_fade():
+    app = read("app.js")
+    # Coder/chat/download replies can land while the view is still fading
+    # in (viewReady false). They must still enter pending-paint so no badge
+    # shows before the reply paints, and leaving publishes them unread.
+    assert "item.observeInPlace = !!(item.unread && inline && samePlace(target));" in app
+    assert "item.observeInPlace = !!(item.unread && inline && viewVisible);" not in app

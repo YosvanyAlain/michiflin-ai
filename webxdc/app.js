@@ -1050,7 +1050,10 @@ function notice(text, kind = "info", options = {}) {
   const inline = !!(job || item.messageId || item.resultId || (target && target.view === "images" && item.imageId));
   const visible = viewVisible && !inline;
   item.unread = options.local !== true && !visible;
-  item.observeInPlace = !!(item.unread && inline && viewVisible);
+  // Same place but not yet paint-ready (view fade, covered, splash): the
+  // reply is still provisional. Suppress its badge until the two-frame
+  // paint check runs or the person leaves, which publishes it unread.
+  item.observeInPlace = !!(item.unread && inline && samePlace(target));
   const provisional = item.observeInPlace;
   if (provisional) pendingNoticePaint.add(item.id);
   list.unshift(item);
