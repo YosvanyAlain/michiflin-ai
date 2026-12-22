@@ -26,7 +26,9 @@ def test_direct_home_settings_and_separate_tools(engine, width):
             page.evaluate("section=>go('settings',{section})", section)
             assert page.locator('#view h2').count() >= 1
             assert page.locator('#view').evaluate('el=>el.scrollWidth <= el.clientWidth+1')
+        assert page.evaluate("typeof window.LocalUtilities") == "undefined"
         page.evaluate("go('tools')")
+        page.wait_for_function("document.querySelectorAll('.utility-tile').length===15")
         assert page.locator('.utility-tile').count() == 15
         assert page.locator('.utility-card,.local-tool-card').count() == 0
         page.locator('.utility-tile').first.click()
