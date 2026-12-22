@@ -752,7 +752,6 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
         _account_link_delivery(job, size, digest)
         update(job, status="done", done_at=time.time(), hold=False, todo=[])
         _status_done(job)
-        _finish_job(job, "done")
         return
     if phase in {"started", "uncertain", "complete"}:
         update(job, status="queued", hold=True, error="delivery_review")
@@ -787,8 +786,7 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
             update(job, result_link=result["url"], delivery_phase="complete", delivery_progress=size,
                    status="done", done_at=time.time(), hold=False, error="", todo=[], parts=0)
         _status(job, tr(job.get("locale", "es"), "Enlace listo", "Link ready"), timer=False)
-        _status_done(job)
-        _finish_job(job, "done")
+        _status_done(job)  # close notice/reaction; the source is retained
     except delivery_adapter.RejectedDelivery as exc:
         # A definite rejection is not an ambiguous handoff. Retain the source,
         # but do not retry until the person explicitly resumes this job.
