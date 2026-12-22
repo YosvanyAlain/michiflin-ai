@@ -530,9 +530,75 @@ const RESENDABLE = 24000; // bytes; bigger requests (attachments) are not stored
 const ANSWER_MS = 12 * 60 * 1000;
 const ACK_WAIT = 16 * 60 * 1000;
 
+// Idempotency for mutations: one cryptographic nonce per user intention.
+// A double tap (same op+args while the first attempt is still in flight)
+// returns the in-flight promise instead of sending again, and resends reuse
+// the stored payload, nonce included. Once the intention settles, the next
+// identical tap is a new intention with a fresh nonce. The bot deduplicates
+// by sender+nonce, so even a repeated intention after reopening the app
+// returns the original result instead of executing twice. Reads need no
+// nonce. This classification mirrors _is_mutation in the bot; unknown ops
+// count as mutations (dedupe rather than execute twice).
+const READ_OPS = new Set(["hello", "models", "health", "repair", "estado", "search", "youtube_search",
+  "music_search", "music_item", "read", "tool", "rates", "weather", "translate", "youtube_thumbs", "books"]);
+function isMutation(op, args = {}) {
+  if (READ_OPS.has(op)) return false;
+  const action = String(args.do || "");
+  if (op === "queue" || op === "admin") return !!action;
+  if (op === "settings") return !!(args.set && Object.keys(args.set).length) || !!args.reset || "pin" in args;
+  if (op === "notas" || op === "enlaces") return (action || "list") !== "list";
+  if (op === "owner_only") return "enabled" in args;
+  if (op === "maintenance_notice") return "active" in args;
+  if (op === "guidance") return args.dismiss === true;
+  if (op === "invitacion") return !!args.refresh;
+  if (op === "public_groups" || op === "personal_ai" || op === "browser_session")
+    return (action || "status") !== "status";
+  if (op === "youtube_account" || op === "facebook_account" || op === "tiktok_account")
+    return !["status", "poll"].includes(action || "status");
+  if (op === "action") return String(args.kind || "") !== "transcript";
+  if (op === "filekit") return !["list", "read", "rar_list"].includes(String(args.action || ""));
+  if (op === "community") return !["sync", "status", "members", "get_media"].includes(action || "sync");
+  if (op === "feedback") return !["summary", "get", "read", "list"].includes(action || "list");
+  return true;
+}
+function canonicalArgs(value) {
+  if (Array.isArray(value)) return "[" + value.map(canonicalArgs).join(",") + "]";
+  if (value && typeof value === "object")
+    return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonicalArgs(value[key])).join(",") + "}";
+  return JSON.stringify(value === undefined ? null : value);
+}
+// Two cyrb53 passes (~106 bits): only a storage key for the intention, the
+// in-memory guard below compares the exact canonical form.
+function intentionHash(text) {
+  const pass = (seed) => {
+    let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+  };
+  return pass(0) + pass(0x9e3779b9);
+}
+function newNonce() {
+  try {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch (_e) {
+    let nonce = "";
+    while (nonce.length < 32) nonce += Math.random().toString(16).slice(2);
+    return nonce.slice(0, 32);
+  }
+}
+
 const bridge = {
   serial: store.get("serial", 0),
   waiting: new Map(),
+  intents: new Map(), // canonical op+args -> { id, promise } while a mutation is in flight
   chunks: new Map(),
   // Keep just identifiers for this opening. A failed cleanup can leave even
   // an acknowledged entry in storage indefinitely, including past STALE_MS.
@@ -572,6 +638,14 @@ const bridge = {
     return Math.max(0, Math.min(this.serial, ...floors));
   },
   request(op, args = {}, ctx = null, options = {}) {
+    // In-flight guard: the same mutation intention tapped again while the
+    // first attempt has not settled is the same intention, not a new one.
+    const mutation = isMutation(op, args);
+    const intentKey = mutation ? op + "\0" + canonicalArgs(args) : "";
+    if (mutation) {
+      const inFlight = this.intents.get(intentKey);
+      if (inFlight) return { id: inFlight.id, promise: inFlight.promise, duplicate: true };
+    }
     // Unguessable id: the bot keys its anti-replay ledger by rid alone, so a
     // predictable id lets another instance burn or collide with this request.
     let id = "";
@@ -585,7 +659,29 @@ const bridge = {
     // The bot rotates this value after every restart. Requests queued under an
     // older session are refused rather than silently repeating provider calls.
     const payload = { t: "req", id, op, args, lang: lang(), session: store.get("botSession", "") };
+    if (mutation) payload.nonce = "0".repeat(32); // placeholder, replaced below; keeps size exact
     const size = new Blob([JSON.stringify({ payload })]).size;
+    // Payloads stored for resends may also persist their intention (hash +
+    // nonce) so a reopened app reuses it. Sensitive payloads stay
+    // memory-only, so their intentions cannot be recognized after a reopen.
+    const resendable = size <= RESENDABLE && !["admin", "owner_only", "invitacion", "feedback", "community", "notas"].includes(op) && !(op === "action" && args && args.book_token);
+    let intentHash = "";
+    if (mutation) {
+      intentHash = intentionHash(intentKey);
+      if (resendable) {
+        const stored = store.get("intents", {});
+        const limit = Date.now() - STALE_MS;
+        for (const [hash, meta] of Object.entries(stored))
+          if (!meta || !(meta.ts > limit)) delete stored[hash];
+        const previous = stored[intentHash];
+        payload.nonce = previous && typeof previous.nonce === "string" ? previous.nonce : newNonce();
+        stored[intentHash] = { nonce: payload.nonce, ts: Date.now() };
+        store.set("intents", stored, true);
+      } else {
+        payload.nonce = newNonce();
+        intentHash = ""; // never persist even a hash of a sensitive payload
+      }
+    }
     const reported = Number(window.webxdc.sendUpdateMaxSize) || 128000;
     const maxUpdate = Math.min(UPDATE_MAX, reported);
     const chunkSize = Math.min(REQUEST_CHUNK, Math.floor((maxUpdate - 500) / 4) * 4);
@@ -599,7 +695,7 @@ const bridge = {
       return { id: null, promise, error };
     }
     const pending = this.pending();
-    pending[id] = { op, ctx, quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, p: size <= RESENDABLE && !["admin", "owner_only", "invitacion", "feedback", "community", "notas"].includes(op) && !(op === "action" && args && args.book_token) ? payload : null };
+    pending[id] = { op, ctx, quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, intent: intentHash || null, p: resendable ? payload : null };
     // Never send a potentially chargeable operation if the app cannot retain
     // even its minimal tracking metadata for a later response or reopen.
     if (!this.save(pending, false)) {
@@ -610,6 +706,7 @@ const bridge = {
     }
     const promise = new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
     promise.catch(() => {});
+    if (mutation) this.intents.set(intentKey, { id, promise });
     if (size > maxUpdate) {
       // Encode UTF-8 first so splitting never divides a Unicode surrogate pair.
       const bytes = new TextEncoder().encode(JSON.stringify(payload));
@@ -645,8 +742,26 @@ const bridge = {
     this.changed();
     return true;
   },
+  // The intention settled (answer, timeout or abandonment): the next
+  // identical tap is a new intention and must get a fresh nonce.
+  dropIntent(id, meta) {
+    for (const [key, intent] of this.intents)
+      if (intent.id === id) this.intents.delete(key);
+    if (meta && meta.intent) {
+      // A duplicate intention under another rid may still be in flight.
+      const shared = Object.entries(this.pending()).some(([other, item]) => other !== id && item.intent === meta.intent);
+      if (!shared) {
+        const stored = store.get("intents", {});
+        if (stored[meta.intent]) {
+          delete stored[meta.intent];
+          store.set("intents", stored, true);
+        }
+      }
+    }
+  },
   forget(id) {
     const pending = this.pending();
+    this.dropIntent(id, pending[id]);
     this.finished.add(id);
     delete pending[id];
     this.save(pending);
@@ -731,6 +846,7 @@ const bridge = {
     if (received && group && Number.isFinite(observed) && observed >= 0 && observed <= STALE_MS)
       this.timings[group] = { op: meta.op, ms: observed, ok: !!answer.ok };
     this.finished.add(answer.re);
+    this.dropIntent(answer.re, meta);
     delete pending[answer.re];
     this.save(pending);
     this.chunks.delete(answer.re);

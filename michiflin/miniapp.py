@@ -8,6 +8,11 @@ Bot -> app: {"t": "res", "re": id, "ok": bool, "data": ..., "error": str}
             {"t": "ack", "re": id}                                    (slow request still running)
 Requests carry "retry": n and the current process session. Cached answers can be resent; after a restart or
 older-backup restore, stale work and mutations are refused rather than repeated automatically.
+Mutations may also carry an idempotency "nonce" chosen by the client per user intention: a second request
+from the same sender with the same nonce (double tap, reopened app) returns the original result instead of
+executing again. The anti-replay ledger stores a digest of op+args per rid, so reusing a rid (or a nonce)
+with a different operation or arguments is refused instead of answering with the first request's result.
+Clients without a nonce keep the previous rid-only protection.
 """
 from __future__ import annotations
 
@@ -533,9 +538,106 @@ _answers_lock = threading.Lock()
 _upgraded: dict[tuple[int, str], float] = {}
 
 
-def _seen() -> dict[str, list[float]]:
-    """Request ids already admitted: id -> [time, retry]. Persisted, so replays after a restart are recognized."""
+def _seen() -> dict[str, list[Any]]:
+    """Request ids already admitted: id -> [time, retry, instance, op+args digest].
+
+    Persisted, so replays after a restart are recognized. Entries written by
+    older builds may lack the instance and/or digest; they are upgraded in
+    place on their first retry (see _admit).
+    """
     return state.data.setdefault("app_seen", {})
+
+
+def _nonces() -> dict[str, list[Any]]:
+    """Idempotency nonces already admitted: sha256(sender, nonce) -> [time, rid, digest].
+
+    Persisted with the same lifetime as the rid ledger, so a repeated
+    intention is recognized across restarts (its cached answer may be gone,
+    which is reported as lost rather than re-executed).
+    """
+    return state.data.setdefault("app_nonces", {})
+
+
+# Operations that never change state and are not billable work: repeating
+# them is harmless, so they need no idempotency nonce. Conditional ops are
+# classified by their arguments in _is_mutation; anything unknown counts as
+# a mutation (fail-safe: dedupe rather than execute twice).
+_READ_OPS = frozenset({
+    "hello", "models", "health", "repair", "estado", "search", "youtube_search",
+    "music_search", "music_item", "read", "tool", "rates", "weather",
+    "translate", "youtube_thumbs", "books",
+})
+_FILEKIT_READ_ACTIONS = frozenset({"list", "read", "rar_list"})
+_COMMUNITY_READ_ACTIONS = frozenset({"sync", "status", "members", "get_media"})
+_FEEDBACK_READ_ACTIONS = frozenset({"summary", "get", "read", "list"})
+_SOCIAL_READ_ACTIONS = frozenset({"status", "poll"})
+
+
+def _is_mutation(operation: str, args: dict[str, Any]) -> bool:
+    """True when repeating the request would repeat a side effect or charge.
+
+    Billable generation (ask/image/code) counts as a mutation: a double tap
+    must not pay twice. Pure lookups (search/read/rates/...) do not.
+    """
+    if operation in _READ_OPS:
+        return False
+    action = str(args.get("do") or "")
+    if operation in {"queue", "admin"}:
+        return bool(action)
+    if operation == "settings":
+        return bool(args.get("set")) or bool(args.get("reset")) or "pin" in args
+    if operation in {"notas", "enlaces"}:
+        return (action or "list") != "list"
+    if operation == "owner_only":
+        return "enabled" in args
+    if operation == "maintenance_notice":
+        return "active" in args
+    if operation == "guidance":
+        return args.get("dismiss") is True
+    if operation == "invitacion":
+        return bool(args.get("refresh"))
+    if operation == "public_groups":
+        return (action or "status") != "status"
+    if operation in {"personal_ai", "browser_session"}:
+        return (action or "status") != "status"
+    if operation in OFFICIAL_ACCOUNT_OPS:
+        return (action or "status") not in _SOCIAL_READ_ACTIONS
+    if operation == "action":
+        return str(args.get("kind") or "") != "transcript"
+    if operation == "filekit":
+        return str(args.get("action") or "") not in _FILEKIT_READ_ACTIONS
+    if operation == "community":
+        return (action or "sync") not in _COMMUNITY_READ_ACTIONS
+    if operation == "feedback":
+        return (action or "list") not in _FEEDBACK_READ_ACTIONS
+    return True
+
+
+# Argument fields that are not part of the user's intention: auth/control
+# tokens that rotate between attempts (community and owner-only nonces) and
+# anything server-injected (leading underscore). Session/lang/retry live
+# outside args and are never digested.
+_VOLATILE_ARG_KEYS = frozenset({"nonce", "session", "retry"})
+
+
+def _request_digest(operation: str, args: dict[str, Any]) -> str:
+    """Canonical digest of op+args, stable across key order and resends."""
+    cleaned = {key: value for key, value in args.items()
+               if key not in _VOLATILE_ARG_KEYS and not str(key).startswith("_")}
+    canonical = json.dumps([operation, cleaned], sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=True, default=repr)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
+def _valid_nonce(value: Any) -> str:
+    """A client idempotency nonce, or "" when absent/malformed (old clients)."""
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{16,64}", value):
+        return value
+    return ""
+
+
+def _nonce_key(sender: str, nonce: str) -> str:
+    return hashlib.sha256(f"{sender}\0{nonce}".encode("utf-8")).hexdigest()[:32]
 
 
 def _seen_owner(instance_id: int) -> str:
@@ -566,6 +668,14 @@ def _prune_seen() -> None:
         for key, item in list(seen.items()):
             if now - float(item[0]) > SEEN_AGE:
                 seen.pop(key, None)
+        nonces = _nonces()
+        for key, item in list(nonces.items()):
+            try:
+                expired = now - float(item[0]) > SEEN_AGE
+            except (TypeError, ValueError, IndexError):
+                expired = True
+            if expired:
+                nonces.pop(key, None)
         _seen_ref = None
     with _answers_lock:
         for key in [key for key, item in _answers.items() if now - item["ts"] > ANSWER_CACHE]:
@@ -593,52 +703,149 @@ def _prune_seen() -> None:
         state.save()
 
 
-def _admit(rid: str, retry: int, instance_id: int = 0) -> str:
-    """Do not return cached results to a different WebXDC instance, even on ID collision."""
+def _answer_state(rid: str) -> str:
+    """State of a rid's answer, following an idempotency alias to its origin.
+
+    Caller must hold _answers_lock. A duplicate intention gets an alias entry
+    pointing at the original rid, so its retries observe the original result
+    (running/cached/lost) without ever re-executing.
+    """
+    item = _answers.get(rid)
+    if item is None:
+        return "lost"
+    origin = item.get("alias_of")
+    if origin:
+        original = _answers.get(str(origin))
+        if original is None:
+            return "lost"
+        return "running" if original["state"] == "running" else "cached"
+    return "running" if item["state"] == "running" else "cached"
+
+
+def _resolved_body(rid: str) -> str | None:
+    """Cached answer body for a rid, rewritten to answer this rid on an alias."""
+    with _answers_lock:
+        item = _answers.get(rid)
+        if item is None:
+            return None
+        origin = item.get("alias_of")
+        body = (_answers.get(str(origin)) or {}).get("body") if origin else item.get("body")
+    if not body:
+        return None
+    if not origin:
+        return str(body)
+    try:
+        parsed = json.loads(str(body))
+        if isinstance(parsed, dict) and parsed.get("re") != rid:
+            parsed["re"] = rid
+            return json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+    except ValueError:
+        pass
+    return str(body)
+
+
+def _admit(rid: str, retry: int, instance_id: int = 0, digest: str = "",
+           sender: str = "", nonce: str = "") -> str:
+    """Admit a request against the anti-replay and idempotency ledgers.
+
+    Verdicts: "new" (execute), "running"/"cached"/"lost" (same rid resent),
+    "nonce_running"/"nonce_cached"/"nonce_lost" (same sender+nonce intention
+    under a new rid: answer with the original result, never re-execute),
+    "mismatch" (rid or nonce reused with a different op/args digest: refuse,
+    without consuming the ledger or touching the original answer), "replay"
+    (stale retry or another instance's rid: stay silent) and "full".
+    Do not return cached results to a different WebXDC instance, even on ID
+    collision; a nonce duplicate is scoped to its sender, who was already
+    authorized by the caller.
+    """
     global _seen_ref, _seen_size
+    alias_of = ""
     with state.lock:
         seen = _seen()
         known = seen.get(rid)
-        if known is None:
+        if known is not None:
+            if len(known) > 2 and int(known[2]) != instance_id:
+                return "replay"
+            if digest and len(known) > 3 and known[3] and known[3] != digest:
+                return "mismatch"  # do not advance retry: a correct resend still works
+            if len(known) < 3:
+                known.append(instance_id)  # upgrade a legacy seen entry on its first retry
+                _seen_ref = None
+            if digest and len(known) < 4:
+                known.append(digest)  # legacy entry gains digest protection from now on
+            if retry <= int(known[1]):
+                return "replay"
+            known[1] = retry
+            fresh = False
+        else:
+            if nonce and sender:
+                nonces = _nonces()
+                entry = nonces.get(_nonce_key(sender, nonce))
+                if entry is not None:
+                    try:
+                        expired = time.time() - float(entry[0]) > SEEN_AGE
+                    except (TypeError, ValueError, IndexError):
+                        expired = True
+                    if expired:
+                        nonces.pop(_nonce_key(sender, nonce), None)
+                        entry = None
+                if entry is not None:
+                    if digest and len(entry) > 2 and entry[2] and entry[2] != digest:
+                        return "mismatch"  # same intention id, different work: refuse both ways
+                    alias_of = str(entry[1]) if len(entry) > 1 else ""
+                    if not alias_of or alias_of == rid:
+                        return "mismatch"
             owner = _seen_owner(instance_id)
             reserve = SEEN_ADMIN_RESERVE if admin.is_admin(owner) else 0
             counts = _count_seen(seen)
             person_full = bool(owner and not admin.is_admin(owner)
                                and counts.get(owner, 0) >= SEEN_PER_PERSON)
-            if len(seen) >= SEEN_LIMIT + reserve or person_full:
+            nonce_full = bool(nonce and sender and not alias_of
+                              and len(_nonces()) >= SEEN_LIMIT + reserve)
+            if len(seen) >= SEEN_LIMIT + reserve or person_full or nonce_full:
                 now = time.time()
                 for key, item in list(seen.items()):
                     if now - float(item[0]) > SEEN_AGE:
                         seen.pop(key, None)
+                nonces = _nonces()
+                for key, item in list(nonces.items()):
+                    try:
+                        expired = now - float(item[0]) > SEEN_AGE
+                    except (TypeError, ValueError, IndexError):
+                        expired = True
+                    if expired:
+                        nonces.pop(key, None)
                 _seen_ref = None
                 counts = _count_seen(seen)
                 person_full = bool(owner and not admin.is_admin(owner)
                                    and counts.get(owner, 0) >= SEEN_PER_PERSON)
-                if len(seen) >= SEEN_LIMIT + reserve or person_full:
-                    return "full"  # never forget a recent potentially paid request
-            seen[rid] = [time.time(), retry, instance_id]
+                nonce_full = bool(nonce and sender and not alias_of
+                                  and len(nonces) >= SEEN_LIMIT + reserve)
+                if len(seen) >= SEEN_LIMIT + reserve or person_full or nonce_full:
+                    if not alias_of:
+                        return "full"  # never forget a recent potentially paid request
+                    # A duplicate intention needs no new ledger room to be
+                    # answered from the original; skip registering this rid.
+                    with _answers_lock:
+                        _answers[rid] = {"state": "running", "ts": time.time(), "body": None,
+                                         "acked": 0.0, "alias_of": alias_of, "instance": instance_id}
+                        return "nonce_" + _answer_state(rid)
+            seen[rid] = [time.time(), retry, instance_id, digest]
             if owner:
                 counts[owner] = counts.get(owner, 0) + 1
             _seen_size = len(seen)
-            fresh = True
-        else:
-            fresh = False
-            if len(known) > 2 and int(known[2]) != instance_id:
-                return "replay"
-            if len(known) < 3:
-                known.append(instance_id)  # upgrade a legacy seen entry on its first retry
-                _seen_ref = None
-            if retry <= int(known[1]):
-                return "replay"
-            known[1] = retry
+            if nonce and sender and not alias_of:
+                _nonces()[_nonce_key(sender, nonce)] = [time.time(), rid, digest]
+            fresh = not alias_of
     with _answers_lock:
-        item = _answers.get(rid)
         if fresh:
             _answers[rid] = {"state": "running", "ts": time.time(), "body": None, "acked": 0.0}
             return "new"
-        if item is None:
-            return "lost"
-        return "running" if item["state"] == "running" else "cached"
+        if alias_of:
+            _answers[rid] = {"state": "running", "ts": time.time(), "body": None,
+                             "acked": 0.0, "alias_of": alias_of, "instance": instance_id}
+            return "nonce_" + _answer_state(rid)
+        return _answer_state(rid)
 
 
 # Bound and persist partial request chunks together with the app serial. If the
@@ -891,19 +1098,25 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
     authorized = bool(address and access.bound_allowed(entry) and admin.is_allowed(address))
     if not authorized:
         return  # never burn anti-replay ledger entries for revoked instances
-    verdict = _admit(rid, retry, instance_id)
-    if verdict == "new" and op in OFFICIAL_ACCOUNT_OPS:
+    args = request.get("args") if isinstance(request.get("args"), dict) else {}
+    locale = request.get("lang") if isinstance(request.get("lang"), str) and request.get("lang") in {"es", "en"} else "es"
+    # Idempotency: mutations may carry a per-intention nonce; reads ignore it.
+    # Old clients send none and keep the rid-only protection. The digest binds
+    # rid and nonce to this exact op+args either way.
+    nonce = _valid_nonce(request.get("nonce")) if _is_mutation(op, args) else ""
+    verdict = _admit(rid, retry, instance_id, _request_digest(op, args), address, nonce)
+    if verdict in {"new", "nonce_running", "nonce_cached", "nonce_lost"} and op in OFFICIAL_ACCOUNT_OPS:
         # Mark the cached answer independently of the operation claimed by a
         # later resend, so a changed op cannot bypass the private-chat check.
         with _answers_lock:
             if rid in _answers:
                 _answers[rid]["official_entry"] = _official_snapshot(entry)
-    args = request.get("args") if isinstance(request.get("args"), dict) else {}
-    locale = request.get("lang") if isinstance(request.get("lang"), str) and request.get("lang") in {"es", "en"} else "es"
     # The state backup can be older than an already charged request. A new,
     # process-only session token makes even an *unseen* stale request fail
     # closed after restart/restore instead of assuming the ledger is complete.
-    if verdict not in {"replay", "full"} and _needs_session(op, args) and request.get("session") != BOOT_SESSION:
+    # A nonce duplicate that is already running or cached executes nothing, so
+    # it is answered with the original result even under a stale session.
+    if verdict not in {"replay", "full", "mismatch", "nonce_running", "nonce_cached"} and _needs_session(op, args) and request.get("session") != BOOT_SESSION:
         if authorized:
             warning = tr(locale,
                 "El bot se reinició o debe sincronizarse. Una solicitud anterior pudo terminar o generar cargos; revisa el proveedor y Descargas antes de repetir.",
@@ -935,11 +1148,10 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
         except Exception:
             _dispatch_release(ticket)
             raise
-    elif verdict == "running":
+    elif verdict in {"running", "nonce_running"}:
         _ack(instance_id, rid, force=True, entry=entry)
-    elif verdict == "cached":
-        with _answers_lock:
-            body = (_answers.get(rid) or {}).get("body")
+    elif verdict in {"cached", "nonce_cached"}:
+        body = _resolved_body(rid)
         if body and authorized:
             log.info("app resend %s answered from cache", op)
             _deliver(instance_id, rid, body)
@@ -947,7 +1159,17 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
             respond(instance_id, rid, None, tr(locale,
                 "La respuesta ya no está disponible para reenviarla. El proveedor pudo cobrar; revisa su historial antes de repetir.",
                 "The answer is no longer available for resending. The provider may have charged; check its history before retrying."))
-    elif verdict == "lost" and authorized:
+    elif verdict == "mismatch" and authorized:
+        # Refuse without respond(): caching this error under the rid would
+        # destroy the original request's answer, and the ledger must stay
+        # exactly as the first admission left it.
+        body = json.dumps({"t": "res", "re": rid, "ok": False, "data": None, "code": "request_mismatch",
+                           "error": tr(locale,
+                               "Esta solicitud reutiliza un identificador con datos distintos; no se ejecutó. Vuelve a intentarlo.",
+                               "This request reuses an identifier with different data; it was not executed. Please try again.")},
+                          ensure_ascii=False, separators=(",", ":"))
+        _deliver(instance_id, rid, body)
+    elif verdict in {"lost", "nonce_lost"} and authorized:
         respond(instance_id, rid, None, tr(locale,
             "Se perdió la respuesta. El proveedor pudo cobrar o la operación pudo completarse; revisa su historial y Descargas antes de repetir.",
             "The answer was lost. The provider may have charged or the operation may have completed; check its history and Downloads before retrying."))
@@ -1401,6 +1623,8 @@ def respond(instance_id: int, rid: str, data: Any, error: str = "", *, code: str
         size = len(text.encode("utf-8"))
     with _answers_lock:
         item = _answers.setdefault(rid, {"ts": time.time(), "acked": 0.0})
+        item.pop("alias_of", None)  # a direct answer supersedes any alias
+        item.pop("instance", None)
         item.update(state="done", ts=time.time(), body=None, body_size=0)
         if size <= ANSWER_ITEM_BYTES and size <= ANSWER_TOTAL_BYTES:
             used = sum(int(value.get("body_size") or 0) for value in _answers.values())
@@ -1412,7 +1636,18 @@ def respond(instance_id: int, rid: str, data: Any, error: str = "", *, code: str
                 used -= int(value.get("body_size") or 0)
                 value.update(body=None, body_size=0)
             item.update(body=text, body_size=size)
+        # Duplicate intentions (same sender+nonce, new rid) waiting on this
+        # result get it under their own rid; sensitive ops may have no
+        # resendable payload, so waiting for a retry could strand them.
+        aliases = [(key, int(value.get("instance") or 0)) for key, value in _answers.items()
+                   if value.get("alias_of") == rid and value.get("state") == "running"]
+        for alias_rid, _alias_instance in aliases:
+            _answers[alias_rid].update(state="done", ts=time.time())
     _deliver(instance_id, rid, text)
+    for alias_rid, alias_instance in aliases:
+        alias_body = dict(body, re=alias_rid)
+        _deliver(alias_instance or instance_id, alias_rid,
+                 json.dumps(alias_body, ensure_ascii=False, separators=(",", ":")))
 
 
 def _deliver(instance_id: int, rid: str, text: str) -> None:

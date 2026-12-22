@@ -180,3 +180,56 @@ setImmediate(() => {
   b.receive({ serial: 1, payload: { t: "res", re: id, ok: true, data: { hits: 1 } } });
   promise.then((data) => assert.deepStrictEqual(data, { hits: 1 }));
 }
+
+// 10. Mutations carry a per-intention nonce; a double tap in flight sends once.
+{
+  const storage = {};
+  const sent = [];
+  const b = boot(storage, sent);
+  const first = b.request("queue", { do: "resend", id: "job1", part: 1 });
+  assert.strictEqual(sent.length, 1);
+  assert.match(sent[0].nonce, /^[0-9a-f]{32}$/, "mutation carries a cryptographic nonce");
+  const doubleTap = b.request("queue", { part: 1, id: "job1", do: "resend" }); // same intention, key order aside
+  assert.strictEqual(sent.length, 1, "double tap does not send again");
+  assert.strictEqual(doubleTap.id, first.id);
+  assert.strictEqual(doubleTap.promise, first.promise);
+  // A different intention in flight is not blocked.
+  const other = b.request("queue", { do: "resend", id: "job2", part: 1 });
+  assert.strictEqual(sent.length, 2);
+  assert.notStrictEqual(sent[1].nonce, sent[0].nonce);
+  // Reads carry no nonce and are not deduplicated.
+  b.request("search", { q: "x" });
+  b.request("search", { q: "x" });
+  assert.strictEqual(sent.length, 4);
+  assert.ok(!("nonce" in sent[2]) && !("nonce" in sent[3]), "reads have no nonce");
+  // Sensitive mutations get a nonce but persist neither payload nor intention.
+  const note = b.request("notas", { do: "add", text: "secreto" });
+  const noteTap = b.request("notas", { do: "add", text: "secreto" });
+  assert.match(sent[4].nonce, /^[0-9a-f]{32}$/);
+  assert.strictEqual(noteTap.id, note.id, "sensitive double tap still guarded in memory");
+  assert.strictEqual(sent.length, 5);
+  assert.ok(!JSON.stringify(storage).includes("secreto"), "sensitive payload/intention not persisted");
+  // After the intention settles, the same tap is a new intention: fresh nonce.
+  b.receive({ serial: 1, payload: { t: "res", re: first.id, ok: true, data: {} } });
+  const again = b.request("queue", { do: "resend", id: "job1", part: 1 });
+  assert.strictEqual(sent.length, 6);
+  assert.notStrictEqual(again.id, first.id);
+  assert.notStrictEqual(sent[5].nonce, sent[0].nonce, "new intention, new nonce");
+  // Reopening with the intention still unsettled reuses its nonce (the bot
+  // then answers with the original result instead of executing twice).
+  const reopenedSent = [];
+  const reopened = boot(storage, reopenedSent);
+  const retry = reopened.request("queue", { do: "resend", id: "job1", part: 1 });
+  assert.strictEqual(reopenedSent.length, 1);
+  assert.strictEqual(reopenedSent[0].nonce, sent[5].nonce, "unsettled intention reuses its nonce after reopen");
+  assert.notStrictEqual(retry.id, again.id);
+  // Resends of the same request keep id and nonce.
+  const pending = reopened.pending();
+  pending[retry.id].sent -= 50000;
+  reopened.save(pending);
+  reopened.tick();
+  assert.strictEqual(reopenedSent.length, 2);
+  assert.strictEqual(reopenedSent[1].id, retry.id);
+  assert.strictEqual(reopenedSent[1].nonce, sent[5].nonce);
+  assert.strictEqual(reopenedSent[1].retry, 1);
+}
