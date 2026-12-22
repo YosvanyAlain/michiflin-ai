@@ -21,7 +21,7 @@ def test_catalogue_delivers_files_without_reader_or_device_storage(locale):
           cache.delivery={...(cache.delivery||{}),link:true};
           bridge.call=async(op,args,opts)=>{
             liteRequests.push({op,args});
-            if(op==='books')return {books:[{id:'test-book',title:'Public sample',authors:['Test Author'],source:'gutenberg',downloads:[{format:'pdf',url:'https://example.org/sample.pdf'},{format:'epub',url:'https://example.org/sample.epub'}]}],more:false};
+            if(op==='books')return {books:[{id:'test-book',title:'Public sample',authors:['Test Author'],source:'gutenberg',downloads:[{format:'pdf',url:'https://example.org/sample.pdf',token:'v1.fixture.pdf'},{format:'epub',url:'https://example.org/sample.epub',token:'v1.fixture.epub'}]}],more:false};
             if(op==='action')return {jobs:[],message:'Queued'};
             return original(op,args,opts);
           };go('books');
@@ -36,6 +36,7 @@ def test_catalogue_delivers_files_without_reader_or_device_storage(locale):
         first=page.evaluate("liteRequests.find(x=>x.op==='action').args")
         assert first['url']=='https://example.org/sample.epub' and first['delivery']=='chat'
         assert first['book_title']=='Public sample' and first['book_format']=='epub'
+        assert first['book_token']=='v1.fixture.epub'
         assert page.evaluate('(async()=> (await BookShelf.all()).length)()')==0
         page.get_by_role('button',name='Subir a s3' if locale=='es' else 'Upload to s3',exact=True).click()
         page.wait_for_function("liteRequests.filter(x=>x.op==='action').length===2")

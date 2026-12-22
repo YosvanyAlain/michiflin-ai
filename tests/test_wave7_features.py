@@ -137,7 +137,7 @@ def test_books_catalogue_preserves_all_formats_and_delivers_to_chat_without_read
           const original=bridge.call.bind(bridge);window.bookActions=[];
           bridge.call=async(op,args,opts)=>{
             if(op==='books')return {books:[{id:'mixed',title:'Manual abierto',authors:['Autor'],downloads:[
-              {format:'pdf',url:'https://example.org/book.pdf'},{format:'epub',url:'https://example.org/book.epub'},{format:'txt',url:'https://example.org/book.txt'}]}],more:false};
+              {format:'pdf',url:'https://example.org/book.pdf',token:'v1.fixture.pdf'},{format:'epub',url:'https://example.org/book.epub',token:'v1.fixture.epub'},{format:'txt',url:'https://example.org/book.txt',token:'v1.fixture.txt'}]}],more:false};
             if(op==='action'){bookActions.push(args);return {jobs:[],message:'Queued'};}
             return original(op,args,opts);
           };go('books');
@@ -150,6 +150,6 @@ def test_books_catalogue_preserves_all_formats_and_delivers_to_chat_without_read
         assert formats.locator('option').all_text_contents()==['PDF','EPUB','TXT']
         page.get_by_role('button',name='Recibir archivo',exact=True).click()
         page.wait_for_function('bookActions.length===1')
-        assert page.evaluate("bookActions[0].delivery==='chat' && bookActions[0].book_format==='pdf'")
+        assert page.evaluate("bookActions[0].delivery==='chat' && bookActions[0].book_format==='pdf' && bookActions[0].book_token==='v1.fixture.pdf'")
         assert page.evaluate('(async()=> (await BookShelf.all()).length)()')==0
         assert errors==[]

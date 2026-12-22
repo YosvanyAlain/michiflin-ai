@@ -52,7 +52,7 @@ def install_book_fixture(page):
       const original=bridge.call.bind(bridge);bridge.call=async(op,args)=>{
         if(op!=='books')return original(op,args);
         if(args.do==='search')return {books:[{id:'fixture:1',source:'Fixture',title:'Un libro',authors:['Autor'],
-          url:'https://example.invalid/book',downloads:[{format:'txt',url:'https://example.invalid/book.txt'}]}],more:false};
+          url:'https://example.invalid/book',downloads:[{format:'txt',url:'https://example.invalid/book.txt',token:'v1.fixture.txt'}]}],more:false};
         if(args.do==='original_start') {const blob=new Blob(['Contenido íntegro de prueba'],{type:'text/plain'});
           return {transfer:'fixture',format:'txt',size:blob.size,index:0,count:1,sha256:await FileKitCrypto.hashBlob(blob),data:await blobToBase64(blob)};}
         return {};

@@ -40,7 +40,7 @@ def test_direct_home_settings_and_separate_tools(engine, width):
 def install_books(page):
     page.evaluate('''() => {
       const original=bridge.call.bind(bridge); window.bookCalls=[];
-      window.sampleBooks=[{id:'available',title:'Libro descargable',authors:['Autor'],source:'Fixture',downloads:[{format:'txt',url:'https://example.org/book.txt'}]},
+      window.sampleBooks=[{id:'available',title:'Libro descargable',authors:['Autor'],source:'Fixture',downloads:[{format:'txt',url:'https://example.org/book.txt',token:'v1.fixture.txt'}]},
         {id:'loan',title:'Solo préstamo',authors:[],source:'Fixture',downloads:[]}];
       bridge.call=(op,args)=>{
         if(op!=='books')return original(op,args);
