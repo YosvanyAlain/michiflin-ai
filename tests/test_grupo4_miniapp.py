@@ -76,7 +76,9 @@ def test_contrast_text_on_tints_and_weather():
     assert _ratio("#0a6a60", _blend("#0e8577", 0.10, "#ffffff")) >= 4.5
     assert _ratio("#5fd0c0", _blend("#2bb5a3", 0.16, "#111e1d")) >= 4.5
     css = read("app.css")
-    for selector in (".btn.tonal", ".chip.action", ".chip.tonal", ".mode-btn.on"):
+    # .btn.tonal/.chip.tonal/.mode-btn were dead CSS, pruned in phase C;
+    # .chip.action is the live carrier of this contrast rule.
+    for selector in (".chip.action", ".activity"):
         rule = re.search(re.escape(selector) + r" \{[^}]*\}", css).group(0)
         assert "color: var(--accent-strong)" in rule, selector
     # Every weather-banner gradient stop keeps white text at AA.
@@ -95,7 +97,7 @@ def test_contrast_text_on_tints_and_weather():
 
 def test_touch_targets_at_least_24px():
     css = read("app.css")
-    assert ".btn.tiny { min-height: 36px;" in css
+    assert ".icon-btn.tiny { width: 36px; height: 36px;" in css
     assert ".chip { min-height: 36px;" in css
     assert ".switch::before { content: \"\"; position: absolute; inset: -8px 0; }" in css
     wave7 = read("styles/wave7.css")

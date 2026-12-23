@@ -193,7 +193,9 @@ def test_utility_and_settings_icons_light_and_dark():
 
 def test_home_tile_icons_light():
     tints = dict(re.findall(r"\.tile-(\w+) \{ --tint: (#[0-9a-f]{6}); \}", CSS))
-    assert len(tints) >= 13
+    # 10 live tiles carry a --tint; tile-join/links/status were dead CSS
+    # for tiles that no longer exist, pruned in phase C.
+    assert len(tints) >= 10
     overrides = dict(re.findall(
         r"\.tile-(\w+) \.tile-icon \{ color: var\(--icon-(\w+)\); \}", CSS))
     for name, tint in tints.items():
