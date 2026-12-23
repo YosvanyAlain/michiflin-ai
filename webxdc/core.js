@@ -167,18 +167,95 @@ const store = {
       return fallback;
     }
   },
+  // Global storage budget (audit P2-12): per-piece caps existed, but chats
+  // in several spaces, the Coder project, unread notices and caches could
+  // still exhaust the WebView quota and many callers ignored the false.
+  // Soft cap in UTF-16 code units of mf.* keys+values, below the usual
+  // ~5M localStorage quota: disposable caches are pruned first, critical
+  // records (bridge tracking, prefs, notices, chats, Coder, image queue)
+  // always attempt the write, and non-critical writes over budget fail
+  // loudly instead of silently evicting something the user needs.
+  BUDGET: 4500000,
+  _usage: null,
+  _warned: false,
+  _toastAt: 0,
+  usage(refresh = false) {
+    if (this._usage === null || refresh) {
+      let total = 0;
+      try {
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith("mf.")) total += key.length + (localStorage.getItem(key) || "").length;
+        }
+      } catch (error) { /* usage stays an estimate */ }
+      this._usage = total;
+    }
+    return this._usage;
+  },
+  _critical(key) {
+    return ["pending", "intents", "serial", "floors", "prefs", "botSession",
+      "notices", "noticeCodes", "coder", "cache", "img.pending",
+      "help-group.draft"].includes(key) || key.startsWith("chat.");
+  },
+  _pruneDisposable(except) {
+    for (const key of ["resultCache", "rates.history", "rates.observations",
+        "img.errors", "recent", "visited", "tool.last", "weather.error"]) {
+      if (key === except) continue;
+      try {
+        const old = localStorage.getItem("mf." + key);
+        if (old !== null) { localStorage.removeItem("mf." + key); this._usage -= ("mf." + key).length + old.length; }
+      } catch (error) { /* keep going */ }
+    }
+  },
+  _warn(key) {
+    // Throttled: a full store must not toast on every keystroke (drafts).
+    const moment = Date.now();
+    if (moment - this._toastAt < 30000) return;
+    this._toastAt = moment;
+    toast(t(key), "bad");
+  },
   set(key, value, quiet = false) {
+    let raw;
+    try { raw = JSON.stringify(value); } catch (error) { return false; }
+    if (raw === undefined) raw = "null";
+    const fullKey = "mf." + key;
+    let old = null;
+    try { old = localStorage.getItem(fullKey); } catch (error) { /* treated as absent */ }
+    const delta = fullKey.length + raw.length - (old === null ? 0 : fullKey.length + old.length);
+    if (this.usage() + delta > this.BUDGET) {
+      this._pruneDisposable(key);
+      // The estimate may be stale (direct writes, other views): recount
+      // before refusing anything.
+      this.usage(true);
+      try { old = localStorage.getItem(fullKey); } catch (error) { old = null; }
+      const retryDelta = fullKey.length + raw.length - (old === null ? 0 : fullKey.length + old.length);
+      if (this._usage + retryDelta > this.BUDGET && !this._critical(key)) {
+        if (!quiet) this._warn("storage_budget");
+        return false;
+      }
+    }
     try {
-      localStorage.setItem("mf." + key, JSON.stringify(value));
+      localStorage.setItem(fullKey, raw);
+      this._usage = Math.max(0, this.usage() + delta);
+      if (this._usage > this.BUDGET * 0.85 && !this._warned) {
+        this._warned = true;
+        if (!quiet) toast(t("storage_near_full"), "bad");
+      } else if (this._usage < this.BUDGET * 0.7) this._warned = false;
       return true;
     } catch (error) {
-      if (!quiet) toast(t("storage_full"), "bad");
+      this.usage(true);
+      if (!quiet) this._warn("storage_full");
       return false;
     }
   },
   del(key) {
-    try { localStorage.removeItem("mf." + key); return true; }
-    catch (error) { toast(t("storage_full"), "bad"); return false; }
+    try {
+      const old = localStorage.getItem("mf." + key);
+      localStorage.removeItem("mf." + key);
+      if (old !== null && this._usage !== null)
+        this._usage = Math.max(0, this._usage - ("mf." + key).length - old.length);
+      return true;
+    } catch (error) { this._warn("storage_full"); return false; }
   },
 };
 

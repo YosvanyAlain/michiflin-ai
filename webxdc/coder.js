@@ -15,8 +15,24 @@ const coder = {
       lastChanges: Array.isArray(value && value.lastChanges) ? value.lastChanges : [] };
   },
   set(project) {
-    store.set("coder", project);
+    // Critical caller: the project files must not vanish silently when
+    // storage is tight. Shed history/turns/steps progressively; only if
+    // even the bare project cannot be saved does store.set's toast stand.
+    let saved = store.set("coder", project, true);
+    if (!saved) {
+      const trimmed = { ...project, history: [], lastChanges: [],
+        turns: (project.turns || []).slice(-6), steps: (project.steps || []).slice(-20) };
+      saved = store.set("coder", trimmed, true);
+      if (saved) Object.assign(project, trimmed);
+    }
+    if (!saved) {
+      const bare = { ...project, history: [], lastChanges: [], turns: [], steps: [] };
+      saved = store.set("coder", bare, true);
+      if (saved) Object.assign(project, bare);
+    }
+    if (!saved) toast(t("storage_full"), "bad");
     bus.emit("coder");
+    return saved;
   },
 };
 

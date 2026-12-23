@@ -1096,10 +1096,18 @@ function notice(text, kind = "info", options = {}) {
     activeNoticeId = item.id;
     deferredNoticeId = item.id;
   }
-  // Retain every unread notice while storage permits; trim only older read
-  // history. If device storage is full, store.set reports that explicitly.
+  // Retain unread notices while storage permits; trim older read history
+  // and cap the total (audit P2-12: unread was unbounded). Oldest
+  // informational unread go first; result/message notices are kept longest.
   let readKept = 0;
-  const keep = list.filter((entry) => entry.unread || readKept++ < 30);
+  let keep = list.filter((entry) => entry.unread || readKept++ < 30);
+  if (keep.length > 250) {
+    const droppable = keep.filter((entry) => entry.id !== item.id && entry.unread &&
+      !entry.resultId && !entry.messageId && !entry.job).reverse();
+    const drop = new Set(droppable.slice(0, keep.length - 250).map((entry) => entry.id));
+    keep = keep.filter((entry) => !drop.has(entry.id));
+    if (keep.length > 250) keep = keep.slice(0, 250);
+  }
   const stored = store.set("notices", keep);
   if (stored && code) store.set("noticeCodes", [...seen, code].slice(-256));
   bus.emit("notices");
@@ -2726,8 +2734,19 @@ function messages(space, settled = true) {
 }
 
 function saveMessages(space, list) {
-  store.set("chat." + space, list.slice(-80));
+  // Critical caller: never lose the newest messages silently. Trim older
+  // history progressively until the record fits the storage budget/quota;
+  // store.set already toasts if even the smallest slice cannot be saved.
+  let keep = list.slice(-80);
+  while (keep.length > 5 && JSON.stringify(keep).length > 400000) keep = keep.slice(Math.ceil(keep.length / 2));
+  let saved = store.set("chat." + space, keep, true);
+  while (!saved && keep.length > 5) {
+    keep = keep.slice(Math.ceil(keep.length / 2));
+    saved = store.set("chat." + space, keep, true);
+  }
+  if (!saved) toast(t("storage_full"), "bad");
   bus.emit("chat:" + space);
+  return saved;
 }
 
 const attachments = new Map(); // message time -> attachment, kept in memory for retries only
@@ -4808,6 +4827,8 @@ VIEWS.settings = {
         h("button", { class: "list-row", onclick: () => hello(true) }, icon("refresh"), h("span", { class: "grow" }, t("sync")), icon("next")))),
       foldSection(t("sync_title"), h("div", { class: "card" }, syncTools())),
       foldSection(t("set_data"), h("div", { class: "card list" },
+        h("p", { class: "muted small" }, t("storage_usage", {
+          used: fmtSize(store.usage(true) * 2), budget: fmtSize(store.BUDGET * 2) })),
         wipe(t("wipe_chats"), () => clearKeys("chat.")),
         wipe(t("wipe_images"), () => { imageFailureMemory.length = 0; store.del("img.errors"); store.del("img.delivery"); }),
         wipe(t("wipe_history"), () => { store.set("visited", []); store.set("recent", []); store.set("notices", []); store.del(RESULT_CACHE_KEY); store.del("tr.result"); store.del("tool.last"); store.del("img.errors"); imageFailureMemory.length = 0; memo.clear(); resultMemoTimes.clear(); resultMemoErrors.clear(); bus.emit("notices"); }),

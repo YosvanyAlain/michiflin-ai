@@ -98,3 +98,43 @@ def test_legacy_pending_copy_and_intent_hash_purged_on_read(engine):
         assert "viejo" not in stored and "abc123" not in stored
         assert "abc123" not in intents
         assert errors == []
+
+
+# --- P2-12: global storage budget ------------------------------------------
+
+def test_storage_budget_prunes_disposable_and_protects_critical():
+    assert "BUDGET: 4500000" in CORE
+    assert "_pruneDisposable" in CORE and '"resultCache"' in CORE
+    assert "_critical(key)" in CORE
+    for key in ("pending", "notices", "coder", "img.pending"):
+        assert f'"{key}"' in CORE
+    assert 'key.startsWith("chat.")' in CORE
+    # Failure toasts are throttled so drafts cannot spam on every keystroke.
+    assert "_toastAt" in CORE
+    app = read("app.js")
+    assert "keep.length > 250" in app  # unread notices capped
+    assert "storage_usage" in app
+    for lang in ("es", "en"):
+        table = read(f"i18n/{lang}.js")
+        for key in ("storage_budget", "storage_near_full", "storage_usage"):
+            assert re.search(rf"^\s+{key}:", table, re.M), (lang, key)
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_storage_budget_refuses_noncritical_and_prunes_cache(engine):
+    from tests.test_webxdc_browser import browser_fixture
+    with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
+        page.wait_for_function("cache.at>0&&!syncing&&Object.keys(bridge.pending()).length===0")
+        page.locator("#splash").wait_for(state="detached", timeout=8000)
+        result = page.evaluate("""()=>{store.set('resultCache',{blob:'x'.repeat(200000)});
+          store.BUDGET=store.usage(true)+1000;
+          const savedAfterPrune=store.set('recent',[{q:'y'.repeat(5000)}]);
+          const pruned=localStorage.getItem('mf.resultCache')===null;
+          store.BUDGET=store.usage(true)+10;
+          const refused=store.set('visited',[{url:'z'.repeat(5000)}]);
+          const critical=store.set('notices',store.get('notices',[]));
+          return {savedAfterPrune,pruned,refused,critical};}""")
+        assert result["savedAfterPrune"] and result["pruned"]
+        assert result["refused"] is False and result["critical"]
+        assert page.get_by_text("Almacenamiento local casi lleno", exact=False).count() >= 1
+        assert errors == []
