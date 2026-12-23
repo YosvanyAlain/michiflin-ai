@@ -21,11 +21,21 @@ I18N_FILES = ("i18n/es.js", "i18n/en.js", "i18n/index.js")
 
 def _app_js_files() -> list[Path]:
     files = sorted(APP.glob("*.js"))
-    for sub in ("i18n", "components", "views"):
+    for sub in ("i18n", "components", "views", "vendor/noble"):
         d = APP / sub
         if d.is_dir():
             files.extend(sorted(d.glob("*.js")))
     return files
+
+
+def _client_code() -> str:
+    """Every shipped client script except the dictionaries themselves.
+
+    The vendor bundle is excluded here (its minified helpers contain
+    t("...") lookalikes); it only contributes thrown error codes below.
+    """
+    files = [p for p in _app_js_files() if "i18n" not in p.parts and "vendor" not in p.parts]
+    return "\n".join(p.read_text() for p in files) + "\n" + (APP / "index.html").read_text()
 
 
 def dictionaries() -> dict:
@@ -72,11 +82,47 @@ class Translations(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.i18n = dictionaries()
-        cls.code = "\n".join((APP / name).read_text() for name in (
-            "app.js", "core.js", "coder.js", "live.js", "filekit.js",
-            "components/changelog.js", "components/onboarding.js",
-            "views/help.js", "views/community.js",
-        ))
+        cls.code = _client_code()
+
+    def _dynamic_keys(self) -> set:
+        """Keys built at runtime, derived from their real source lists.
+
+        act_<command> and kit_err_<code> sit behind has() guards with a
+        fallback label, so not every command/code needs a key; they are
+        still legitimate uses for the orphan check. The rest are rendered
+        unconditionally and must exist (test_dynamic_keys_exist).
+        """
+        from michiflin import ai, commands, miniapp, queue
+
+        app = (APP / "app.js").read_text()
+        core = (APP / "core.js").read_text()
+        help_js = (APP / "views/help.js").read_text()
+        coder = (APP / "coder.js").read_text()
+        vendor = (APP / "vendor/noble/filekit-crypto.js").read_text()
+        tabs = re.findall(r'\{ id: "(\w+)", icon:', app)
+        engines = json.loads(re.search(r"const ENGINES = (\[[^\]]+\])", app).group(1))
+        styles = re.findall(r'"(\w+)"', re.search(
+            r"VISUAL_STYLES = Object\.freeze\(\[(.*?)\]\)", core, re.S).group(1))
+        helps = re.findall(r'\["(\w+)", "\w+"\]',
+                           re.search(r"HELP_TOPICS = (\[.*?\]);", help_js, re.S).group(1))
+        kinds = set(re.findall(r'"(added|changed|removed)"', coder))
+        quota = set(re.findall(r'quotaChip\("(\w+)"\)', app))
+        # FileKit error codes thrown locally (server errors arrive already
+        # localized); message() maps them through kit_err_<code>.
+        throws = set(re.findall(r"""throw (?:new )?Error\(["']([A-Za-z][A-Za-z0-9_]*)["']\)""",
+                                self.code + vendor))
+        required = {f"tab_{name}" for name in tabs}
+        required |= {f"engine_{name}" for name in engines}
+        required |= {f"style_{name}" for name in styles}
+        required |= {f"help_{name}_{part}" for name in helps for part in "tb"}
+        required |= {f"status_{name}" for name in queue.STATUS_LABELS}
+        required |= {f"op_{name}" for name in miniapp.OPS}
+        required |= {f"role_{name}" for name in ai.ROLES}
+        required |= {f"coder_{name}" for name in kinds}
+        required |= {f"quota_{part}_{name}" for name in quota for part in ("left", "none")}
+        guarded = {f"act_{name}" for name in commands.COMMANDS}
+        guarded |= {f"kit_err_{name}" for name in throws} | {"kit_err_QuotaExceededError"}
+        return required, guarded
 
     def test_same_keys(self):
         self.assertEqual(set(self.i18n["es"]) ^ set(self.i18n["en"]), set())
@@ -96,21 +142,26 @@ class Translations(unittest.TestCase):
             self.assertEqual(set(re.findall(r"\{(\w+)\}", text)), set(re.findall(r"\{(\w+)\}", self.i18n["en"][key])), key)
 
     def test_literal_keys_exist(self):
-        used = set(re.findall(r'\bt\("([a-z0-9_]+)"\s*[,)]', self.code))
-        used |= {key for key in re.findall(r'"((?:tile|topic|util|sugg|greet|intro)_[a-z0-9_]+)"', self.code)}
+        # Both quote styles, in every client file (books, utilities,
+        # notifications, boot loaders included).
+        used = set(re.findall(r"""\bt\(["']([a-z0-9_]+)["']\s*[,)]""", self.code))
+        used |= {key for key in re.findall(
+            r"""["']((?:tile|topic|util|sugg|greet|intro)_[a-z0-9_]+)["']""", self.code)}
         self.assertEqual(sorted(used - set(self.i18n["en"])), [])
 
     def test_dynamic_keys_exist(self):
-        from michiflin import ai, miniapp, queue
+        required, _guarded = self._dynamic_keys()
+        self.assertEqual(sorted(required - set(self.i18n["en"])), [])
 
-        tabs = re.findall(r'\{ id: "(\w+)", icon:', self.code)
-        engines = json.loads(re.search(r"const ENGINES = (\[[^\]]+\])", self.code).group(1))
-        helps = re.findall(r'\["(\w+)", "\w+"\]', re.search(r"(?:const HELP|var HELP_TOPICS) = (\[.*?\]);", self.code).group(1))
-        expected = {f"tab_{name}" for name in tabs} | {f"engine_{name}" for name in engines}
-        expected |= {f"help_{name}_{part}" for name in helps for part in "tb"}
-        expected |= {f"status_{name}" for name in queue.STATUS_LABELS} | {f"op_{name}" for name in miniapp.OPS}
-        expected |= {f"role_{name}" for name in ai.ROLES}
-        self.assertEqual(sorted(expected - set(self.i18n["en"])), [])
+    def test_no_orphan_keys(self):
+        """Every dictionary key is reachable: quoted literally somewhere in
+        the client or produced by a dynamic family above. Dead keys are
+        parsed on every startup in both languages, so prune them instead
+        of letting the dictionaries grow by accretion (audit P3-13)."""
+        required, guarded = self._dynamic_keys()
+        quoted = set(re.findall(r"""["']([a-z][a-z0-9_]*)["']""", self.code))
+        used = (quoted & set(self.i18n["en"])) | required | guarded
+        self.assertEqual(sorted(set(self.i18n["en"]) - used), [])
 
     def test_no_emoji_in_app(self):
         pictographic = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
