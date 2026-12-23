@@ -4481,3 +4481,26 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
 .accent-row > button { flex-direction: row; align-items: center; padding: 8px 13px 8px 9px; border-radius: 999px; }
 .accent-dot { flex: none; width: 20px; height: 20px; border-radius: 50%;
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--surface) 55%, transparent), 0 1px 4px rgba(10, 18, 20, .25); }
+
+/* Generated book covers: cloth gradient, spine shading, gilt frame and a
+   serif initial. Pure CSS/text, deterministic per book, zero network. */
+.book-cover-art { position: relative; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 5px; padding: 10px 7px; text-align: center; overflow: hidden;
+  border-radius: 4px 9px 9px 4px;
+  box-shadow: inset 4px 0 7px rgba(0, 0, 0, .35), inset 0 1px rgba(255, 255, 255, .18), 0 5px 13px rgba(12, 20, 18, .2); }
+.book-cover-art::before { content: ""; position: absolute; inset: 0; opacity: .5; }
+.book-cover-art[data-pattern="0"]::before { background: repeating-linear-gradient(0deg, rgba(255,255,255,.07) 0 1px, transparent 1px 9px); }
+.book-cover-art[data-pattern="1"]::before { background: radial-gradient(circle at 80% 16%, rgba(255,255,255,.34), transparent 42%); }
+.book-cover-art[data-pattern="2"]::before { background: repeating-linear-gradient(45deg, rgba(255,255,255,.06) 0 2px, transparent 2px 11px); }
+.book-cover-art[data-pattern="3"]::before { background: radial-gradient(circle at 50% 118%, rgba(255,255,255,.22), transparent 55%); }
+.book-cover-art::after { content: ""; position: absolute; inset: 5px 5px 5px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 42%, transparent); border-radius: 3px 6px 6px 3px; pointer-events: none; }
+.book-cover-author, .book-cover-meta { position: relative; z-index: 1; max-width: 100%;
+  font-size: 8.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .92; }
+.book-cover-initial { position: relative; z-index: 1; font-family: Georgia, "Times New Roman", serif;
+  font-size: 36px; font-weight: 600; line-height: 1; text-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.book-cover-rule { position: relative; z-index: 1; width: 26px; height: 1px;
+  background: color-mix(in srgb, currentColor 65%, transparent); }
+.book-cover-meta { letter-spacing: .08em; opacity: .8; }
+@media (max-width: 350px) { .book-cover-initial { font-size: 29px; } }

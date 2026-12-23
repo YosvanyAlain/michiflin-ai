@@ -157,6 +157,41 @@ window.BookShelf = (() => {
   const leave = () => {
     revision++;
   };
+
+  // Generated covers: catalogue results carry no artwork, and fetching
+  // cover images would break the offline/no-network rule. A deterministic
+  // hash of title+authors picks a cloth palette and pattern, so the same
+  // book wears the same cover in results and in "My library".
+  const COVER_CLOTHS = [
+    ["#123c33", "#1d5c4d", "#e9f5ee"], ["#3b2340", "#5b3560", "#f3e8f7"],
+    ["#5c2e1e", "#8a4a2b", "#fbeee2"], ["#1d3557", "#2e5987", "#e8f1fb"],
+    ["#5f1f2e", "#8c2f45", "#fbe9ee"], ["#274156", "#3d6a8a", "#e6f2f8"],
+    ["#4a3a14", "#77601f", "#f7efda"], ["#173f35", "#146356", "#e2f4ef"],
+    ["#33272e", "#57414e", "#f4e9ef"], ["#243b2a", "#3d6146", "#eaf4ec"],
+  ];
+  function coverArt(book, meta) {
+    const authors = Array.isArray(book.authors) ? book.authors : [];
+    const seed = `${book.title || ""}|${authors.join(",")}`.toLowerCase();
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < seed.length; i++) {
+      hash ^= seed.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    const [deep, light, ink] = COVER_CLOTHS[hash % COVER_CLOTHS.length];
+    const initial = (String(book.title || "").match(/[\p{L}\p{N}]/u) || ["§"])[0]
+      .toLocaleUpperCase();
+    const surname = authors.length
+      ? String(authors[0]).trim().split(/\s+/).pop().toLocaleUpperCase() : "";
+    return h("span", {
+        class: "book-cover book-cover-art", "aria-hidden": "true",
+        "data-pattern": String((hash >> 4) % 4),
+        style: `background:linear-gradient(150deg, ${light}, ${deep} 78%);color:${ink}`,
+      },
+      surname ? h("span", { class: "book-cover-author" }, surname) : null,
+      h("span", { class: "book-cover-initial" }, initial),
+      h("span", { class: "book-cover-rule" }),
+      meta ? h("span", { class: "book-cover-meta" }, meta) : null);
+  }
   function mount(main) {
     const es = lang() !== "en",
       say = (a, b) => (es ? a : b);
@@ -337,7 +372,7 @@ window.BookShelf = (() => {
         h(
           "article",
           { class: "card book-card" },
-          h("span", { class: "book-cover" }, icon("book")),
+          coverArt(book, [book.source, book.year].filter(Boolean).join(" · ")),
           h(
             "div",
             { class: "book-card-info" },
@@ -444,6 +479,7 @@ window.BookShelf = (() => {
             h(
               "article",
               { class: "card book-card" },
+              coverArt(book, (book.original_format || "").toUpperCase()),
               h(
                 "div",
                 { class: "book-card-info" },
@@ -462,6 +498,7 @@ window.BookShelf = (() => {
                       class: "btn primary small",
                       onclick: () => exportBook(book).catch(report),
                     },
+                    icon("downloads"),
                     say("Exportar archivo", "Export file"),
                   ),
                   h(
@@ -480,6 +517,7 @@ window.BookShelf = (() => {
                           removeBook(book.id).then(refreshSaved).catch(report);
                       },
                     },
+                    icon("trash"),
                     say("Eliminar", "Remove"),
                   ),
                 ),

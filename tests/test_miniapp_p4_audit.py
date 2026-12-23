@@ -89,3 +89,34 @@ def test_appearance_picker_is_visual_radiogroup():
     assert '"aria-checked"' in app
     # The blind selects are gone.
     assert "select(prefs.style" not in app and "select(prefs.accent" not in app
+
+
+def _luminance(hex_colour):
+    channels = [int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+              for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def test_books_have_generated_deterministic_covers():
+    """Catalogue and library used a generic icon (library had no cover box
+    at all). Covers are now generated locally from a title+authors hash:
+    same book, same cover, no network, legible ink on every cloth."""
+    books = read("books.js")
+    assert len(re.findall(r"(?<!function )coverArt\(book,", books)) == 2  # results + library
+    assert 'icon("book")' not in books
+    assert "0x811c9dc5" in books and "0x01000193" in books  # FNV-1a seed
+    cover = re.search(r"function coverArt\(.*?\n  \}\n", books, re.S).group(0)
+    assert "http" not in cover and '"img"' not in cover and "fetch" not in cover
+    assert '"aria-hidden": "true"' in cover  # title/author sit beside it
+    cloths = re.findall(r'\["(#[0-9a-f]+)", "(#[0-9a-f]+)", "(#[0-9a-f]+)"\]',
+                        re.search(r"COVER_CLOTHS = \[(.*?)\];", books, re.S).group(1))
+    assert len(cloths) >= 8
+    for deep, light, ink in cloths:
+        for ground in (deep, light):
+            ratio = ((max(_luminance(ink), _luminance(ground)) + 0.05)
+                     / (min(_luminance(ink), _luminance(ground)) + 0.05))
+            assert ratio >= 4.5, (ground, ink, ratio)
+    css = read("app.css")
+    for pattern in range(4):
+        assert f'.book-cover-art[data-pattern="{pattern}"]' in css
