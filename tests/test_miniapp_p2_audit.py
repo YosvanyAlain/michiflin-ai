@@ -138,3 +138,62 @@ def test_storage_budget_refuses_noncritical_and_prunes_cache(engine):
         assert result["refused"] is False and result["critical"]
         assert page.get_by_text("Almacenamiento local casi lleno", exact=False).count() >= 1
         assert errors == []
+
+
+# --- P2-10: CSP without unsafe-inline for scripts --------------------------
+
+def test_csp_scripts_self_only_and_boot_external():
+    html = read("index.html")
+    meta = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html).group(1)
+    directives = {part.split()[0]: part.split()[1:] for part in meta.split(";") if part.split()}
+    assert directives["script-src"] == ["'self'"]
+    assert "<script>" not in html  # no inline script blocks at all
+    assert not re.search(r"\son\w+=", html)  # no inline event handlers
+    for name in ("boot-theme.js", "boot-recovery.js", "boot-paint.js", "boot-lang.js"):
+        assert f'<script src="{name}"></script>' in html
+        assert (APP / name).exists()
+    miniapp = (ROOT / "michiflin" / "miniapp.py").read_text()
+    for name in ("boot-theme.js", "boot-recovery.js", "boot-paint.js", "boot-lang.js"):
+        assert f'"{name}"' in miniapp  # shipped in the package
+
+
+def test_boot_with_production_csp_and_inline_injection_blocked():
+    """Serve the real document (CSP intact) with an external webxdc stub."""
+    import functools
+    import http.server
+    import shutil
+    import tempfile
+    import threading
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        pytest.skip("playwright is not installed")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        shutil.copytree(APP, root, dirs_exist_ok=True)
+        (root / "webxdc.js").write_text(
+            "window.webxdc={selfAddr:'a@example.org',selfName:'A',"
+            "sendUpdateInterval:1000,sendUpdateMaxSize:128000,"
+            "setUpdateListener(){},sendUpdate(){}};")
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        errors = []
+        try:
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(args=["--no-sandbox"])
+                page = browser.new_page()
+                page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+                page.goto(f"http://127.0.0.1:{server.server_address[1]}/index.html")
+                page.wait_for_function("window.__michiflinBootReady===true", timeout=10000)
+                page.evaluate("""()=>{const s=document.createElement('script');
+                  s.textContent='window.__inlineRan=true';document.head.appendChild(s);
+                  const d=document.createElement('div');
+                  d.setAttribute('onclick','window.__inlineRan=true');d.click();}""")
+                page.wait_for_timeout(300)
+                assert page.evaluate("window.__inlineRan") is None
+                browser.close()
+        finally:
+            server.shutdown()
+        assert not [e for e in errors if "Content Security Policy" in e and "boot" in e], errors

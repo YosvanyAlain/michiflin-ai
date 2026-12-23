@@ -127,10 +127,11 @@ def test_document_csp_covers_own_resources_only():
         if tokens:
             directives[tokens[0]] = tokens[1:]
     assert directives["default-src"] == ["'none'"]
-    # Inline boot/recovery scripts and styles exist, so unsafe-inline stays
-    # until they move to files; no eval, no external origin anywhere.
-    assert "<script>\n(function()" in html and "<style>" in html
-    assert directives["script-src"] == ["'self'", "'unsafe-inline'"]
+    # Boot/recovery/language loaders are external files (audit P2-10), so
+    # script-src needs no unsafe-inline; the boot <style> and style
+    # attributes still do. No eval, no external origin anywhere.
+    assert "<script>" not in html and "<style>" in html
+    assert directives["script-src"] == ["'self'"]
     assert directives["style-src"] == ["'self'", "'unsafe-inline'"]
     assert "'unsafe-eval'" not in meta.group(1)
     # The Playwright harness evaluates strings and spawns the archive
@@ -198,10 +199,11 @@ LAZY_SCRIPTS = ("qr.js", "filekit-path.js", "vendor/noble/filekit-crypto.js",
 def test_initial_parse_defers_unused_modules():
     html = read("index.html")
     loaded = re.findall(r'<script[^>]*src="([^"]+)"', html)
-    # Only the shell parses up front, in order, deferred.
-    assert loaded == ["webxdc.js", "i18n/index.js", "core.js", "app.js",
-                      "notifications.js"], loaded
-    assert html.count("<script defer src=") == len(loaded)
+    # Boot loaders (classic, in document order) plus the deferred shell.
+    assert loaded == ["boot-theme.js", "boot-recovery.js", "boot-paint.js",
+                      "boot-lang.js", "webxdc.js", "i18n/index.js", "core.js",
+                      "app.js", "notifications.js"], loaded
+    assert html.count("<script defer src=") == 5
     for src in LAZY_SCRIPTS:
         assert f'<script defer src="{src}"' not in html
         assert (APP / src).exists(), src  # still shipped for on-demand load
@@ -227,7 +229,7 @@ def test_initial_parse_defers_unused_modules():
 
 def test_single_language_loading_and_fallback():
     html = read("index.html")
-    assert 'node.src = "i18n/" + lang + ".js";' in html
+    assert 'node.src = "i18n/" + lang + ".js";' in read("boot-lang.js")
     assert '<script defer src="i18n/es.js">' not in html
     assert '<script defer src="i18n/en.js">' not in html
     core = read("core.js")
@@ -295,8 +297,8 @@ def test_boot_language_race_cannot_render_raw_keys():
     # The dynamically inserted dictionary script marks itself loaded and is
     # tracked as lazy, so ensureScript waits for execution instead of
     # treating the mere tag as proof and rendering raw i18n keys.
-    assert 'node.dataset.lazySrc = node.src' in html
-    assert 'node.dataset.loaded = "1"' in html
+    assert 'node.dataset.lazySrc = node.src' in read("boot-lang.js")
+    assert 'node.dataset.loaded = "1"' in read("boot-lang.js")
     assert "existing.dataset.loaded" in core
     assert "typeof I18N_ES" in core and "typeof I18N_EN" in core
 

@@ -44,6 +44,7 @@ APP_DIR = Path(__file__).resolve().parent.parent / "webxdc"
 # app_package.entries() provides the actual current package names and inputs.
 APP_FILES = (
     "index.html", "manifest.toml", "icon.png", "avatar.png",
+    "boot-theme.js", "boot-recovery.js", "boot-paint.js", "boot-lang.js",
     "app.css", "styles/wave7.css", "styles/community.css",
     "i18n/es.js", "i18n/en.js", "i18n/index.js",
     "core.js", "qr.js", "brands.js",

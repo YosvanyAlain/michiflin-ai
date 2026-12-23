@@ -2,13 +2,17 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<!-- Offline document CSP. 'unsafe-inline' is still required by the boot and
-     startup-recovery inline scripts/styles; everything else is same-package
-     ('self'), data:/blob: media (reader images, previews, attachments), and
-     the Coder srcdoc preview frame. connect-src 'self' (not 'none') keeps
+<!-- Offline document CSP (audit P2-10). Scripts are same-package files
+     only: the boot/theme/recovery/language loaders live in boot-*.js, so
+     script-src needs no 'unsafe-inline' and an injected inline script or
+     event handler cannot run. style-src keeps 'unsafe-inline' for the
+     boot style block and style attributes set through h(); style injection
+     cannot execute script. Everything else is same-package ('self'),
+     data:/blob: media (reader images, previews, attachments), and the
+     Coder srcdoc preview frame. connect-src 'self' (not 'none') keeps
      host webxdc.js bridge variants working; no external origin is allowed.
      Needs validation in the three WebXDC clients (browser suites). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob: data:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob: data:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <title>Michiflin AI</title>
@@ -30,41 +34,11 @@ html[data-boot-theme="dark"] #boot-mark .boot-track{background:rgba(122,238,218,
 @keyframes boot-glide{from{transform:translateX(0)}to{transform:translateX(52px)}}
 @media(prefers-reduced-motion:reduce){#boot-mark .boot-track:after{animation:none;width:100%}}
 </style>
-<script>
-(function(){
-  var theme="system";
-  try{theme=JSON.parse(localStorage.getItem("mf.prefs")||"{}").theme||"system";}catch(_){}
-  var dark=theme==="dark"||(theme==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.setAttribute("data-boot-theme",dark?"dark":"light");
-})();
-</script>
+<script src="boot-theme.js"></script>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="styles/wave7.css">
 <link rel="stylesheet" href="styles/community.css">
-<script>
-// Independent, ES5 recovery: also works when a later script cannot be parsed.
-(function () {
-  function report() {
-    if (window.__michiflinBootReady) return;
-    var node = document.getElementById("startup-recovery");
-    if (!node) return;
-    var language = (navigator.language || "en").toLowerCase();
-    try { var pref = JSON.parse(localStorage.getItem("mf.prefs") || "{}");
-      if (pref && (pref.lang === "es" || pref.lang === "en")) language = pref.lang;
-    } catch (_) {}
-    var es = language.indexOf("es") === 0;
-    node.querySelector("h2").textContent = es ? "No se pudo iniciar la miniapp" : "The miniapp could not start";
-    node.querySelector("p").textContent = es ? "Tus datos se conservaron. Cierra esta vista y escribe /app en el chat privado para pedir una copia nueva. Si sigue igual, actualiza Android System WebView y Delta Chat. Código: inicio-local." : "Your data was kept. Close this view and type /app in the private chat for a fresh copy. If this continues, update your system WebView and Delta Chat. Code: local-startup.";
-    node.hidden = false;
-    var boot = document.getElementById("boot-mark"); if (boot) boot.remove();
-    var app=document.getElementById("app");if(app)app.inert=false;
-  }
-  window.addEventListener("load", function () { setTimeout(report, 1500); });
-  // A blocked messenger script can prevent the load event indefinitely.
-  // This independent watchdog still offers local recovery without mail I/O.
-  setTimeout(report, 8000);
-})();
-</script>
+<script src="boot-recovery.js"></script>
 </head>
 <body>
 <div id="boot-mark" class="boot-splash" aria-label="Michiflin AI" role="status">
@@ -81,9 +55,7 @@ html[data-boot-theme="dark"] #boot-mark .boot-track{background:rgba(122,238,218,
   <span class="boot-title">Michiflin AI</span>
   <span class="boot-track" aria-hidden="true"></span>
 </div>
-<script>
-requestAnimationFrame(function(){window.__michiflinPaintStart=Date.now();});
-</script>
+<script src="boot-paint.js"></script>
 <div id="app" class="shell" inert>
   <nav id="rail" class="rail"></nav>
   <div class="stage">
@@ -103,33 +75,7 @@ requestAnimationFrame(function(){window.__michiflinPaintStart=Date.now();});
 </div>
 <div id="sheet" class="sheet" hidden></div>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
-<script>
-/* Load only the resolved language (~75-80 KB of parse saved). The other
-   dictionary loads on demand from Settings via ensureLanguage(). Deferred
-   scripts below keep their order; boot() also waits for the dictionary, so
-   a slow language file can never race the first render. */
-(function () {
-  var lang = "en";
-  try {
-    var pref = JSON.parse(localStorage.getItem("mf.prefs") || "{}");
-    if (pref.lang === "es" || pref.lang === "en") lang = pref.lang;
-    else {
-      var tags = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
-      for (var i = 0; i < tags.length; i++) {
-        var primary = String(tags[i] || "").toLowerCase().replace("_", "-").split("-")[0];
-        if (primary === "es" || primary === "spa") { lang = "es"; break; }
-        if (primary === "en" || primary === "eng") break;
-      }
-    }
-  } catch (_) {}
-  var node = document.createElement("script");
-  node.src = "i18n/" + lang + ".js";
-  node.dataset.lazySrc = node.src;
-  node.onload = function () { node.dataset.loaded = "1"; };
-  node.async = false;
-  document.head.appendChild(node);
-})();
-</script>
+<script src="boot-lang.js"></script>
 <script defer src="webxdc.js"></script>
 <script defer src="i18n/index.js"></script>
 <script defer src="core.js"></script>
