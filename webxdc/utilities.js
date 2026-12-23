@@ -101,7 +101,11 @@ window.LocalUtilities = {
     const input = h("textarea", { class: "input", rows: 3, maxlength: 100000, placeholder: key === "json" ? '{"clave": "valor"}' : t(hint), "aria-label": t(hint) });
     const swatch = key === "color" ? h("div", { class: "color-swatch", hidden: true }) : null;
     const qrPreview = key === "qr" ? h("div", { class: "util-qr-box", hidden: true }) : null;
-    const result = h("pre", { class: "local-tool-result", tabindex: "0" });
+    const result = h("pre", { class: "local-tool-result", tabindex: "0", id: "util-result" });
+    // Real visible labels (audit P3-20): a placeholder vanishes while
+    // typing and is not a reliable accessible name.
+    const labelled = (text, node) => h("label", { class: "util-field" },
+      h("span", { class: "util-field-label" }, text), node);
     const extraControls = [];
     let lastSvg = "";
 
@@ -112,7 +116,7 @@ window.LocalUtilities = {
         ["auto", msg("Auto", "Auto")],
         ["encode", msg("Codificar", "Encode")],
         ["decode", msg("Decodificar", "Decode")],
-      ], (v) => { b64Mode = v; }));
+      ], (v) => { b64Mode = v; }, msg("Modo Base64", "Base64 mode")));
     }
 
     let jsonMode = "pretty";
@@ -120,7 +124,7 @@ window.LocalUtilities = {
       extraControls.push(segmented("pretty", [
         ["pretty", msg("Formatear", "Format")],
         ["minify", msg("Minificar", "Minify")],
-      ], (v) => { jsonMode = v; if (input.value.trim()) run.click(); }));
+      ], (v) => { jsonMode = v; if (input.value.trim()) run.click(); }, msg("Modo JSON", "JSON mode")));
     }
 
     let hashAlgo = "SHA-256";
@@ -129,7 +133,7 @@ window.LocalUtilities = {
       extraControls.push(segmented("SHA-256", [
         ["SHA-256", "SHA-256"],
         ["SHA-512", "SHA-512"],
-      ], (v) => { hashAlgo = v; if (input.value) run.click(); }));
+      ], (v) => { hashAlgo = v; if (input.value) run.click(); }, msg("Algoritmo", "Algorithm")));
       hashVerify = h("input", { class: "input", type: "text", autocomplete: "off", spellcheck: "false",
         placeholder: msg("Opcional: pega la huella esperada para comparar", "Optional: paste expected hash to compare") });
     }
@@ -139,7 +143,7 @@ window.LocalUtilities = {
       const symBtn = h("button", { class: "chip on", type: "button", onclick: () => {
         pwSymbols = !pwSymbols; symBtn.classList.toggle("on", pwSymbols); run.click();
       } }, msg("Símbolos (!@#$)", "Symbols (!@#$)"));
-      const lenBar = segmented("20", [["12", "12"], ["16", "16"], ["20", "20"], ["32", "32"]], (v) => { pwLen = Number(v); run.click(); });
+      const lenBar = segmented("20", [["12", "12"], ["16", "16"], ["20", "20"], ["32", "32"]], (v) => { pwLen = Number(v); run.click(); }, msg("Longitud", "Length"));
       extraControls.push(h("div", { class: "row wrap util-opts" }, lenBar, symBtn));
     }
 
@@ -169,9 +173,13 @@ window.LocalUtilities = {
     if (key === "qr") {
       qrSsid = h("input", { class: "input", type: "text", maxlength: "64", placeholder: msg("Nombre de la red Wi-Fi (SSID)", "Wi-Fi network name (SSID)") });
       qrPass = h("input", { class: "input", type: "text", maxlength: "128", placeholder: msg("Contraseña (vacío si es abierta)", "Password (empty if open)") });
-      const secBar = segmented("WPA", [["WPA", "WPA/WPA2"], ["WEP", "WEP"], ["nopass", msg("Abierta", "Open")]], (v) => { qrSec = v; });
-      const wifiWrap = h("div", { class: "stack", hidden: true }, qrSsid, qrPass, secBar);
-      qrPhone = h("input", { class: "input", type: "tel", maxlength: "32", placeholder: msg("Ej.: +5355551234", "E.g.: +5355551234"), hidden: true });
+      const secBar = segmented("WPA", [["WPA", "WPA/WPA2"], ["WEP", "WEP"], ["nopass", msg("Abierta", "Open")]], (v) => { qrSec = v; }, msg("Seguridad Wi-Fi", "Wi-Fi security"));
+      const wifiWrap = h("div", { class: "stack", hidden: true },
+        labelled(msg("Nombre de la red Wi-Fi (SSID)", "Wi-Fi network name (SSID)"), qrSsid),
+        labelled(msg("Contraseña (vacío si es abierta)", "Password (empty if open)"), qrPass), secBar);
+      qrPhone = h("input", { class: "input", type: "tel", maxlength: "32", placeholder: msg("Ej.: +5355551234", "E.g.: +5355551234") });
+      const qrPhoneField = labelled(msg("Teléfono", "Phone"), qrPhone);
+      qrPhoneField.hidden = true;
       extraControls.push(segmented("text", [
         ["text", msg("Texto / Enlace", "Text / Link")],
         ["wifi", "Wi-Fi"],
@@ -180,17 +188,17 @@ window.LocalUtilities = {
         qrMode = v;
         input.hidden = v !== "text";
         wifiWrap.hidden = v !== "wifi";
-        qrPhone.hidden = v !== "tel";
-      }), wifiWrap, qrPhone);
+        qrPhoneField.hidden = v !== "tel";
+      }, msg("Tipo de QR", "QR type")), wifiWrap, qrPhoneField);
       input.placeholder = msg("https://... o cualquier texto breve", "https://... or any short text");
     }
 
     let dataSize = null, dataUnit = "MB", dataSpeed = null, dataSpeedUnit = "KB";
     if (key === "data") {
       dataSize = h("input", { class: "input", type: "number", min: "0.01", step: "any", value: "50", placeholder: msg("Tamaño", "Size") });
-      const uSel = select("MB", [["KB", "KB"], ["MB", "MB"], ["GB", "GB"]], (v) => { dataUnit = v; run.click(); });
+      const uSel = select("MB", [["KB", "KB"], ["MB", "MB"], ["GB", "GB"]], (v) => { dataUnit = v; run.click(); }, msg("Unidad de tamaño", "Size unit"));
       dataSpeed = h("input", { class: "input", type: "number", min: "1", step: "any", value: "250", placeholder: msg("Velocidad", "Speed") });
-      const sSel = select("KB", [["KB", "KB/s"], ["MB", "MB/s"], ["Mbps", "Mbps"]], (v) => { dataSpeedUnit = v; run.click(); });
+      const sSel = select("KB", [["KB", "KB/s"], ["MB", "MB/s"], ["Mbps", "Mbps"]], (v) => { dataSpeedUnit = v; run.click(); }, msg("Unidad de velocidad", "Speed unit"));
       const presets = h("div", { class: "row wrap util-pills" },
         ...[
           [msg("2G/3G lento · 60 KB/s", "Slow 3G · 60 KB/s"), "60", "KB"],
@@ -201,8 +209,10 @@ window.LocalUtilities = {
           dataSpeed.value = sp; dataSpeedUnit = su; sSel.value = su; run.click();
         } }, label)));
       extraControls.push(
-        h("div", { class: "util-pair" }, dataSize, uSel),
-        h("div", { class: "util-pair" }, dataSpeed, sSel),
+        h("div", { class: "util-pair" }, labelled(msg("Tamaño", "Size"), dataSize),
+          labelled(msg("Unidad", "Unit"), uSel)),
+        h("div", { class: "util-pair" }, labelled(msg("Velocidad", "Speed"), dataSpeed),
+          labelled(msg("Unidad", "Unit"), sSel)),
         presets);
     }
 
@@ -211,26 +221,37 @@ window.LocalUtilities = {
       spAmount = h("input", { class: "input", type: "number", step: "any", value: "100", placeholder: msg("Monto (ej. 100)", "Amount (e.g. 100)") });
       spRate = h("input", { class: "input", type: "number", step: "any", placeholder: msg("Tu tasa propia (ej. 350)", "Your custom rate (e.g. 350)") });
       const rateWrap = h("div", { class: "stack" },
-        h("div", { class: "util-pair-eq" }, spAmount, spRate),
+        h("div", { class: "util-pair-eq" }, labelled(msg("Monto", "Amount"), spAmount),
+          labelled(msg("Tu tasa propia", "Your custom rate"), spRate)),
         h("div", { class: "row wrap util-pills" }, ...["10", "20", "50", "100", "500", "1000"].map((v) =>
           h("button", { class: "chip", type: "button", onclick: () => { spAmount.value = v; if (spRate.value) run.click(); } }, v))));
       spTotal = h("input", { class: "input", type: "number", step: "any", placeholder: msg("Total a pagar", "Total bill") });
       spPeople = h("input", { class: "input", type: "number", min: "1", step: "1", value: "2", placeholder: msg("Personas", "People") });
       spTip = h("input", { class: "input", type: "number", min: "0", step: "any", value: "0", placeholder: msg("Propina %", "Tip %") });
       const billWrap = h("div", { class: "stack", hidden: true },
-        spTotal,
-        h("div", { class: "util-pair-eq" }, spPeople, spTip),
+        labelled(msg("Total a pagar", "Total bill"), spTotal),
+        h("div", { class: "util-pair-eq" }, labelled(msg("Personas", "People"), spPeople),
+          labelled(msg("Propina %", "Tip %"), spTip)),
         h("div", { class: "row wrap util-pills" }, ...[0, 5, 10, 15].map((tp) =>
           h("button", { class: "chip", type: "button", onclick: () => { spTip.value = String(tp); if (spTotal.value) run.click(); } }, `${tp}%`))));
       extraControls.push(segmented("rate", [
         ["rate", msg("Cambio manual", "Custom rate")],
         ["bill", msg("Dividir cuenta", "Split bill")],
-      ], (v) => { splitMode = v; rateWrap.hidden = v !== "rate"; billWrap.hidden = v !== "bill"; }), rateWrap, billWrap);
+      ], (v) => { splitMode = v; rateWrap.hidden = v !== "rate"; billWrap.hidden = v !== "bill"; }, msg("Modo de cálculo", "Calculation mode")), rateWrap, billWrap);
     }
 
+    const utilFields = () => [input, hashVerify, qrSsid, qrPass, qrPhone,
+      dataSize, dataSpeed, spAmount, spRate, spTotal, spPeople, spTip]
+      .filter((node) => node && node.isConnected && !node.hidden && !node.closest("[hidden]"));
+    const clearFieldErrors = () => utilFields().forEach((node) => {
+      node.removeAttribute("aria-invalid");
+      node.removeAttribute("aria-describedby");
+    });
     const run = h("button", { class: "btn primary small", onclick: async () => {
       run.disabled = true;
       result.classList.remove("is-error");
+      result.removeAttribute("role");
+      clearFieldErrors();
       if (swatch) swatch.hidden = true;
       if (qrPreview) { qrPreview.hidden = true; qrPreview.replaceChildren(); }
       lastSvg = "";
@@ -504,7 +525,18 @@ window.LocalUtilities = {
         result.textContent = output;
       } catch (err) {
         result.classList.add("is-error");
+        result.setAttribute("role", "alert");
         result.textContent = (err && err.message && err.message.length > 6) ? err.message : t("util_input_error");
+        // Tie the message to the fields it complains about (audit P3-20);
+        // a generic system failure is not the reader's input fault.
+        if (err && err.message && err.message !== t("util_input_error")) {
+          const fields = utilFields();
+          fields.forEach((node) => {
+            node.setAttribute("aria-invalid", "true");
+            node.setAttribute("aria-describedby", "util-result");
+          });
+          if (fields[0]) fields[0].focus();
+        }
       } finally {
         run.disabled = false;
       }
@@ -529,7 +561,7 @@ window.LocalUtilities = {
         h("p", { class: "muted small" }, key === "json" ? msg("Valida, formatea o minifica JSON", "Validate, format or minify JSON") : t(hint)),
         ...extraControls,
         hideMainInput ? null : input,
-        hashVerify,
+        hashVerify ? labelled(msg("Huella esperada (opcional)", "Expected hash (optional)"), hashVerify) : null,
         run,
         qrPreview,
         swatch,

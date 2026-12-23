@@ -343,3 +343,8 @@
 .hg-pro .hg-message { position:relative; }
 
 .hg-compose:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Community photos open from a real button: keyboard and switch users
+   reach the lightbox, not only pointer users (audit P3-20). */
+.hg-image-open{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:10px}
+.hg-image-open:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}

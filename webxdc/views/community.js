@@ -132,7 +132,7 @@ window.CommunityApp = (() => {
       const load=btn(meta.available===false?say('Adjunto no disponible','Attachment unavailable'):meta.name,meta.kind==='image'?'image':meta.kind==='audio'?'audio':'file',async()=>{
         load.disabled=true;
         try{const item=await fetchAttachment(meta);if(!box.isConnected)return;
-          if(meta.kind==='image'){const image=h('img',{src:item.url,alt:meta.name,loading:'lazy'});image.addEventListener('click',()=>sheet(meta.name,h('div',{},h('img',{src:item.url,alt:meta.name,class:'hg-lightbox'}),btn(say('Guardar foto','Save photo'),'downloads',()=>saveFile(item.blob,meta.name),'btn ghost hg-text'))));fill(box,image);}
+          if(meta.kind==='image'){const open=()=>sheet(meta.name,h('div',{},h('img',{src:item.url,alt:meta.name,class:'hg-lightbox'}),btn(say('Guardar foto','Save photo'),'downloads',()=>saveFile(item.blob,meta.name),'btn ghost hg-text')));const image=h('button',{type:'button',class:'hg-image-open','aria-label':`${say('Ampliar foto','Enlarge photo')}: ${meta.name}`,onclick:open},h('img',{src:item.url,alt:'',loading:'lazy'}));fill(box,image);}
           else if(meta.kind==='audio')fill(box,h('audio',{src:item.url,controls:true,preload:'metadata'}),h('small',{class:'muted'},meta.name));
           else{const save=btn(say('Guardar archivo','Save file'),'downloads',()=>saveFile(item.blob,meta.name),'btn ghost hg-text');fill(box,h('small',{},meta.name),save);await saveFile(item.blob,meta.name);}
         }catch(e){toast(e.message||'Error','bad');load.disabled=false;}

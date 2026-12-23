@@ -4509,3 +4509,10 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
 .coder-actions { gap: 7px; }
 .coder-action { min-height: 44px; }
 .coder-action.danger { color: var(--danger-strong); }
+
+/* Utility fields: visible labels above the control; invalid state is
+   visible as well as announced (aria-invalid + describedby). */
+.util-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.util-field-label { font-size: 12px; font-weight: 650; color: var(--muted); }
+.util-pair, .util-pair-eq { align-items: end; }
+.input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }

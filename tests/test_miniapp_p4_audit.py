@@ -150,3 +150,35 @@ def test_coder_actions_have_visible_text():
         assert key in read("i18n/es.js") and key in read("i18n/en.js")
     assert '"aria-label": full' in coder
     assert '"danger"' in coder
+
+
+def test_community_image_is_keyboard_reachable():
+    """The photo itself was a click-only <img>; it is now a real button
+    with an enlarge label, so keyboard/switch users reach the lightbox."""
+    community = read("views/community.js")
+    assert "hg-image-open" in community
+    assert "Ampliar foto" in community and "Enlarge photo" in community
+    assert "image.addEventListener('click'" not in community
+    assert ".hg-image-open:focus-visible" in read("styles/community.css")
+
+
+def test_utility_inputs_have_real_labels_and_error_wiring():
+    """~10 utility inputs were placeholder-only. Each now sits in a
+    visible <label>, unit selects and segmented groups are named, and a
+    validation error marks fields aria-invalid + aria-describedby
+    pointing at the alert result."""
+    util = read("utilities.js")
+    assert util.count("labelled(msg(") >= 11
+    for field in ("qrSsid", "qrPass", "qrPhone", "dataSize", "dataSpeed",
+                  "spAmount", "spRate", "spTotal", "spPeople", "spTip", "hashVerify"):
+        assert f", {field})" in util, field  # wrapped by labelled(...)
+    assert 'id: "util-result"' in util
+    assert 'setAttribute("aria-invalid", "true")' in util
+    assert 'setAttribute("aria-describedby", "util-result")' in util
+    assert 'setAttribute("role", "alert")' in util
+    assert "clearFieldErrors" in util
+    # Segmented groups in utilities carry names now.
+    assert util.count('msg("Modo') >= 2 and "Tipo de QR" in util
+    css = read("app.css")
+    assert ".util-field-label" in css
+    assert '.input[aria-invalid="true"]' in css
