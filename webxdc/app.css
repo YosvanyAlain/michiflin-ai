@@ -313,6 +313,8 @@ small { font-size: 12.5px; }
   border: 0; border-radius: 12px; background: transparent; color: inherit; transition: background 0.2s, color 0.2s;
 }
 .icon-btn:hover { background: var(--surface-2); }
+/* Header actions are the most-tapped controls in the app: full 44px. */
+.top .icon-btn { width: 44px; height: 44px; }
 .icon-btn.tiny { width: 36px; height: 36px; border-radius: var(--r-sm); }
 .icon-btn.tiny .ic { width: 17px; height: 17px; }
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
@@ -342,7 +344,7 @@ select.input { padding-right: 8px; }
 
 .segmented { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--surface-2); overflow-x: auto; scrollbar-width: none; }
 .segmented button {
-  flex: 1; padding: 7px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted);
+  flex: 1; min-height: 44px; padding: 7px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted);
   font-size: 13px; font-weight: 650; white-space: nowrap; transition: background 0.2s, color 0.2s;
 }
 .segmented button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); }
@@ -370,6 +372,7 @@ select.input { padding-right: 8px; }
 .chip.subtle { background: transparent; color: var(--muted); }
 .chip.on { background: var(--accent); color: #fff; border-color: transparent; }
 .chip.big { padding: 10px 16px; font-size: 15px; }
+button.chip, a.chip { min-height: 44px; }
 button.chip { transition: transform 0.12s; }
 button.chip:active { transform: scale(0.96); }
 .tag { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--surface-2); color: var(--muted); }
@@ -996,7 +999,7 @@ details[open] > summary > .caret { transform: rotate(180deg); }
 .agent-mode ~ .chat-meta { position: static; }
 .agent-options { gap: 5px; min-width: 0; }
 .agent-mode .segmented { width: 100%; overflow: visible; }
-.agent-mode .segmented button { min-width: 0; white-space: normal; line-height: 1.2; min-height: 42px; }
+.agent-mode .segmented button { min-width: 0; white-space: normal; line-height: 1.2; min-height: 44px; }
 .chat-meta { gap: 5px; padding: 3px 0; }
 .chat-meta .chip { font-size: 12px; }
 .composer-wrap { z-index: 2; }
@@ -1184,7 +1187,7 @@ details[open] > summary > .caret { transform: rotate(180deg); }
 .kit-empty { margin: 0; padding: 24px 12px; text-align: center; color: var(--muted); }
 .kit-preview { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .kit-preview p { margin: 0; }
-.kit-editor { width: 100%; min-height: 190px; max-height: 50vh; padding: 12px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; outline-color: var(--accent); background: var(--surface-2); font: 14px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.kit-editor { width: 100%; min-height: 190px; max-height: 50vh; padding: 12px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; outline-color: var(--accent); background: var(--surface-2); font: 16px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .kit-media { width: 100%; max-height: 55vh; object-fit: contain; border-radius: 12px; background: #000; }
 .kit-preview audio { max-height: none; }
 @media (max-width: 380px) {
@@ -1905,7 +1908,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 /* Consistent control sizes across the miniapp */
 .btn.wide { width: 100%; justify-content: center; }
 .chip { min-height: 36px; padding: 4px 11px; font-size: 12.5px; }
-.chip.big { min-height: 40px; padding: 6px 12px; }
+.chip.big { min-height: 44px; padding: 6px 12px; }
 .tile { min-height: 86px; }
 .list-row { min-height: 48px; }
 .search-field .btn.primary { min-height: 42px; min-width: 42px; border-radius: 999px; padding: 0 14px; }
@@ -3206,7 +3209,7 @@ html[data-boot-theme="dark"] .boot-track {
   padding: 3px;
 }
 .setting:has(.segmented) .segmented button {
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 6px;
   font-size: 12.5px;
 }
@@ -3366,7 +3369,7 @@ html[data-boot-theme="dark"] .boot-track {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 16px;
   outline: none;
 }
 .model-filter-input::placeholder {
@@ -3993,7 +3996,7 @@ html[data-boot-theme="dark"] .boot-track {
 .video-actions .chip.action {
   flex: 1 1 auto;
   justify-content: center;
-  min-height: 30px;
+  min-height: 44px;
   padding: 4px 8px;
   font-size: 11px;
   font-weight: 600;
@@ -4085,7 +4088,7 @@ html[data-boot-theme="dark"] .boot-track {
 }
 .results-switch .chip {
   flex: none;
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
@@ -4095,7 +4098,7 @@ html[data-boot-theme="dark"] .boot-track {
   color: #ffffff;
   border-color: transparent;
 }
-.recent-chips .chip { font-size: 12px; min-height: 31px; }
+.recent-chips .chip { font-size: 12px; min-height: 44px; }
 .search-recovery { gap: 8px; padding: 12px; }
 
 /* 9. Mobile-first Live Browser overhaul */
@@ -4173,7 +4176,7 @@ html[data-boot-theme="dark"] .boot-track {
   border: 1px solid var(--line);
 }
 .live-workspace.live-session .live-compose-text { gap: 5px; }
-.live-workspace.live-session .live-compose-text .input { min-height: 36px; padding: 6px 10px; font-size: 13px; border-radius: 9px; }
+.live-workspace.live-session .live-compose-text .input { min-height: 44px; padding: 6px 10px; font-size: 16px; border-radius: 9px; }
 .live-workspace.live-session .live-compose-text .btn { min-height: 36px; padding: 0 12px; border-radius: 9px; }
 .live-workspace.live-session .live-compose-keys {
   display: grid;
@@ -4213,7 +4216,7 @@ html[data-boot-theme="dark"] .boot-track {
   align-items: center;
   margin-bottom: 10px;
 }
-.notification-center-tools select { flex: 1; min-width: 0; min-height: 36px; font-size: 12.5px; }
+.notification-center-tools select { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
 .notification-center-list { display: grid; gap: 7px; }
 .notice-center-row {
   border-radius: 13px;
@@ -4312,7 +4315,7 @@ html[data-boot-theme="dark"] .boot-track {
 .util-pair { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
 .util-pair-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
 .util-pills { gap: 6px; }
-.util-pills .chip { font-size: 12px; padding: 5px 10px; min-height: 30px; }
+.util-pills .chip { font-size: 12px; padding: 5px 10px; min-height: 44px; }
 .util-opts { gap: 8px; align-items: center; justify-content: space-between; }
 
 /* Wave 7 styles moved to webxdc/styles/wave7.css; Community styles in webxdc/styles/community.css */
@@ -4406,7 +4409,7 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
 .view .segmented { min-width:0; max-width:100%; }
 .view .segmented > button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 #view .cl-versions-strip { min-width:0; max-width:100%; box-sizing:border-box; }
-.admin-dashboard .segmented > button { font-size:12px; padding:8px 6px; }
+.admin-dashboard .segmented > button { font-size:12px; padding:8px 6px; min-height:44px; }
 
 /* Page content first: utilities are grouped, never a second navigation mode. */
 .result-main { padding-bottom:14px; }

@@ -62,6 +62,41 @@ def test_community_paint_is_incremental():
     assert "nameColorCache" in community  # no getComputedStyle per author
 
 
+def test_touch_targets_44px_header_chips_segmented():
+    css = read("app.css")
+    # Header icon buttons, interactive chips and segmented options.
+    assert ".top .icon-btn { width: 44px; height: 44px; }" in css
+    assert "button.chip, a.chip { min-height: 44px; }" in css
+    segmented = re.search(r"\.segmented button \{([^}]*)\}", css).group(1)
+    assert "min-height: 44px" in segmented
+    # No chip/segmented override may shrink targets back below 44px.
+    # Exempt: the static-chip base and two purely informational chips.
+    static = {".chip", ".home-carousel-bar .chip", ".model-choice-meta > .chip"}
+    for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        if ".chip" in selector or ".segmented" in selector:
+            for value in re.findall(r"min-height:\s*([\d.]+)px", body):
+                assert float(value) >= 44 or selector.strip() in static, (selector, value)
+
+
+def test_inputs_never_under_16px():
+    """iOS zooms into any focused field under 16px and does not zoom
+    back out. The global rule says 16px; no specific rule may override
+    it downwards for a focusable field."""
+    assert "input, select, textarea, .input { font-size: 16px; }" in read("app.css")
+    field = re.compile(
+        r"(^|[\s>+~,.])(input|textarea|select)\b"
+        r"|\.(input|kit-editor|model-filter-input|u-search)\b")
+    for rel in CSS_FILES:
+        css = re.sub(r"/\*.*?\*/", "", read(rel), flags=re.S)
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if not field.search(selector):
+                continue
+            sizes = re.findall(r"font-size:\s*([\d.]+)px", body)
+            sizes += re.findall(r"(?<!-)font:\s*([\d.]+)px", body)
+            for value in sizes:
+                assert float(value) >= 16, (rel, selector.strip(), value)
+
+
 def test_no_unused_keyframes():
     css = "\n".join(read(rel) for rel in CSS_FILES)
     defined = set(re.findall(r"@keyframes\s+([a-zA-Z0-9_-]+)", css))

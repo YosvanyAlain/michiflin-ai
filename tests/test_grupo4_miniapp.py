@@ -98,7 +98,11 @@ def test_contrast_text_on_tints_and_weather():
 def test_touch_targets_at_least_24px():
     css = read("app.css")
     assert ".icon-btn.tiny { width: 36px; height: 36px;" in css
+    # Interactive chips meet the 44px platform guideline (phase C);
+    # static status chips keep the compact 36px base.
     assert ".chip { min-height: 36px;" in css
+    assert "button.chip, a.chip { min-height: 44px; }" in css
+    assert ".top .icon-btn { width: 44px; height: 44px; }" in css
     assert ".switch::before { content: \"\"; position: absolute; inset: -8px 0; }" in css
     wave7 = read("styles/wave7.css")
     assert "width: 24px; height: 24px" in wave7  # tour-dot hit area
