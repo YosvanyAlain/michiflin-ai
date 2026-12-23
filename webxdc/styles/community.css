@@ -730,8 +730,8 @@
   color: var(--text);
 }
 .fb-cat-tag .ic { width: 11px; height: 11px; }
-.fb-cat-tag[data-cat="idea"] { background: var(--accent-soft); color: var(--accent); }
-.fb-cat-tag[data-cat="bug"] { background: var(--danger-soft, rgba(209, 43, 94, .12)); color: var(--danger, #d12b5e); }
+.fb-cat-tag[data-cat="idea"] { background: var(--accent-soft); color: var(--accent-strong); }
+.fb-cat-tag[data-cat="bug"] { background: var(--danger-soft, rgba(209, 43, 94, .12)); color: var(--danger-strong, #b4234f); }
 .fb-cat-tag[data-cat="ai"] { background: rgba(124, 77, 255, .14); color: var(--violet, #7c4dff); }
 
 .fb-reply {
