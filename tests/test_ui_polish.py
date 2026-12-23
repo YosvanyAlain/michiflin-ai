@@ -51,6 +51,8 @@ def test_bell_is_the_only_dot_and_animates_until_no_unread(engine):
         bell=page.locator('#notifications-toggle')
         assert bell.locator('.notification-count').inner_text()=='2'
         assert bell.locator('svg').evaluate('e=>getComputedStyle(e).animationName')=='bell-unread'
+        # Finite swings (audit P3-20): it announces, then rests.
+        assert bell.locator('svg').evaluate('e=>getComputedStyle(e).animationIterationCount')=='3'
         assert page.locator('.tab-badge:visible,.tile-badge:visible,.space-badge:visible').count()==0
         page.evaluate("goTab('ai')")
         assert page.locator('.space-badge:visible').count()==0

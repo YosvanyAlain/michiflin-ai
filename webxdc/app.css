@@ -1867,7 +1867,9 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 .download-tabs button { min-width: 0; min-height: 50px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; padding: 8px 5px; }
 .download-tabs button .ic { flex-shrink: 0; }
 .tab-badge, .tile-badge, .space-badge { display: none !important; }
-.notification-toggle.has-unread > .ic { transform-origin: 50% 15%; animation: bell-unread 1.8s ease-in-out infinite; }
+/* Three swings announce unread notices, then the bell rests: an endless
+   loop is motion the reader cannot stop (reduced-motion already opts out). */
+.notification-toggle.has-unread > .ic { transform-origin: 50% 15%; animation: bell-unread 1.8s ease-in-out 3; }
 @keyframes bell-unread { 0%,45%,100% { transform: rotate(0); } 6%,18% { transform: rotate(16deg); } 12%,24% { transform: rotate(-16deg); } 30% { transform: rotate(8deg); } 36% { transform: rotate(-8deg); } }
 @media(prefers-reduced-motion:reduce){.notification-toggle.has-unread > .ic{animation:none}}
 .app-hidden .notification-toggle > .ic { animation-play-state: paused; }
@@ -4441,3 +4443,16 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
 }
 
 .model-filter:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* ---- Audit phase D: UX polish (P3-20) ---------------------------------- */
+/* Carousel pause pill: visible text, 44px hit area via the same inset
+   trick the dots use, so the bar itself stays compact. */
+.home-banner-pause { position: relative; display: inline-flex; align-items: center; gap: 5px;
+  min-height: 32px; margin-left: 6px; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.home-banner-pause::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
+.home-banner-pause .ic { width: 13px; height: 13px; }
+.home-banner-pause[aria-pressed="true"] { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); }
+.home-banner-pause:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .home-banner-pause { transition: none; } }

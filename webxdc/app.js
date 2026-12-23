@@ -2158,13 +2158,17 @@ function homeCarousel() {
   let reservedWidth = 0, reservedHeight = 0;
   let active = 0;
   let rotateTimer = 0;
+  // WCAG 2.2.2: auto-rotating content needs a pause mechanism. The choice
+  // persists, so pausing once is enough; hover/focus also hold the slide.
+  let paused = store.get("home.carouselPaused", false) === true;
+  let hovering = false;
   const scheduleRotate = () => {
     clearTimeout(rotateTimer);
     if (!root.isConnected) return;
     rotateTimer = setTimeout(() => {
       if (!root.isConnected) return;
       const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (!reduced && document.visibilityState !== "hidden" && !root.contains(document.activeElement)) {
+      if (!paused && !hovering && !reduced && document.visibilityState !== "hidden" && !root.contains(document.activeElement)) {
         active = (active + 1) % slides.length;
         draw(true);
       }
@@ -2180,9 +2184,26 @@ function homeCarousel() {
   };
   const dots = labels.map((key, index) => h("button", { class: "home-banner-dot", type: "button", "aria-label": t(key),
     title: t(key), onclick: () => selectSlide(index) }));
+  const pauseButton = h("button", { class: "home-banner-pause", type: "button" });
+  const paintPause = () => {
+    pauseButton.setAttribute("aria-pressed", String(paused));
+    pauseButton.setAttribute("aria-label", t(paused ? "home_banner_resume" : "home_banner_pause"));
+    pauseButton.title = t(paused ? "home_banner_resume" : "home_banner_pause");
+    fill(pauseButton, icon(paused ? "play" : "pause"),
+      h("span", {}, t(paused ? "home_banner_resume_short" : "home_banner_pause_short")));
+  };
+  pauseButton.addEventListener("click", () => {
+    paused = !paused;
+    store.set("home.carouselPaused", paused);
+    paintPause();
+    if (!paused) scheduleRotate();
+  });
+  paintPause();
   const root = h("section", { class: "home-carousel", "aria-label": t("home_banners") }, slot,
     h("div", { class: "home-carousel-bar" },
-      h("div", { class: "home-banner-controls", role: "group", "aria-label": t("home_banners") }, dots)));
+      h("div", { class: "home-banner-controls", role: "group", "aria-label": t("home_banners") }, dots, pauseButton)));
+  root.addEventListener("mouseenter", () => { hovering = true; });
+  root.addEventListener("mouseleave", () => { hovering = false; });
   // Smooth horizontal touch swipe between hero banners
   let touchStartX = 0, touchStartY = 0, swiping = false;
   slot.addEventListener("touchstart", (ev) => {
