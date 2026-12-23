@@ -1,8 +1,11 @@
 """Non-destructive replay fence for the explicit return to older GitHub state.
 
 Messages held here stay in Delta Chat, and WebXDC update serials are recorded
-with their instance ids. No old request is answered, executed or deleted.
-New requests use their timestamped id or the new process's unguessable session.
+with their instance ids. No old request is executed or deleted. New requests
+use their timestamped id or the new process's unguessable session; the one
+exception is the read-only hello bootstrap in the shipped 20-char id shape,
+without which a fresh instance could never learn that session (see
+hold_update).
 """
 from __future__ import annotations
 
@@ -58,6 +61,29 @@ def hold_message(message: Any) -> bool:
     return not (sent > boundary)
 
 
+def _rid_created_ms(rid: Any) -> int | None:
+    """Creation time embedded in a request id, or None if it carries none.
+
+    Two timestamped shapes exist: the legacy 13-char id (base36 ms plus five
+    random chars) and the current 20-char id (eight base36 ms chars plus
+    twelve random chars). The 20-char ids shipped before that alignment are
+    purely random; their leading digits stay far below any real cutoff, so
+    they never parse as post-cutoff by accident.
+    """
+    if not isinstance(rid, str):
+        return None
+    if re.fullmatch(r"[0-9a-z]{13}", rid):
+        stamp = rid[:-5]
+    elif re.fullmatch(r"[0-9a-z]{20}", rid):
+        stamp = rid[:8]
+    else:
+        return None
+    try:
+        return int(stamp, 36)
+    except ValueError:
+        return None
+
+
 def hold_update(payload: Any, current_session: str) -> bool:
     boundary = cutoff()
     if boundary is None or not isinstance(payload, dict) or payload.get("t") not in {"req", "req_chunk"}:
@@ -65,15 +91,22 @@ def hold_update(payload: Any, current_session: str) -> bool:
     # A process-only token cannot appear in the earlier deployment's requests.
     if payload.get("session") == current_session and current_session:
         return False
-    # The shipped WebXDC creates ids with Date.now().toString(36) plus five
-    # random base36 characters. Older/unknown formats stay held, not discarded.
     rid = payload.get("id")
-    if not isinstance(rid, str) or not re.fullmatch(r"[0-9a-z]{13}", rid):
-        return True
-    try:
-        created_ms = int(rid[:-5], 36)
-    except ValueError:
-        return True
+    # Bootstrap exemption, deliberately narrow. The shipped WebXDC used
+    # purely random 20-char ids, so a fresh instance (or one whose stored
+    # session went stale at a restart) could never pass this fence to learn
+    # the current session from hello. hello is a read-only snapshot with no
+    # provider calls or billable side effects, and answering it executes
+    # nothing queued before the cutoff; instance admission and revocation
+    # are decided by the caller before this fence and rechecked on routing,
+    # so superseded/incompatible/unbound instances never reach this branch.
+    # Every other session-less request still needs a post-cutoff timestamp.
+    if (payload.get("t") == "req" and payload.get("op") == "hello"
+            and isinstance(rid, str) and re.fullmatch(r"[0-9a-z]{20}", rid)):
+        return False
+    created_ms = _rid_created_ms(rid)
+    if created_ms is None:
+        return True  # older/unknown formats stay held, not discarded
     return not (created_ms > int(boundary * 1000))
 
 
