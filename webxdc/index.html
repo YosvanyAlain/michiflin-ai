@@ -37,7 +37,8 @@ html[data-boot-theme="dark"] #boot-mark .boot-track{background:rgba(122,238,218,
 <script src="boot-theme.js"></script>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="styles/wave7.css">
-<link rel="stylesheet" href="styles/community.css">
+<!-- styles/community.css loads lazily with the community/feedback
+     views (ensureStyle in core.js); it is not parsed at startup. -->
 <script src="boot-recovery.js"></script>
 </head>
 <body>

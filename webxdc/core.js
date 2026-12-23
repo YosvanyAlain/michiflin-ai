@@ -428,6 +428,55 @@ function ensureScript(src) {
   return pending;
 }
 
+// View stylesheets load with their lazy view instead of at startup:
+// community.css only serves the help group and feedback, so parsing it
+// on every boot taxed users who never open either. Same contract as
+// ensureScript: deduped, timed out, retryable after a failure. The
+// link is inserted synchronously so the loading skeleton is styled as
+// soon as the local file arrives, before the view script runs.
+const __loadedStyles = new Set();
+const __loadingStyles = new Map();
+function ensureStyle(href) {
+  if (__loadedStyles.has(href)) return Promise.resolve();
+  if (__loadingStyles.has(href)) return __loadingStyles.get(href);
+  const existing = document.querySelector(`link[data-lazy-href="${href}"]`)
+    || document.querySelector(`link[href="${href}"]`);
+  if (existing && existing.dataset.loaded) {
+    __loadedStyles.add(href);
+    return Promise.resolve();
+  }
+  const pending = new Promise((resolve, reject) => {
+    const node = existing || document.createElement("link");
+    let settled = false;
+    const forget = () => { if (__loadingStyles.get(href) === pending) __loadingStyles.delete(href); };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      forget();
+      node.remove();
+      reject(new Error(href));
+    }, SCRIPT_LOAD_TIMEOUT_MS);
+    node.addEventListener("load", () => {
+      node.dataset.loaded = "1"; __loadedStyles.add(href); forget();
+      if (!settled) { settled = true; clearTimeout(timer); resolve(); }
+    }, { once: true });
+    node.addEventListener("error", () => {
+      forget(); node.remove();
+      if (!settled) { settled = true; clearTimeout(timer); reject(new Error(href)); }
+    }, { once: true });
+    if (!existing) {
+      node.rel = "stylesheet";
+      node.href = href;
+      node.dataset.lazyHref = href;
+      document.head.appendChild(node);
+    } else {
+      node.dataset.lazyHref = href;
+    }
+  });
+  __loadingStyles.set(href, pending);
+  return pending;
+}
+
 
 const EMOJI = /(?:[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}][\u{FE0F}\u{200D}\u{20E3}\u{1F3FB}-\u{1F3FF}\p{Extended_Pictographic}]*|[\u{FE0F}\u{200D}\u{20E3}]) ?/gu;
 

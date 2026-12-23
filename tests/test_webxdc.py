@@ -180,6 +180,7 @@ class Package(unittest.TestCase):
         with zipfile.ZipFile(target) as archive:
             self.assertEqual(sorted(archive.namelist()), sorted(miniapp.package_names()))
             self.assertIsNone(archive.testzip())
-        # The corresponding sources remain included. The explicitly documented
-        # 4.6 MB budget covers the newly bundled offline EPUB/PDF engines.
-        self.assertLess(target.stat().st_size, 4_600_000)
+        # Realistic package budget: ~384 KB after the phase C pruning,
+        # with headroom for growth but nowhere near the old 4.6 MB
+        # placeholder that would have hidden a 10x regression.
+        self.assertLess(target.stat().st_size, 440_000)

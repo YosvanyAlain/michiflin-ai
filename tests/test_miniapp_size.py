@@ -19,7 +19,7 @@ def test_archive_sources_are_complete_on_host_not_client(stem,tmp_path,monkeypat
     from michiflin.filekit_archive import APP
     monkeypatch.setattr(config,'TEMP_ROOT',tmp_path)
     package=miniapp.build()
-    assert package.stat().st_size<500_000
+    assert package.stat().st_size<440_000
     with zipfile.ZipFile(package) as archive:
         assert archive.testzip() is None
         assert not any('7zip' in name or 'vendor/books' in name for name in archive.namelist())

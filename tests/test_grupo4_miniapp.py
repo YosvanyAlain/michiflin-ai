@@ -222,11 +222,18 @@ def test_initial_parse_defers_unused_modules():
     # Version constants moved to always-loaded core.
     assert 'var APP_VERSION = "6.2.14";' in read("core.js")
     assert "var APP_VERSION" not in read("components/changelog.js")
-    # Initial parse budget: shell + one dictionary well under the old
-    # both-languages + everything total (~810 KB).
+    # Initial parse budget: shell + one dictionary + the stylesheets the
+    # document actually loads. community.css is deferred with its view
+    # (phase C), so it must not be in the document or the budget.
+    styles = re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
+    assert styles == ["app.css", "styles/wave7.css"], styles
+    assert 'installLazyView("community", ["views/community.js"], "home", "community_title", "", ["styles/community.css"])' in app
+    assert 'installLazyView("feedback", ["views/community.js"], "settings", "feedback_title", "", ["styles/community.css"])' in app
+    assert "function ensureStyle(href)" in read("core.js")
     shell = sum((APP / src).stat().st_size for src in loaded if (APP / src).exists())
     one_language = max((APP / f"i18n/{lang}.js").stat().st_size for lang in ("es", "en"))
-    assert shell + one_language < 520_000, shell + one_language
+    startup_css = sum((APP / href).stat().st_size for href in styles)
+    assert shell + one_language + startup_css < 720_000, shell + one_language + startup_css
 
 
 def test_single_language_loading_and_fallback():

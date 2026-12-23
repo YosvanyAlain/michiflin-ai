@@ -31,16 +31,21 @@ function createHelpGroupLoading() {
 }
 
 // Heavy panels load their scripts on first open (smaller first paint in WebView).
-function installLazyView(name, scripts, tab, titleKey, registrar = "") {
+function installLazyView(name, scripts, tab, titleKey, registrar = "", styles = []) {
   VIEWS[name] = {
     tab,
     title: () => t(titleKey),
     __lazyScripts: scripts,
     render(main, params) {
+      // Start the stylesheet first so the skeleton paints styled.
+      const loading = Promise.all([
+        ...styles.map((href) => ensureStyle(href)),
+        ...scripts.map((src) => ensureScript(src)),
+      ]);
       if(name==="community")fill(main,createHelpGroupLoading());
       else fill(main, h("p", { class: "empty small" }, t("loading")));
       const view = name;
-      Promise.all(scripts.map((src) => ensureScript(src))).then(() => {
+      loading.then(() => {
         if (current.view !== view) return;
         // books.js only exports BookShelf; wire the view here after load.
         if (name === "books" && window.BookShelf && VIEWS.books && VIEWS.books.__lazyScripts) {
@@ -68,8 +73,8 @@ function installLazyView(name, scripts, tab, titleKey, registrar = "") {
 installLazyView("coder", ["brands.js", "coder.js"], "ai", "coder");
 installLazyView("live_web", ["live.js"], "web", "live_title");
 installLazyView("books", ["books.js"], "apps", "tile_books");
-installLazyView("community", ["views/community.js"], "home", "community_title");
-installLazyView("feedback", ["views/community.js"], "settings", "feedback_title");
+installLazyView("community", ["views/community.js"], "home", "community_title", "", ["styles/community.css"]);
+installLazyView("feedback", ["views/community.js"], "settings", "feedback_title", "", ["styles/community.css"]);
 installLazyView("help", ["views/help.js"], "home", "help_title", "registerHelpView");
 installLazyView("changelog", ["components/changelog.js"], "home", "changelog_title", "registerChangelogView");
 
