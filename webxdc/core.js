@@ -896,6 +896,27 @@ function newNonce() {
   }
 }
 
+// Request id: 8 base36 chars of creation time (ms; 8 chars until 2059) plus
+// 12 crypto-random base36 chars. The bot's anti-replay ledger is keyed by
+// rid alone, so the random tail keeps ids unguessable; the timestamp prefix
+// is what the bot's handover fence uses to tell a fresh session-less request
+// from one queued before a cutover. A purely random id (the previous shape)
+// left a fresh instance unable to bootstrap through that fence at all.
+function newRequestId() {
+  const stamp = Date.now().toString(36).padStart(8, "0").slice(-8);
+  let tail = "";
+  try {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    for (const byte of bytes) {
+      if (byte < 252) tail += (byte % 36).toString(36); // rejection: no modulo bias
+      if (tail.length === 12) break;
+    }
+  } catch (_e) { /* fall through to the Math.random tail below */ }
+  while (tail.length < 12) tail += Math.floor(Math.random() * 36).toString(36);
+  return stamp + tail;
+}
+
 // Minimal response schemas (audit P2-17): a malformed or mismatched answer
 // must fail as bad_answer, not crash a view handler or be treated as data.
 // Only fields every legitimate answer carries are required; everything
@@ -1036,16 +1057,7 @@ const bridge = {
       const inFlight = this.intents.get(intentKey);
       if (inFlight) return { id: inFlight.id, promise: inFlight.promise, duplicate: true };
     }
-    // Unguessable id: the bot keys its anti-replay ledger by rid alone, so a
-    // predictable id lets another instance burn or collide with this request.
-    let id = "";
-    try {
-      const bytes = new Uint8Array(12);
-      crypto.getRandomValues(bytes);
-      id = [...bytes].map((b) => b.toString(36).padStart(2, "0")).join("").slice(0, 20);
-    } catch (_e) {
-      id = Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
-    }
+    const id = newRequestId();
     // The bot rotates this value after every restart. Requests queued under an
     // older session are refused rather than silently repeating provider calls.
     const payload = { t: "req", id, op, args, lang: lang(), session: store.get("botSession", "") };

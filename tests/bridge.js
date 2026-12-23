@@ -329,6 +329,25 @@ setImmediate(() => {
     "generic timeout drops the intention");
 }
 
+// 12b. request ids carry their creation time for the bot's handover fence:
+// 8 base36 ms chars + 12 random base36 chars, unique per request. A purely
+// random id left a fresh instance unable to bootstrap (QA 2026-12-23).
+{
+  const sentIds = [];
+  const b = boot({}, sentIds);
+  const before = Date.now();
+  const first = b.request("hello", {}).id;
+  const second = b.request("hello", {}).id;
+  const after = Date.now();
+  for (const rid of [first, second]) {
+    assert.match(rid, /^[0-9a-z]{20}$/, "rid shape");
+    const created = parseInt(rid.slice(0, 8), 36);
+    assert.ok(created >= before && created <= after, "rid embeds creation ms");
+  }
+  assert.notStrictEqual(first, second, "rids are unique");
+  assert.strictEqual(sentIds[0].id, first);
+}
+
 // 13. ensureScript times out instead of hanging a view on "Loading", and a
 // later attempt can retry; a load before the deadline settles normally.
 (async () => {
