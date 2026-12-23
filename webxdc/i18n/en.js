@@ -1130,7 +1130,8 @@ var I18N_EN = {
     kit_quota_ops: "{n} of {m} operations today",
     changelog_title: "Version history",
     wipe_all: "Delete all local data",
-    wipe_all_q: "This deletes chats, history, notices, cache, the Coder project, drafts and saved queries from this device. Language, appearance and in-flight requests are kept. Nothing is deleted on the bot. This cannot be undone.",
+    wipe_all_q: "This deletes chats, history, notices, cache, the Coder project, drafts, saved queries and the saved-books library from this device. Language, appearance and in-flight requests are kept. Nothing is deleted on the bot. This cannot be undone.",
+    wipe_books_failed: "Local data was deleted, but the books library could not be deleted. Close it and try again.",
 
     uptime: "Running for",
     active: "Active downloads",

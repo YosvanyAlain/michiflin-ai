@@ -4695,12 +4695,37 @@ function clearKeys(prefix) {
   Object.keys(localStorage).filter((key) => key.startsWith("mf." + prefix)).forEach((key) => localStorage.removeItem(key));
 }
 
+// The saved-books library lives in IndexedDB (books.js), outside mf.*:
+// a "delete all local data" that skipped it left originals and extracted
+// text behind. Keep this name in sync with DB_NAME in books.js.
+const BOOK_LIBRARY_DBS = ["michiflin-reading-library-v1"];
+function deleteBookLibrary() {
+  // No IndexedDB at all means no library could ever have been stored.
+  if (typeof indexedDB === "undefined") return Promise.resolve(true);
+  if (!indexedDB.deleteDatabase) return Promise.resolve(false);
+  return Promise.all(BOOK_LIBRARY_DBS.map((name) => new Promise((resolve) => {
+    let settled = false;
+    const done = (ok) => { if (!settled) { settled = true; resolve(ok); } };
+    let request;
+    try { request = indexedDB.deleteDatabase(name); }
+    catch (_) { done(false); return; }
+    request.onsuccess = () => done(true);
+    request.onerror = () => done(false);
+    // Blocked means another connection is still open; the deletion stays
+    // queued in the browser and completes when it closes, but do not hang
+    // the wipe (or claim success) waiting for it.
+    request.onblocked = () => setTimeout(() => done(false), 4000);
+  }))).then((results) => results.every(Boolean)).catch(() => false);
+}
+
 // Complete local wipe: every mf.* record (chats, history, notices, result
 // cache, Coder project, community draft, saved queries, weather/rates,
-// tour/changelog marks...) except preferences and the bridge state that
-// keeps in-flight requests resumable and deduplicated (pending, serial,
-// botSession, intents, floors). Nothing is sent to or deleted on the bot.
-function wipeAllLocal() {
+// tour/changelog marks...) and the IndexedDB book library, except
+// preferences and the bridge state that keeps in-flight requests resumable
+// and deduplicated (pending, serial, botSession, intents, floors).
+// Nothing is sent to or deleted on the bot. Returns false when the book
+// library could not be deleted, so the caller does not toast success.
+async function wipeAllLocal() {
   const keep = new Set(["mf.prefs", "mf.pending", "mf.serial", "mf.botSession", "mf.intents", "mf.floors"]);
   Object.keys(localStorage)
     .filter((key) => key.startsWith("mf.") && !keep.has(key))
@@ -4712,9 +4737,12 @@ function wipeAllLocal() {
   for (const key of Object.keys(cache)) delete cache[key];
   Object.assign(cache, { version: "", admin: false, models: null, health: null,
     settings: null, jobs: [], maintenance_notice: null, lang: "", at: 0, quota: null });
+  const booksDeleted = await deleteBookLibrary();
   bus.emit("notices");
   render();
   hello(true);
+  if (!booksDeleted) toast(t("wipe_books_failed"), "bad");
+  return booksDeleted;
 }
 
 VIEWS.settings = {
@@ -4727,8 +4755,7 @@ VIEWS.settings = {
     };
     const wipe = (title, work, question = "") => h("button", { class: "list-row", onclick: async () => {
       if (await confirmBox(title, question || t("wipe_q"), t("delete"))) {
-        await work();
-        toast(t("done"), "ok");
+        if (await work() !== false) toast(t("done"), "ok");
       }
     } }, icon("trash"), h("span", { class: "grow" }, title), icon("next"));
     const modes = h("div", { class: "mode-grid" });

@@ -330,3 +330,64 @@ def test_ensure_script_has_timeout():
     assert 5_000 <= timeout <= 60_000
     body = core.split("function ensureScript(src) {", 1)[1].split("\n}\n", 1)[0]
     assert "setTimeout" in body and "reject(new Error(src))" in body
+
+
+# --- 7. "Delete all local data" also deletes the IndexedDB book library ----
+
+def test_wipe_all_local_deletes_book_library():
+    app = read("app.js")
+    books = read("books.js")
+    db_name = re.search(r'const DB_NAME = "([^"]+)"', books).group(1)
+    # The wipe list must name the real database (books.js may not be loaded).
+    assert f'BOOK_LIBRARY_DBS = ["{db_name}"]' in app
+    assert "indexedDB.deleteDatabase(name)" in app
+    body = re.search(r"async function wipeAllLocal\(\) \{(.*?)\n\}", app, re.S).group(1)
+    assert "await deleteBookLibrary()" in body
+    assert "return booksDeleted" in body
+    assert 'toast(t("wipe_books_failed"), "bad")' in body
+    # The button must not toast success when the wipe reports failure.
+    assert "if (await work() !== false) toast(t(\"done\"), \"ok\")" in app
+    for lang, word in (("es", "biblioteca"), ("en", "library")):
+        table = read(f"i18n/{lang}.js")
+        assert re.search(r"^\s+wipe_books_failed:", table, re.M), lang
+        question = re.search(r'wipe_all_q: "([^"]+)"', table).group(1)
+        assert word in question, lang
+
+
+def test_delete_book_library_handles_success_error_blocked_and_missing():
+    import json
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        return
+    app = read("app.js")
+    snippet = app.split("const BOOK_LIBRARY_DBS", 1)[1].split(
+        "\n// Complete local wipe", 1)[0]
+    snippet = "const BOOK_LIBRARY_DBS" + snippet
+    script = """
+const vm = require("vm");
+const snippet = %s;
+async function run(indexedDB) {
+  const ctx = { indexedDB, Promise, setTimeout: (cb) => { cb(); return 0; } };
+  vm.createContext(ctx);
+  vm.runInContext(snippet, ctx);
+  return vm.runInContext("deleteBookLibrary()", ctx);
+}
+const request = (fire) => () => { const req = {}; queueMicrotask(() => fire(req)); return req; };
+(async () => {
+  const out = {};
+  out.success = await run({ deleteDatabase: request((r) => r.onsuccess()) });
+  out.error = await run({ deleteDatabase: request((r) => r.onerror()) });
+  out.blocked = await run({ deleteDatabase: request((r) => r.onblocked()) });
+  out.missing = await run(undefined);
+  out.throws = await run({ deleteDatabase: () => { throw new Error("no"); } });
+  process.stdout.write(JSON.stringify(out));
+})();
+""" % json.dumps(snippet)
+    result = subprocess.run(["node", "-"], input=script,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "success": True, "error": False, "blocked": False,
+        "missing": True, "throws": False}
