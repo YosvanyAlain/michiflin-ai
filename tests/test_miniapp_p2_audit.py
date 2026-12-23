@@ -359,15 +359,18 @@ def test_malformed_answers_fail_as_bad_answer(engine):
         page.evaluate("window.__delay=60000")
         # ask answer without text, search answer with wrong results type,
         # and a truthy-but-not-boolean ok must all settle as errors.
-        ids = page.evaluate("""()=>[bridge.request('ask',{text:'x'},{space:'agent'}).id,
-          bridge.request('search',{q:'x'}).id, bridge.request('rates',{}).id]""")
+        ids = page.evaluate("""()=>{window.__outcomes=[];
+          const track=r=>{r.promise.then(()=>window.__outcomes.push('ok'),
+            e=>window.__outcomes.push(e.message));return r.id;};
+          return [track(bridge.request('ask',{text:'x'},{space:'agent'})),
+            track(bridge.request('search',{q:'x'})), track(bridge.request('rates',{}))];}""")
         deliver(page, ids[0], {"actions": []})
         deliver(page, ids[1], {"results": "nope"})
         page.evaluate("""id=>bridge.receive({serial:++window.__serial,
           payload:{t:'res',re:id,ok:'yes',data:{rates:{USD:1}}}})""", ids[2])
-        page.wait_for_function("Object.keys(bridge.pending()).length===0")
-        notices = page.evaluate("store.get('notices',[]).filter(n=>n.unread).map(n=>n.text)")
-        assert any("incompleta" in text for text in notices), notices
+        page.wait_for_function("Object.keys(bridge.pending()).length===0 && window.__outcomes.length===3")
+        outcomes = page.evaluate("window.__outcomes")
+        assert all("incompleta" in text for text in outcomes), outcomes
         assert errors == []
 
 
@@ -397,3 +400,13 @@ def test_sync_sendupdate_failure_settles_and_keeps_nonce(engine):
         assert result["nonceKept"]
         assert page.get_by_text("No se pudo enviar la solicitud", exact=False).count() >= 1
         assert errors == []
+
+
+def test_result_pending_checks_memory_context_not_only_storage():
+    """scrubCtx() drops ctx.key from the persisted pending row (P2-9), so
+    resultPending must consult bridge.ctxs; storage alone never matched
+    and returning to a pending page repeated the request (CI 2026-12-23)."""
+    app = read("app.js")
+    block = re.search(r"function resultPending\(key\) \{(.*?)\n\}", app, re.S).group(1)
+    assert "bridge.ctxs.values()" in block
+    assert "bridge.pending()" in block

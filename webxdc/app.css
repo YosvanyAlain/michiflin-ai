@@ -4337,6 +4337,16 @@ html[data-boot-theme="dark"] .boot-track {
 .view[data-view="live_web"] .live-workspace.live-session.live-compact .live-screen-box {
   min-height: 44px;
 }
+/* Same compaction keyed on the viewport itself: the JS fit that adds
+   .live-compact can lag a resize (WebKit), and at 320x360 the 120px screen
+   floor pushed the compose row and key row below the visible view. */
+@media (max-height: 560px) {
+  .view[data-view="live_web"] .live-workspace.live-session { gap: 3px; padding: 3px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-screen-box { min-height: 44px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-navigation { padding: 2px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-work-status .note { padding: 2px 8px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-composer { gap: 4px; padding: 4px; }
+}
 
 .live-workspace.live-session .live-work-status { max-height: 3.6em; }
 .view[data-view="live_web"] .live-workspace.live-session.live-compact { gap: 3px; padding: 3px; }

@@ -1330,7 +1330,13 @@ function preserveUnreadResult(key) {
 }
 
 function resultPending(key) {
-  return Object.values(bridge.pending()).some((meta) => meta.ctx && meta.ctx.kind === "view-result" && meta.ctx.key === key);
+  // The persisted pending row keeps only scrubCtx() (no key: it embeds the
+  // query, audit P2-9); the full context lives in bridge.ctxs for this
+  // opening. Checking storage alone never matched and returning to a
+  // pending page sent the request twice.
+  const matches = (ctx) => ctx && ctx.kind === "view-result" && ctx.key === key;
+  return [...bridge.ctxs.values()].some(matches)
+    || Object.values(bridge.pending()).some((meta) => matches(meta.ctx));
 }
 function resultContext(key, label) {
   const definition = VIEWS[current.view];

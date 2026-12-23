@@ -909,14 +909,17 @@ const RESPONSE_FIELDS = {
   music_search: [["results", "array"]], music_item: [["files", "array"]],
   image: [["sent", "boolean"]], queue: [["jobs", "array"]],
   notas: [["notes", "array"]], enlaces: [["links", "array"]],
-  guidance: [["dismissed", "boolean"]], personal_ai: [["providers", "array"]],
+  guidance: [["dismissed", "boolean"]],
   weather_settings: [["auto", "boolean"]],
 };
 // Alternatives: any one field with the right type satisfies the schema.
+// personal_ai answers providers[] for status/add/... but the handshake
+// answers {algorithm, public_key, challenge} instead (CI 2026-12-23).
 const RESPONSE_ANY = {
   read: [["html", "string"], ["text", "string"], ["file", "boolean"]],
   rates: [["rates", "object"], ["history", "array"]],
   weather: [["current", "object"], ["candidates", "array"]],
+  personal_ai: [["providers", "array"], ["public_key", "string"]],
 };
 function fieldType(value, kind) {
   if (kind === "array") return Array.isArray(value);
@@ -1002,15 +1005,20 @@ const bridge = {
     // store.set reports failure rather than throwing. Preserve the minimal
     // request metadata, dropping optional resend copies to save space.
     let removed = false;
+    const dropped = new Map();
     for (const [id, meta] of Object.entries(pending)) {
       if (meta.p || this.copies.has(id)) removed = true;
       delete meta.p;
+      if (this.copies.has(id)) dropped.set(id, this.copies.get(id));
       this.copies.delete(id);
     }
     if (store.set("pending", pending, true)) {
       if (removed) toast(t("storage_resend_limited"), "bad");
       return true;
     }
+    // Nothing was saved: the in-memory resend copies are still the only
+    // retry path, so a failed save must not destroy them (CI 2026-12-23).
+    for (const [id, copy] of dropped) if (!this.finished.has(id)) this.copies.set(id, copy);
     if (reportFailure) toast(t("storage_full"), "bad");
     return false;
   },

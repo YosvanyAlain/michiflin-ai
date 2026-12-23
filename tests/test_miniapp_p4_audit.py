@@ -211,3 +211,14 @@ def test_prefers_contrast_and_forced_colors_support():
     community = read("styles/community.css")
     assert "prefers-contrast:more" in community
     assert "forced-colors:active" in community
+
+
+def test_live_compaction_keyed_on_short_viewport():
+    """At 320x360 the compose/key rows fell below the visible view when the
+    JS .live-compact fit lagged the resize (WebKit, CI 2026-12-23); the
+    compaction must also apply from the viewport height alone."""
+    css = read("app.css")
+    block = css.split("compaction keyed on the viewport itself", 1)[1]
+    block = block.split("@media (max-height: 560px) {", 1)[1].split("\n}", 1)[0]
+    assert ".live-session .live-screen-box { min-height: 44px; }" in block
+    assert ".live-session { gap: 3px; padding: 3px; }" in block
