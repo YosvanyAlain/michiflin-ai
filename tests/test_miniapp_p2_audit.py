@@ -331,3 +331,69 @@ def test_sanitizer_mutation_fuzz(engine):
         }""")
         assert result == {"problems": [], "xss": None}
         assert errors == []
+
+
+# --- P2-17: response schemas, sendUpdate failures, global recovery ---------
+
+def test_response_schemas_and_uniform_send_failure():
+    assert "RESPONSE_FIELDS" in CORE and "validAnswer" in CORE
+    assert 'answer = { re: answer.re, ok: false, error: t("bad_answer") }' in CORE
+    assert "send(payload)" in CORE
+    # No direct sendUpdate call sites outside the uniform helper.
+    assert CORE.count("window.webxdc.sendUpdate(") == 1
+    assert 'addEventListener("error"' in CORE
+    assert 'addEventListener("unhandledrejection"' in CORE
+    for lang in ("es", "en"):
+        table = read(f"i18n/{lang}.js")
+        for key in ("send_failed", "app_error_recovered"):
+            assert re.search(rf"^\s+{key}:", table, re.M), (lang, key)
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_malformed_answers_fail_as_bad_answer(engine):
+    from tests.test_webxdc_browser import browser_fixture
+    from tests.test_notice_viewport import deliver
+    with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
+        page.wait_for_function("cache.at>0&&!syncing&&Object.keys(bridge.pending()).length===0")
+        page.locator("#splash").wait_for(state="detached", timeout=8000)
+        page.evaluate("window.__delay=60000")
+        # ask answer without text, search answer with wrong results type,
+        # and a truthy-but-not-boolean ok must all settle as errors.
+        ids = page.evaluate("""()=>[bridge.request('ask',{text:'x'},{space:'agent'}).id,
+          bridge.request('search',{q:'x'}).id, bridge.request('rates',{}).id]""")
+        deliver(page, ids[0], {"actions": []})
+        deliver(page, ids[1], {"results": "nope"})
+        page.evaluate("""id=>bridge.receive({serial:++window.__serial,
+          payload:{t:'res',re:id,ok:'yes',data:{rates:{USD:1}}}})""", ids[2])
+        page.wait_for_function("Object.keys(bridge.pending()).length===0")
+        notices = page.evaluate("store.get('notices',[]).filter(n=>n.unread).map(n=>n.text)")
+        assert any("incompleta" in text for text in notices), notices
+        assert errors == []
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_sync_sendupdate_failure_settles_and_keeps_nonce(engine):
+    from tests.test_webxdc_browser import browser_fixture
+    with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
+        page.wait_for_function("cache.at>0&&!syncing&&Object.keys(bridge.pending()).length===0")
+        page.locator("#splash").wait_for(state="detached", timeout=8000)
+        result = page.evaluate("""async()=>{window.__delay=60000;
+          const original=window.webxdc.sendUpdate;
+          let attempts=0; const attempted=[];
+          window.webxdc.sendUpdate=(update)=>{attempts++; attempted.push(update.payload);
+            if(attempts===1) throw new Error('host gone');
+            return original(update);};
+          const first=bridge.request('queue',{do:'cancel',id:'job-9'});
+          const firstError=await first.promise.then(()=>'ok',e=>e.message);
+          const pendingAfter=Object.keys(bridge.pending()).length;
+          const second=bridge.request('queue',{do:'cancel',id:'job-9'});
+          const sends=window.__sentUpdates.filter(x=>x.payload?.op==='queue').map(x=>x.payload);
+          window.webxdc.sendUpdate=original;
+          return {firstError,pendingAfter,secondId:second.id,
+            nonceKept:attempted.length===2&&attempted[0].nonce===attempted[1].nonce};
+        }""")
+        assert "No se pudo enviar" in result["firstError"]
+        assert result["pendingAfter"] == 0 and result["secondId"]
+        assert result["nonceKept"]
+        assert page.get_by_text("No se pudo enviar la solicitud", exact=False).count() >= 1
+        assert errors == []

@@ -397,6 +397,8 @@ var I18N_ES = {
     storage_request_unsent: "No se pudo guardar el seguimiento; la solicitud no se envió. Libera espacio en Ajustes.",
     storage_retry_unsent: "No se pudo guardar el seguimiento; no se reenvió la solicitud.",
     no_webxdc: "Abre esta app desde Delta Chat.",
+    send_failed: "No se pudo enviar la solicitud al chat. Vuelve a intentarlo.",
+    app_error_recovered: "Algo falló en la app; tus datos se conservaron. Si se repite, cierra y reabre la miniapp.",
     bad_answer: "La respuesta llegó incompleta.",
 
     pending_title: "Solicitudes en curso",

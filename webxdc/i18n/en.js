@@ -397,6 +397,8 @@ var I18N_EN = {
     storage_request_unsent: "Could not save tracking; the request was not sent. Free space in Settings.",
     storage_retry_unsent: "Tracking could not be saved, so the request was not resent.",
     no_webxdc: "Open this app from Delta Chat.",
+    send_failed: "The request could not be sent to the chat. Please try again.",
+    app_error_recovered: "Something failed in the app; your data was kept. If it repeats, close and reopen the miniapp.",
     bad_answer: "The answer arrived incomplete.",
 
     pending_title: "Requests in progress",

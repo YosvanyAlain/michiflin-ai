@@ -464,6 +464,23 @@ function toast(text, kind = "") {
   return node;
 }
 
+// Global recovery (audit P2-17): an unexpected view error must not leave a
+// dead screen with no word. Report once a minute, refresh the pending
+// indicators, and never swallow the error (return false / no preventDefault)
+// so diagnostics and the boot watchdog keep working.
+let lastAppErrorToast = 0;
+function reportAppError() {
+  try {
+    const moment = Date.now();
+    if (moment - lastAppErrorToast < 60000) return;
+    lastAppErrorToast = moment;
+    if (document.getElementById("toasts")) toast(t("app_error_recovered"), "bad");
+    if (typeof bridge !== "undefined") bridge.changed();
+  } catch (error) { /* recovery must never throw */ }
+}
+window.addEventListener("error", () => { reportAppError(); });
+window.addEventListener("unhandledrejection", () => { reportAppError(); });
+
 let sheetRevision = 0;
 let sheetReturnFocus = null;
 let sheetOnClose = null;
@@ -808,6 +825,48 @@ function newNonce() {
   }
 }
 
+// Minimal response schemas (audit P2-17): a malformed or mismatched answer
+// must fail as bad_answer, not crash a view handler or be treated as data.
+// Only fields every legitimate answer carries are required; everything
+// else stays permissive so server additions never break the client.
+const RESPONSE_FIELDS = {
+  hello: [["version", "string"]], health: [["version", "string"]],
+  estado: [["es", "string"]], models: [["providers", "array"]],
+  ask: [["text", "string"]], command: [["text", "string"]],
+  tool: [["text", "string"]], translate: [["text", "string"]],
+  search: [["results", "array"]], youtube_search: [["results", "array"]],
+  music_search: [["results", "array"]], music_item: [["files", "array"]],
+  image: [["sent", "boolean"]], queue: [["jobs", "array"]],
+  notas: [["notes", "array"]], enlaces: [["links", "array"]],
+  guidance: [["dismissed", "boolean"]], personal_ai: [["providers", "array"]],
+  weather_settings: [["auto", "boolean"]],
+};
+// Alternatives: any one field with the right type satisfies the schema.
+const RESPONSE_ANY = {
+  read: [["html", "string"], ["text", "string"], ["file", "boolean"]],
+  rates: [["rates", "object"], ["history", "array"]],
+  weather: [["current", "object"], ["candidates", "array"]],
+};
+function fieldType(value, kind) {
+  if (kind === "array") return Array.isArray(value);
+  if (kind === "object") return !!value && typeof value === "object" && !Array.isArray(value);
+  return typeof value === kind;
+}
+function validAnswer(op, answer) {
+  if (!answer || typeof answer.ok !== "boolean") return false;
+  if (!answer.ok) return typeof answer.error === "string" || answer.error === undefined;
+  const data = answer.data;
+  // settings legitimately answers with a list of groups; all other ops
+  // answer with an object. Scalars/arrays elsewhere are not bot answers.
+  if (op === "settings") return Array.isArray(data);
+  if (!fieldType(data, "object")) return false;
+  for (const [field, kind] of RESPONSE_FIELDS[op] || [])
+    if (!fieldType(data[field], kind)) return false;
+  const alternatives = RESPONSE_ANY[op];
+  if (alternatives && !alternatives.some(([field, kind]) => fieldType(data[field], kind))) return false;
+  return true;
+}
+
 const bridge = {
   serial: store.get("serial", 0),
   waiting: new Map(),
@@ -972,6 +1031,7 @@ const bridge = {
     const promise = new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
     promise.catch(() => {});
     if (mutation) this.intents.set(intentKey, { id, promise });
+    let sent = true;
     if (size > maxUpdate) {
       // Encode UTF-8 first so splitting never divides a Unicode surrogate pair.
       const bytes = new TextEncoder().encode(JSON.stringify(payload));
@@ -980,20 +1040,39 @@ const bridge = {
         binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
       const encoded = btoa(binary);
       const count = Math.ceil(encoded.length / chunkSize);
-      for (let i = 0; i < count; i += 1) {
-        this.lastSentAt = Date.now();
-        window.webxdc.sendUpdate({ payload: { t: "req_chunk", id, i, n: count,
-          s: encoded.slice(i * chunkSize, (i + 1) * chunkSize) } }, "");
-      }
+      for (let i = 0; i < count && sent; i += 1)
+        sent = this.send({ t: "req_chunk", id, i, n: count,
+          s: encoded.slice(i * chunkSize, (i + 1) * chunkSize) });
     } else {
-      this.lastSentAt = Date.now();
-      window.webxdc.sendUpdate({ payload }, "");
+      sent = this.send(payload);
+    }
+    if (!sent) {
+      // The host refused the update synchronously: it may or may not have
+      // queued it, so keep the intention nonce (memory/allowlist) for a
+      // manual retry and fail this attempt instead of waiting forever.
+      const error = t("send_failed");
+      toast(error, "bad");
+      this.settle({ re: id, ok: false, error }, false, mutation);
+      this.changed();
+      return { id, promise, error };
     }
     this.changed();
     return { id, promise };
   },
   call(op, args = {}, options = {}) {
     return this.request(op, args, null, options).promise;
+  },
+  // One place for synchronous host failures (audit P2-17): sendUpdate can
+  // throw (host gone, oversized update, bridge variant). Callers decide
+  // the recovery; nobody may assume the update was queued.
+  send(payload) {
+    try {
+      this.lastSentAt = Date.now();
+      window.webxdc.sendUpdate({ payload }, "");
+      return true;
+    } catch (error) {
+      return false;
+    }
   },
   resend(id, pending = this.pending()) {
     const meta = pending[id];
@@ -1002,8 +1081,11 @@ const bridge = {
     meta.tries = (meta.tries || 0) + 1;
     meta.sent = Date.now();
     if (!this.save(pending, false)) { toast(t("storage_retry_unsent"), "bad"); return false; }
-    this.lastSentAt = Date.now();
-    window.webxdc.sendUpdate({ payload: Object.assign({}, payload, { retry: meta.tries }) }, "");
+    if (!this.send(Object.assign({}, payload, { retry: meta.tries }))) {
+      toast(t("send_failed"), "bad");
+      this.changed();
+      return false;
+    }
     this.changed();
     return true;
   },
@@ -1113,6 +1195,8 @@ const bridge = {
     const meta = pending[answer.re];
     const waiter = this.waiting.get(answer.re);
     if (!meta && !waiter) return;
+    if (!validAnswer(meta && meta.op, answer))
+      answer = { re: answer.re, ok: false, error: t("bad_answer") };
     const observed = meta && Number(meta.ts) > 0 ? Date.now() - Number(meta.ts) : -1;
     const group = meta && meta.op === "hello" ? "sync" : meta &&
       ["ask", "image", "code", "read", "search", "youtube_search", "music_search", "music_item", "action", "tool", "translate", "weather"].includes(meta.op) ? "request" : "";
