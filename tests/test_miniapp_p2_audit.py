@@ -410,3 +410,13 @@ def test_result_pending_checks_memory_context_not_only_storage():
     block = re.search(r"function resultPending\(key\) \{(.*?)\n\}", app, re.S).group(1)
     assert "bridge.ctxs.values()" in block
     assert "bridge.pending()" in block
+
+
+def test_pending_target_uses_memory_context_for_free_text_params():
+    """scrubCtx() drops free-text target params (a YouTube query) from the
+    persisted row; shortcut routing must use bridge.ctxs in-session or it
+    reopens an empty page (CI 2026-12-23, badged youtube shortcut)."""
+    app = read("app.js")
+    block = re.search(r"function pendingTarget\(meta, rid\) \{(.*?)\n\}", app, re.S).group(1)
+    assert "bridge.ctxs.get(rid)" in block
+    assert "pendingTarget(meta, rid)" in app

@@ -229,8 +229,12 @@ function chrome() {
 // Navigation badges report unread results only, never a request still running.
 // The top-right bell summarizes unread notices; all visible unread dots are centralized there.
 const badgeCounts = {};
-function pendingTarget(meta) {
-  const ctx = meta.ctx || {};
+function pendingTarget(meta, rid) {
+  // Same-session routing uses the full in-memory context: the persisted
+  // row is scrubbed (free-text params like a search query are dropped),
+  // so a shortcut back to a pending YouTube search lost its query and
+  // opened an empty page (CI 2026-12-23).
+  const ctx = (rid && bridge.ctxs.get(rid)) || meta.ctx || {};
   if (meta.op === "ask" && ctx.space) return { category: "ai", view: "chat", target: { view: "chat", params: { space: ctx.space } } };
   if (meta.op === "image") return { category: "ai", view: ctx.chatImage ? "chat" : "images",
     target: ctx.chatImage ? { view: "chat", params: { space: ctx.space } } : { view: "images", params: {} } };
@@ -243,8 +247,8 @@ function notificationCounts() {
   for (const item of store.get("notices", [])) {
     if (item.unread && !item.hidden && !pendingNoticePaint.has(item.id) && counts[item.category || "home"]) counts[item.category || "home"].unread += 1;
   }
-  for (const meta of Object.values(bridge.pending())) {
-    const target = pendingTarget(meta);
+  for (const [rid, meta] of Object.entries(bridge.pending())) {
+    const target = pendingTarget(meta, rid);
     if (target && counts[target.category]) counts[target.category].pending += 1;
   }
   counts.downloads.pending += cache.jobs.filter((job) => !["done", "failed", "cancelled"].includes(job.status)).length;
@@ -1242,14 +1246,14 @@ function shortcutCount(view, fallback = {}) {
   const matches = (target) => shortcutMatch(view, fallback, target);
   return {
     unread: store.get("notices", []).filter((item) => item.unread && !item.hidden && !pendingNoticePaint.has(item.id) && matches(item.target)).length,
-    pending: Object.values(bridge.pending()).map(pendingTarget).filter((item) => item && matches(item.target)).length,
+    pending: Object.entries(bridge.pending()).map(([rid, meta]) => pendingTarget(meta, rid)).filter((item) => item && matches(item.target)).length,
   };
 }
 function openNotifiedView(view, fallback = {}) {
   const matches = (target) => shortcutMatch(view, fallback, target);
   const item = store.get("notices", []).find((entry) => entry.unread && matches(entry.target));
   if (item) { openNotice(item); return; }
-  const pending = Object.values(bridge.pending()).map(pendingTarget).find((entry) => entry && matches(entry.target));
+  const pending = Object.entries(bridge.pending()).map(([rid, meta]) => pendingTarget(meta, rid)).find((entry) => entry && matches(entry.target));
   if (pending) go(pending.target.view, pending.target.params || {});
   else go(view, fallback);
 }
