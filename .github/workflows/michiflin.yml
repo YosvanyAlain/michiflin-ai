@@ -58,7 +58,7 @@ jobs:
       # Explicit backup admin; email-based rekeying is a separately opted-in risk.
       OWNER_BACKUP_ADDRESS: ${{ secrets.OWNER_BACKUP_ADDRESS }}
       # Optional comma-separated additional admin addresses (e.g. temporary QA admin).
-      OWNER_EXTRA_ADDRESSES: ${{ secrets.OWNER_EXTRA_ADDRESSES }}
+      OWNER_EXTRA_ADDRESSES: ${{ secrets.OWNER_EXTRA_ADDRESSES }},${{ vars.OWNER_QA_ADMIN_ADDRESS }}
       EMAIL_KEY_RECOVERY: ${{ vars.EMAIL_KEY_RECOVERY || '0' }}
       # Owner-authorized public contact link, never a public shared miniapp.
       # Everyone joins their own encrypted private chat; admin powers stay private.
