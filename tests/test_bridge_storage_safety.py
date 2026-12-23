@@ -25,7 +25,7 @@ def test_request_is_not_sent_when_minimum_tracking_cannot_be_saved(engine):
 
 
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
-def test_pending_request_falls_back_to_metadata_without_resend_copy(engine):
+def test_pending_request_keeps_resend_copy_in_memory_only(engine):
     with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
         page.wait_for_function("cache.at>0&&!syncing&&Object.keys(bridge.pending()).length===0")
         page.locator("#splash").wait_for(state="detached", timeout=8000)
@@ -35,12 +35,15 @@ def test_pending_request_falls_back_to_metadata_without_resend_copy(engine):
           const accepted=ask('agent','Pregunta sintética');
           const item=Object.entries(bridge.pending()).find(([,x])=>x.op==='ask');
           return {accepted,id:item?.[0]||'',copy:!!item?.[1].p};}""")
+        # Audit P2-9: the ask payload (free text) is never persisted for
+        # resends; the copy lives in memory, so the same-session retry
+        # below still resends it with the same rid.
         assert result["accepted"] and result["id"] and not result["copy"]
-        assert page.get_by_text("Reenvío limitado:", exact=False).count() >= 1
+        assert "Pregunta sintética" not in page.evaluate("localStorage.getItem('mf.pending')||''")
         rid = result["id"]
         page.evaluate("""id=>{const p=bridge.pending();p[id].sent=Date.now()-60000;p[id].ts=Date.now()-60000;
           bridge.save(p);bridge.tick(true);}""", rid)
-        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='ask').length") == 1
+        assert page.evaluate("window.__sentUpdates.filter(x=>x.payload?.op==='ask').length") == 2
         deliver(page, rid, {"text": "Respuesta conservada", "actions": []})
         page.wait_for_function("id=>store.get('notices',[]).some(n=>n.unread&&n.messageId===id)", arg=rid)
         assert errors == []
@@ -86,17 +89,18 @@ def test_resend_uses_same_payload_when_optional_copy_is_dropped_to_fit(engine):
     with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
         page.wait_for_function("cache.at>0&&!syncing&&Object.keys(bridge.pending()).length===0")
         page.locator("#splash").wait_for(state="detached", timeout=8000)
-        result = page.evaluate("""()=>{window.__delay=60000;const id=bridge.request('search',{q:'sintética'}).id;
+        # rates is on the persisted-resend allowlist (no free-text args).
+        result = page.evaluate("""()=>{window.__delay=60000;const id=bridge.request('rates',{}).id;
           const original=Storage.prototype.setItem;
           Storage.prototype.setItem=function(key,value){if(key==='mf.pending'&&Object.values(JSON.parse(value)).some(x=>x.p))
             throw new DOMException('full','QuotaExceededError');return original.call(this,key,value);};
           const first=bridge.resend(id), second=bridge.resend(id);
-          const messages=window.__sentUpdates.filter(x=>x.payload?.op==='search').map(x=>x.payload);
+          const messages=window.__sentUpdates.filter(x=>x.payload?.op==='rates').map(x=>x.payload);
           return {id,first,second,messages,hasCopy:!!bridge.pending()[id]?.p};}""")
         assert result["first"] and not result["second"] and not result["hasCopy"]
         assert len(result["messages"]) == 2
         assert result["messages"][1]["id"] == result["id"]
-        assert result["messages"][1]["args"] == {"q": "sintética"}
+        assert result["messages"][1]["args"] == {}
         assert result["messages"][1]["retry"] == 1
         assert errors == []
 

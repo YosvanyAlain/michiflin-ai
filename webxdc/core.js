@@ -645,6 +645,80 @@ function intentionHash(text) {
   };
   return pass(0) + pass(0x9e3779b9);
 }
+// Persisted resend copies are an allowlist, not a denylist (audit P2-9):
+// only operations whose arguments are enums, opaque ids or numbers may be
+// written to localStorage in mf.pending / mf.intents. Anything carrying
+// free text, URLs, history, sealed secrets or control data (ask, code,
+// command, search, translate, queue with a URL, filekit, admin, community,
+// feedback text, notes/links text, personal_ai sealed, settings pin...)
+// keeps its resend copy in memory only: same-session retries are unchanged,
+// but a storage copy or a later opening never sees the payload, and no
+// dictionary-checkable hash of it is persisted either. After a reopen the
+// pending row (op + rid) still lets the answer arrive and be routed; only
+// the automatic resend is unavailable, exactly as for >24 KB payloads and
+// the previously excluded sensitive ops.
+const RESEND_PERSIST = {
+  hello: [], models: [], health: [], estado: [], repair: [], reinstall: [],
+  rates: ["history", "days"],
+  weather: ["place_id"],
+  youtube_thumbs: ["ids", "quality"],
+  queue: ["do", "id", "part"],
+  settings: ["set", "reset"],
+  guidance: ["dismiss"],
+  weather_settings: ["do", "on", "place_id"],
+  notas: ["do", "id"], enlaces: ["do", "id"],
+  feedback: ["do", "id", "revision"],
+  books: ["do", "id", "page", "source", "language"],
+  browser_session: ["do", "site"],
+  personal_ai: ["do"],
+  public_groups: ["do"],
+};
+const TOKEN_VALUE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
+function persistableValue(value) {
+  if (typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "string") return TOKEN_VALUE.test(value);
+  if (Array.isArray(value)) return value.length <= 20 && value.every(persistableValue);
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value);
+    return entries.length <= 12 && entries.every(([key, item]) =>
+      TOKEN_VALUE.test(key) && (typeof item === "boolean" || typeof item === "number" && Number.isFinite(item) ||
+        typeof item === "string" && TOKEN_VALUE.test(item)));
+  }
+  return false;
+}
+function persistableRequest(op, args) {
+  const allowed = RESEND_PERSIST[op];
+  if (!allowed || !args || typeof args !== "object" || Array.isArray(args)) return false;
+  return Object.entries(args).every(([key, value]) => allowed.includes(key) && persistableValue(value));
+}
+// The routing context is persisted with the pending row, so it gets the
+// same treatment: keep only navigation/routing tokens, never the prompt,
+// the result key (which embeds the query) or free-text params. The full
+// context stays in memory for this opening (bridge.ctxs); after a reopen
+// the handler receives this scrubbed form and keys its result by rid.
+function scrubCtx(ctx) {
+  if (!ctx || typeof ctx !== "object" || Array.isArray(ctx)) return null;
+  const out = {};
+  for (const key of ["kind", "category", "label", "space"])
+    if (typeof ctx[key] === "string" && TOKEN_VALUE.test(ctx[key])) out[key] = ctx[key];
+  if (ctx.chatImage === true) out.chatImage = true;
+  const target = ctx.target;
+  if (target && typeof target === "object" && typeof target.view === "string" && TOKEN_VALUE.test(target.view)) {
+    const params = {};
+    if (target.params && typeof target.params === "object" && !Array.isArray(target.params))
+      for (const [key, value] of Object.entries(target.params))
+        if (TOKEN_VALUE.test(key) && persistableValue(value) && typeof value !== "object") params[key] = value;
+    out.target = { view: target.view, params };
+  }
+  return Object.keys(out).length ? out : null;
+}
+function validPersistedPayload(meta) {
+  const payload = meta && meta.p;
+  return !!(payload && typeof payload === "object" && payload.t === "req" &&
+    payload.op === meta.op && persistableRequest(payload.op, payload.args || {}));
+}
+
 function newNonce() {
   try {
     const bytes = new Uint8Array(16);
@@ -661,6 +735,9 @@ const bridge = {
   serial: store.get("serial", 0),
   waiting: new Map(),
   intents: new Map(), // canonical op+args -> { id, promise } while a mutation is in flight
+  copies: new Map(), // rid -> resend payload, memory only (never persisted unless allowlisted)
+  ctxs: new Map(), // rid -> full routing context, memory only; storage keeps scrubCtx()
+  keptNonces: new Map(), // intentKey -> {nonce, ts}: filekit cancel/timeout, memory only
   chunks: new Map(),
   // Keep just identifiers for this opening. A failed cleanup can leave even
   // an acknowledged entry in storage indefinitely, including past STALE_MS.
@@ -675,18 +752,54 @@ const bridge = {
   pending() {
     const pending = store.get("pending", {});
     const limit = Date.now() - STALE_MS;
-    for (const [id, meta] of Object.entries(pending))
-      if (this.finished.has(id) || (meta.ts < limit && !meta.ack)) delete pending[id];
+    let scrubbed = false;
+    for (const [id, meta] of Object.entries(pending)) {
+      if (this.finished.has(id) || !meta || typeof meta !== "object" || (meta.ts < limit && !meta.ack)) {
+        delete pending[id];
+        continue;
+      }
+      // Migration: copies/contexts persisted by older builds under the old
+      // denylist are removed on first read, not kept until they expire.
+      if (meta.p && !validPersistedPayload(meta)) { delete meta.p; scrubbed = true; }
+      const cleanCtx = scrubCtx(meta.ctx);
+      if (JSON.stringify(cleanCtx) !== JSON.stringify(meta.ctx || null)) { meta.ctx = cleanCtx; scrubbed = true; }
+      if (meta.intent && !Object.prototype.hasOwnProperty.call(RESEND_PERSIST, meta.op)) {
+        // An intent hash is only kept for allowlisted (non-sensitive) ops;
+        // legacy hashes of free-text intentions are dictionary-checkable.
+        meta.intent = null; scrubbed = true;
+      }
+    }
+    if (scrubbed) store.set("pending", pending, true);
+    if (!this._intentsScrubbed) {
+      this._intentsScrubbed = true;
+      const stored = store.get("intents", {});
+      let changed = false;
+      for (const [hash, meta] of Object.entries(stored))
+        if (!meta || !(meta.ts > limit) || !Object.prototype.hasOwnProperty.call(RESEND_PERSIST, meta.op)) {
+          delete stored[hash]; changed = true;
+        }
+      if (changed) store.set("intents", stored, true);
+    }
     return pending;
+  },
+  canResend(id, meta) {
+    return !!(meta && (meta.p || this.copies.has(id)) && !this.finished.has(id));
   },
   save(pending, reportFailure = true) {
     // A caller may hold an older snapshot while another reply is settled.
     for (const id of Object.keys(pending)) if (this.finished.has(id)) delete pending[id];
+    // Defence in depth: never write a non-allowlisted payload copy, even if
+    // a caller rebuilt the snapshot by hand.
+    for (const meta of Object.values(pending)) if (meta.p && !validPersistedPayload(meta)) delete meta.p;
     if (store.set("pending", pending, true)) return true;
     // store.set reports failure rather than throwing. Preserve the minimal
     // request metadata, dropping optional resend copies to save space.
     let removed = false;
-    for (const meta of Object.values(pending)) { if (meta.p) removed = true; delete meta.p; }
+    for (const [id, meta] of Object.entries(pending)) {
+      if (meta.p || this.copies.has(id)) removed = true;
+      delete meta.p;
+      this.copies.delete(id);
+    }
     if (store.set("pending", pending, true)) {
       if (removed) toast(t("storage_resend_limited"), "bad");
       return true;
@@ -723,25 +836,34 @@ const bridge = {
     const payload = { t: "req", id, op, args, lang: lang(), session: store.get("botSession", "") };
     if (mutation) payload.nonce = "0".repeat(32); // placeholder, replaced below; keeps size exact
     const size = new Blob([JSON.stringify({ payload })]).size;
-    // Payloads stored for resends may also persist their intention (hash +
-    // nonce) so a reopened app reuses it. Sensitive payloads stay
-    // memory-only, so their intentions cannot be recognized after a reopen.
-    const resendable = size <= RESENDABLE && !["admin", "owner_only", "invitacion", "feedback", "community", "notas"].includes(op) && !(op === "action" && args && args.book_token);
+    // Resend copy: memory for every small payload (same-session retries),
+    // localStorage only for the allowlist above. The intention hash+nonce
+    // is persisted under the same rule, so a reopened app reuses the nonce
+    // for allowlisted mutations; other intentions are recognized in memory
+    // while in flight and by their pending row after a reopen, but no
+    // dictionary-checkable hash of free-text args is ever stored.
+    const resendable = size <= RESENDABLE;
+    const persistable = resendable && persistableRequest(op, args);
     let intentHash = "";
     if (mutation) {
-      intentHash = intentionHash(intentKey);
-      if (resendable) {
+      if (persistable) {
+        intentHash = intentionHash(intentKey);
         const stored = store.get("intents", {});
         const limit = Date.now() - STALE_MS;
         for (const [hash, meta] of Object.entries(stored))
-          if (!meta || !(meta.ts > limit)) delete stored[hash];
+          // Entries without an op are legacy hashes of possibly free-text
+          // intentions: purge them instead of keeping them checkable.
+          if (!meta || !(meta.ts > limit) || !Object.prototype.hasOwnProperty.call(RESEND_PERSIST, meta.op)) delete stored[hash];
         const previous = stored[intentHash];
         payload.nonce = previous && typeof previous.nonce === "string" ? previous.nonce : newNonce();
-        stored[intentHash] = { nonce: payload.nonce, ts: Date.now() };
+        stored[intentHash] = { nonce: payload.nonce, ts: Date.now(), op };
         store.set("intents", stored, true);
       } else {
-        payload.nonce = newNonce();
-        intentHash = ""; // never persist even a hash of a sensitive payload
+        // A cancelled/timed-out filekit intention kept its nonce in memory
+        // so an identical retry in this opening reuses it (bot dedupes);
+        // it is never persisted with a hash of its sensitive args.
+        const kept = this.keptNonces.get(intentKey);
+        payload.nonce = kept && Date.now() - kept.ts < STALE_MS ? kept.nonce : newNonce();
       }
     }
     const reported = Number(window.webxdc.sendUpdateMaxSize) || 128000;
@@ -757,7 +879,7 @@ const bridge = {
       return { id: null, promise, error };
     }
     const pending = this.pending();
-    pending[id] = { op, ctx, quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, intent: intentHash || null, p: resendable ? payload : null };
+    pending[id] = { op, ctx: scrubCtx(ctx), quiet: options.quiet === true || op === "youtube_thumbs" || op === "guidance" || op === "books" && ["cover", "search", "archive_files"].includes(args.do), ts: Date.now(), sent: Date.now(), tries: 0, ack: 0, intent: intentHash || null, p: persistable ? payload : null };
     // Never send a potentially chargeable operation if the app cannot retain
     // even its minimal tracking metadata for a later response or reopen.
     if (!this.save(pending, false)) {
@@ -766,6 +888,10 @@ const bridge = {
       promise.catch(() => {});
       return { id: null, promise, error };
     }
+    // If storage pressure already dropped the persisted copy, do not keep a
+    // memory copy either: the limited-resend notice must stay truthful.
+    if (resendable && !(persistable && !pending[id].p)) this.copies.set(id, payload);
+    if (ctx) this.ctxs.set(id, ctx);
     const promise = new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
     promise.catch(() => {});
     if (mutation) this.intents.set(intentKey, { id, promise });
@@ -794,8 +920,8 @@ const bridge = {
   },
   resend(id, pending = this.pending()) {
     const meta = pending[id];
-    if (!meta || !meta.p || this.finished.has(id)) return false;
-    const payload = meta.p; // save() may remove the optional persisted copy
+    if (!this.canResend(id, meta)) return false;
+    const payload = meta.p || this.copies.get(id); // save() may remove the optional copy
     meta.tries = (meta.tries || 0) + 1;
     meta.sent = Date.now();
     if (!this.save(pending, false)) { toast(t("storage_retry_unsent"), "bad"); return false; }
@@ -808,7 +934,13 @@ const bridge = {
   // identical tap is a new intention and must get a fresh nonce.
   dropIntent(id, meta, keepStored = false) {
     for (const [key, intent] of this.intents)
-      if (intent.id === id) this.intents.delete(key);
+      if (intent.id === id) {
+        this.intents.delete(key);
+        const nonce = this.copies.get(id) && this.copies.get(id).nonce;
+        if (keepStored && nonce) this.keptNonces.set(key, { nonce, ts: Date.now() });
+        else if (!keepStored) this.keptNonces.delete(key);
+      }
+    this.copies.delete(id);
     if (meta && meta.intent && !keepStored) {
       // A duplicate intention under another rid may still be in flight.
       const shared = Object.entries(this.pending()).some(([other, item]) => other !== id && item.intent === meta.intent);
@@ -833,6 +965,7 @@ const bridge = {
     const waiter = this.waiting.get(id);
     if (waiter) waiter.reject(Object.assign(new Error(t("cancelled")), { cancelled: true }));
     this.waiting.delete(id);
+    this.ctxs.delete(id);
     this.changed();
   },
   receive(update) {
@@ -923,10 +1056,13 @@ const bridge = {
     if (data && typeof data === "object" && !Array.isArray(data) && "quota" in data && typeof onQuota === "function") onQuota(data.quota);
     if (answer.ok) this.lastRecvAt = Date.now();
     // A throwing view handler must not swallow the answer for the waiter.
+    // In this opening the handler gets the full in-memory context; after a
+    // reopen only the scrubbed persisted context exists.
     if (meta && this.handlers[meta.op]) {
-      try { this.handlers[meta.op](answer.ok ? answer.data : null, error, meta.ctx, answer.re, received); }
+      try { this.handlers[meta.op](answer.ok ? answer.data : null, error, this.ctxs.get(answer.re) || meta.ctx, answer.re, received); }
       catch (_e) { /* waiter below still settles */ }
     }
+    this.ctxs.delete(answer.re);
     if (waiter) {
       this.waiting.delete(answer.re);
       if (answer.ok) waiter.resolve(answer.data);
@@ -963,12 +1099,12 @@ const bridge = {
         continue;
       }
       const wait = RESEND_AFTER[Math.min(tries, RESEND_AFTER.length - 1)] / (eager ? 3 : 1);
-      if (meta.p && tries < RESEND_AFTER.length && nowMs - meta.sent > wait) this.resend(id, pending);
+      if (this.canResend(id, meta) && tries < RESEND_AFTER.length && nowMs - meta.sent > wait) this.resend(id, pending);
       // Long operations keep asking (same id+nonce) after the fast resends,
       // so a lost ack/answer is recovered instead of silently waiting.
-      else if (meta.p && OP_WAIT_MS[meta.op] && nowMs - meta.sent > 5 * 60 * 1000
+      else if (this.canResend(id, meta) && OP_WAIT_MS[meta.op] && nowMs - meta.sent > 5 * 60 * 1000
                && nowMs - meta.ts < answerWaitMs(meta)) this.resend(id, pending);
-      else if (nowMs - meta.ts > answerWaitMs(meta) && (!meta.p || tries >= RESEND_AFTER.length))
+      else if (nowMs - meta.ts > answerWaitMs(meta) && (!this.canResend(id, meta) || tries >= RESEND_AFTER.length))
         this.settle({ re: id, ok: false, error: t("no_answer") }, false, meta.op === "filekit");
     }
   },
@@ -978,7 +1114,7 @@ const bridge = {
     store.set("floors", {});
     const pending = this.pending();
     for (const [id, meta] of Object.entries(pending)) {
-      if (meta.p) this.resend(id, pending);
+      if (this.canResend(id, meta)) this.resend(id, pending);
       // Repair must not abandon a long operation the bot may still be
       // running just because its payload was too big to store for resend.
       else if (OP_WAIT_MS[meta.op] && Date.now() - meta.ts < OP_WAIT_MS[meta.op]) continue;

@@ -456,7 +456,7 @@ function pendingSheet() {
     fill(rows, ...entries.slice(0, limit).map(([id, meta]) => h("div", { class: "pending-compact-row" },
       h("i", { class: "spinner" }), h("div", { class: "grow" }, h("b", {}, opLabel(meta.op)),
         h("small", { class: "muted" }, ...pendingState(meta))),
-      meta.p ? iconButton("refresh", t("retry"), () => { if (bridge.resend(id)) toast(t("retry_sent"), "ok"); closeSheet(); }) : null,
+      bridge.canResend(id, meta) ? iconButton("refresh", t("retry"), () => { if (bridge.resend(id)) toast(t("retry_sent"), "ok"); closeSheet(); }) : null,
       iconButton("close", t("cancel"), () => { bridge.forget(id); closeSheet(); }))));
     more.hidden = entries.length <= limit;
   };
@@ -739,7 +739,11 @@ async function fetchView(target, op, args, draw, options = {}) {
     (op === "action" && args.kind === "transcript");
   const selectedId = reportable && openingNoticeKey ? activeNoticeId : "";
   const legacy = op + JSON.stringify(args), canonical = resultKey(op, args);
-  if (reportable && openingNoticeKey && ![canonical, legacy].includes(baseResultKey(openingNoticeKey))) {
+  if (reportable && openingNoticeKey && ![canonical, legacy].includes(baseResultKey(openingNoticeKey))
+      && !savedResult(openingNoticeKey) && !resultMemoHas(openingNoticeKey)) {
+    // No snapshot under the notice key and it is not this query's result:
+    // expired. A rid-keyed snapshot (answer after a reopen, when the query
+    // was never persisted) is shown below instead of failing.
     fill(target, failure(t("notification_expired"))); renderedResult(target, "", selectedId); return;
   }
   const key = reportable ? (openingNoticeKey || canonical) : legacy;
@@ -1270,10 +1274,14 @@ function resultContext(key, label) {
     category: definition.tab || current.view, label };
 }
 function receiveViewResult(data, error, ctx, rid, received = true) {
-  if (!ctx || ctx.kind !== "view-result" || !ctx.key || !ctx.target) return;
+  if (!ctx || ctx.kind !== "view-result" || !ctx.target) return;
+  // After a reopen the persisted context has no result key (it embeds the
+  // query, audit P2-9): key the snapshot by rid instead, like translate and
+  // weather already do. fetchView shows it via the notice's opening key.
+  const baseKey = ctx.key || JSON.stringify(["pending-result-v1", rid]);
   // If localStorage refused the notice update, never overwrite a result that
   // an old notice still points to. The failure is already shown by store.set.
-  const key = preserveUnreadResult(ctx.key) ? ctx.key : JSON.stringify(["notice-snapshot-v1", ctx.key, rid]);
+  const key = preserveUnreadResult(baseKey) ? baseKey : JSON.stringify(["notice-snapshot-v1", baseKey, rid]);
   // Keep both successful replies and errors available while this app stays
   // open, even if persistent storage is full or the reply exceeds its limit.
   rememberResultInMemory(key, error ? null : data, now(), error);
@@ -1287,7 +1295,7 @@ function receiveViewResult(data, error, ctx, rid, received = true) {
         reader: "tab_web", transcript: "act_transcript", music_item: "music_files_title" })[view] || "tab_web");
     resultNotice(`${name} · ${t("notification_query_failed")}`, "bad", options, received);
   } else resultNotice(t(ctx.label), "ok", options, received);
-  bus.emit("result:" + ctx.key, { data, error, rid, key });
+  bus.emit("result:" + baseKey, { data, error, rid, key });
 }
 for (const op of ["search", "youtube_search", "music_search", "tool", "read", "music_item", "action"]) bridge.handlers[op] = receiveViewResult;
 bridge.handlers.translate = (data, error, ctx, rid, received = true) => {
