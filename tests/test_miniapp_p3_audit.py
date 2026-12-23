@@ -51,6 +51,17 @@ def test_no_dead_css_classes():
         assert dead == [], (rel, dead)
 
 
+def test_community_paint_is_incremental():
+    """No total-snapshot stringify fingerprint and no per-message scans
+    in the community view; node reuse is proven by
+    tests/community_paint.js (identity across polls)."""
+    community = read("views/community.js")
+    assert "JSON.stringify([snap.seq" not in community
+    assert "snap.messages.find" not in community
+    assert "messageNodes" in community and "sameShape" in community
+    assert "nameColorCache" in community  # no getComputedStyle per author
+
+
 def test_no_unused_keyframes():
     css = "\n".join(read(rel) for rel in CSS_FILES)
     defined = set(re.findall(r"@keyframes\s+([a-zA-Z0-9_-]+)", css))

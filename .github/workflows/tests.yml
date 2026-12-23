@@ -126,6 +126,7 @@ jobs:
           node tests/bridge.js
           node tests/coder_history.js
           node tests/live_web.js
+          node tests/community_paint.js
           for file in webxdc/*.js webxdc/components/*.js webxdc/views/*.js webxdc/i18n/*.js webxdc/vendor/noble/*.js; do node --check "$file"; done
           git diff --check
 
