@@ -348,3 +348,6 @@
    reach the lightbox, not only pointer users (audit P3-20). */
 .hg-image-open{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:10px}
 .hg-image-open:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}
+
+@media (prefers-contrast:more){.hg-bubble,.hg-attachment img{border:1px solid var(--line-strong)}}
+@media (forced-colors:active){.hg-bubble,.hg-poll-option,.hg-reaction{background:Canvas;color:CanvasText;border:1px solid CanvasText;box-shadow:none}.hg-message.mine .hg-bubble{background:Highlight;color:HighlightText}.hg-image-open:focus-visible{outline:3px solid Highlight}}

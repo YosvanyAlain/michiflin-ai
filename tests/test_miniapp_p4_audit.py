@@ -182,3 +182,32 @@ def test_utility_inputs_have_real_labels_and_error_wiring():
     css = read("app.css")
     assert ".util-field-label" in css
     assert '.input[aria-invalid="true"]' in css
+
+
+def test_no_backdrop_filter_on_opaque_surfaces():
+    """Blur over the opaque --surface (header, tab bar, scroll cue) cost
+    GPU time and changed nothing. Only translucent overlays keep it."""
+    css = re.sub(r"/\*.*?\*/", "", read("app.css"), flags=re.S)
+    for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        if "backdrop-filter" in body:
+            assert "rgba(" in body, (selector.strip(), body)
+    for gone in (".top", ".tabs", ".scroll-discovery"):
+        blocks = [body for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+                  if selector.strip() == gone]
+        assert blocks and all("backdrop-filter" not in b for b in blocks), gone
+
+
+def test_prefers_contrast_and_forced_colors_support():
+    css = read("app.css")
+    contrast = re.search(r"@media \(prefers-contrast: more\) \{(.*?)\n\}\n", css, re.S).group(1)
+    assert "--muted:" in contrast and "--line-strong:" in contrast
+    assert "outline-width: 3px" in contrast
+    forced = re.search(r"@media \(forced-colors: active\) \{(.*?)\n\}\n", css, re.S).group(1)
+    for token in ("Canvas", "CanvasText", "ButtonFace", "ButtonText",
+                  "Highlight", "HighlightText", "LinkText"):
+        assert token in forced, token
+    # Colour samples/covers are content and keep their colours.
+    assert "forced-color-adjust: none" in forced
+    community = read("styles/community.css")
+    assert "prefers-contrast:more" in community
+    assert "forced-colors:active" in community

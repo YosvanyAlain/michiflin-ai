@@ -2256,15 +2256,13 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
    Theme-aware across Light / Dark / System, all 14 styles & all accents.
    ========================================================================== */
 
-/* Frosted glass sticky header, bottom tab bar & desktop rail */
+/* Sticky header & bottom tab bar. No backdrop-filter: both sit on the
+   opaque --surface, so the blur cost GPU time and changed nothing
+   (audit P3-20). Translucent overlays below keep theirs. */
 .top {
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
 }
 .tabs {
-  backdrop-filter: blur(20px) saturate(170%);
-  -webkit-backdrop-filter: blur(20px) saturate(170%);
   border-top: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
 }
 .tabs .tab, .rail .tab {
@@ -2961,10 +2959,8 @@ button.card:active, .tile:active, .settings-tile:active, .utility-tile:active, .
   background: color-mix(in srgb, #f59e0b 11%, var(--surface-2));
 }
 
-/* Refined floating scroll-discovery cue */
+/* Refined floating scroll-discovery cue (opaque surface: no blur). */
 .scroll-discovery {
-  backdrop-filter: blur(12px) saturate(160%);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
   border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
   box-shadow: 0 8px 22px rgba(0, 0, 0, .28);
   opacity: .92;
@@ -4516,3 +4512,40 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
 .util-field-label { font-size: 12px; font-weight: 650; color: var(--muted); }
 .util-pair, .util-pair-eq { align-items: end; }
 .input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+
+/* More contrast on request: stronger secondary text, lines and focus,
+   in every style/theme (the attribute selectors outrank style blocks). */
+@media (prefers-contrast: more) {
+  :root[data-style][data-theme] {
+    --muted: color-mix(in srgb, var(--text) 80%, var(--bg));
+    --text-3: color-mix(in srgb, var(--text) 84%, var(--bg));
+    --line: color-mix(in srgb, var(--text) 34%, transparent);
+    --line-strong: color-mix(in srgb, var(--text) 48%, transparent);
+  }
+  .card, .tile, .chip, .btn, .input, .segmented, .look-grid > button,
+  .accent-row > button, .home-banner-pause { border: 1px solid var(--line-strong); }
+  :focus-visible { outline-width: 3px; }
+  a, .link { text-decoration: underline; text-underline-offset: 2px; }
+  .home-banner-dot::after { opacity: .8; }
+}
+/* Forced colours (Windows High Contrast): hand the palette to the system,
+   keep structure with borders, and preserve only true colour samples. */
+@media (forced-colors: active) {
+  body { background: Canvas; color: CanvasText; }
+  .top, .tabs, .rail, .card, .tile, .settings-tile, .utility-tile, .sheet-panel,
+  .hero, .rate-banner, .weather-banner, .bubble, .notice, .local-tool-result {
+    background: Canvas; color: CanvasText; border: 1px solid CanvasText; box-shadow: none; }
+  .btn, .chip, .segmented button, .input, .icon-btn, .home-banner-pause,
+  .look-grid > button, .accent-row > button, .coder-action {
+    background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; box-shadow: none; }
+  .btn.primary, .chip.on, .segmented button.on, .tab.on,
+  .look-grid > button.on, .accent-row > button.on {
+    background: Highlight; color: HighlightText; border-color: Highlight; }
+  a, .link { color: LinkText; text-decoration: underline; }
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  .home-banner-dot::after { background: GrayText; opacity: 1; }
+  .home-banner-dot.on::after { background: Highlight; }
+  .input[aria-invalid="true"] { border-color: MarkText; outline: 2px solid Mark; }
+  /* Colour samples and generated covers are content, like images. */
+  .look-preview, .accent-dot, .book-cover-art { forced-color-adjust: none; }
+}
