@@ -610,6 +610,55 @@ function segmented(value, options, onchange) {
   return root;
 }
 
+// Visual radio group for appearance choices: each option shows its colours
+// instead of asking the reader to pick a name blind. Roving tabindex with
+// arrow/Home/End keys, automatic activation like segmented().
+function swatchGroup(value, options, onchange, label, groupClass) {
+  const root = h("div", { class: groupClass, role: "radiogroup", "aria-label": label });
+  const paint = (chosen) => root.querySelectorAll("button").forEach((node) => {
+    const selected = node.dataset.key === chosen;
+    node.classList.toggle("on", selected);
+    node.setAttribute("aria-checked", String(selected));
+    node.tabIndex = selected ? 0 : -1;
+  });
+  options.forEach(([key, name, preview]) => add(root, h("button", {
+    type: "button", class: key === value ? "on" : "", role: "radio",
+    "aria-checked": String(key === value), "aria-label": name,
+    tabindex: key === value ? "0" : "-1", "data-key": key,
+    onclick: () => { paint(key); onchange(key); },
+  }, preview, h("span", { class: "look-name" }, name))));
+  root.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const buttons = [...root.querySelectorAll("button")];
+    const at = buttons.indexOf(document.activeElement);
+    if (at < 0 || !buttons.length) return;
+    event.preventDefault();
+    const step = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+    const next = event.key === "Home" ? 0
+      : event.key === "End" ? buttons.length - 1
+      : (at + step + buttons.length) % buttons.length;
+    buttons[next].focus();
+    buttons[next].click();
+  });
+  return root;
+}
+
+function stylePreview(style) {
+  const [bg, surface, accent, dark] = STYLE_SWATCHES[style];
+  return h("span", { class: "look-preview", "aria-hidden": "true",
+      style: `background:linear-gradient(120deg, ${bg} 58%, ${dark} 58%)` },
+    h("span", { class: "look-preview-card", style: `background:${surface}` },
+      h("i", { class: "look-preview-line" }),
+      h("i", { class: "look-preview-line short" }),
+      h("i", { class: "look-preview-pill", style: `background:${accent}` })));
+}
+
+function accentPreview(accent) {
+  const colour = ACCENT_SWATCHES[accent];
+  return h("span", { class: "accent-dot", "aria-hidden": "true",
+    style: colour ? `background:${colour}` : "background:var(--accent)" });
+}
+
 function autosize(area) {
   const fit = () => {
     area.style.height = "auto";
@@ -4825,17 +4874,21 @@ VIEWS.settings = {
           savePrefs();
           applyLook();
         })),
-        appRow(t("set_style"), select(prefs.style, VISUAL_STYLES.map((style) => [style, t("style_" + style)]), (value) => {
-          prefs.style = value;
-          savePrefs();
-          applyLook();
-        })),
-        appRow(t("set_accent"), select(prefs.accent, [["style", t("accent_style")], ["teal", t("accent_teal")],
-          ["violet", t("accent_violet")], ["blue", t("accent_blue")], ["rose", t("accent_rose")]], (value) => {
-          prefs.accent = value;
-          savePrefs();
-          applyLook();
-        })),
+        h("div", { class: "setting look-setting" }, h("span", { class: "grow" }, t("set_style")),
+          swatchGroup(prefs.style, VISUAL_STYLES.map((style) =>
+            [style, t("style_" + style), stylePreview(style)]), (value) => {
+            prefs.style = value;
+            savePrefs();
+            applyLook();
+          }, t("set_style"), "look-grid")),
+        h("div", { class: "setting look-setting" }, h("span", { class: "grow" }, t("set_accent")),
+          swatchGroup(prefs.accent, [["style", t("accent_style")], ["teal", t("accent_teal")],
+            ["violet", t("accent_violet")], ["blue", t("accent_blue")], ["rose", t("accent_rose")]]
+            .map(([key, name]) => [key, name, accentPreview(key)]), (value) => {
+            prefs.accent = value;
+            savePrefs();
+            applyLook();
+          }, t("set_accent"), "accent-row")),
         h("small", { class: "style-hint" }, t("style_hint")),
         appRow(t("set_engine"), select(searchEngine(prefs.engine), ENGINES.map((key) => [key, t("engine_" + key)]), (value) => {
           prefs.engine = value;

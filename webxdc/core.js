@@ -264,6 +264,28 @@ const VISUAL_STYLES = Object.freeze([
   "michiflin", "material", "ocean", "pearl", "onyx", "emerald", "sapphire",
   "amethyst", "ruby", "copper", "arctic", "mocha", "aurora"
 ]);
+// Swatches for the appearance picker: [light bg, surface, accent, dark bg],
+// copied from the :root[data-style] blocks in app.css (a test keeps them in
+// sync) so choosing a look is no longer done blind.
+const STYLE_SWATCHES = Object.freeze({
+  michiflin: ["#f3f6f6", "#ffffff", "#0e8577", "#0a1413"],
+  material: ["#f8f7ff", "#fffaff", "#65499c", "#15121b"],
+  ocean: ["#edf5fa", "#ffffff", "#12638a", "#081a26"],
+  pearl: ["#f6f2ea", "#fffdf9", "#795127", "#1c1714"],
+  onyx: ["#f0f1f2", "#ffffff", "#46505e", "#13161b"],
+  emerald: ["#eef6f1", "#fbfefc", "#176346", "#0a1b14"],
+  sapphire: ["#eef3fb", "#fcfdff", "#244f92", "#0d1627"],
+  amethyst: ["#f7f0fa", "#fefbff", "#763c8c", "#1b1221"],
+  ruby: ["#fbf1f2", "#fffbfb", "#8b3550", "#211216"],
+  copper: ["#f9f1ec", "#fffbf8", "#954128", "#211610"],
+  arctic: ["#edf7f8", "#faffff", "#126273", "#0b1b20"],
+  mocha: ["#f8f2ed", "#fffaf6", "#72503d", "#1c1512"],
+  aurora: ["#f3f3fb", "#fdfdff", "#584b96", "#151522"],
+});
+// Accent dots; "style" follows the chosen look, so it has no fixed colour.
+const ACCENT_SWATCHES = Object.freeze({
+  style: null, teal: "#087365", violet: "#65489a", blue: "#175e9d", rose: "#9d335f",
+});
 const prefs = Object.assign({ lang: "auto", theme: "system", style: "michiflin", accent: "style", engine: "web" }, store.get("prefs", {}));
 
 function savePrefs() {

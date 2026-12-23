@@ -72,18 +72,24 @@ def test_classic_styles_light_dark_accent_persist_and_fit(engine, width):
         page.evaluate("go('settings',{section:'appearance'})")
         styles = page.get_by_label("Estilo visual")
         accents = page.get_by_label("Color de acento")
-        assert styles.locator("option").count() == 13  # three classic looks and ten premium palettes
-        assert accents.locator("option").count() == 5
+        # Visual swatch picker (audit P3-20): 13 looks, 5 accents, as radios.
+        assert styles.get_by_role("radio").count() == 13
+        assert accents.get_by_role("radio").count() == 5
+        assert styles.locator(".look-preview").count() == 13
+        assert accents.locator(".accent-dot").count() == 5
+        style_names = {"michiflin": "Michiflin", "material": "Material You", "ocean": "Océano"}
+        accent_names = {"style": "Del estilo", "teal": "Verde agua", "violet": "Violeta",
+                        "blue": "Azul", "rose": "Frambuesa"}
         # Narrow iPhone screens must show the entire setting label, not hide it
         # underneath the system/light/dark segmented control.
         label = page.get_by_text("Apariencia", exact=True)
         assert label.evaluate("e => e.scrollWidth <= e.clientWidth")
         for style in ("michiflin", "material", "ocean"):
-            styles.select_option(style)
+            styles.get_by_role("radio", name=style_names[style]).click()
             for theme in ("light", "dark"):
                 page.evaluate("theme => {prefs.theme=theme;applyLook();}", theme)
                 for accent in ("style", "teal", "violet", "blue", "rose"):
-                    accents.select_option(accent)
+                    accents.get_by_role("radio", name=accent_names[accent]).click()
                     actual = page.evaluate("""() => {
                       const d = document.documentElement, css = getComputedStyle(d), main = document.querySelector('#view');
                       function rgb(s) { const p = document.createElement('span'); p.style.color=s; document.body.appendChild(p);
@@ -101,8 +107,8 @@ def test_classic_styles_light_dark_accent_persist_and_fit(engine, width):
             if width == 390:
                 screenshot_if_requested(page, f"style-{style}-dark")
         # Select through the actual UI; local prefs survive a reload of this instance.
-        styles.select_option("material")
-        accents.select_option("rose")
+        styles.get_by_role("radio", name="Material You").click()
+        accents.get_by_role("radio", name="Frambuesa").click()
         page.reload(wait_until="domcontentloaded")
         page.wait_for_function("document.documentElement.dataset.style==='material'")
         assert page.evaluate("document.documentElement.dataset.accent") == "rose"

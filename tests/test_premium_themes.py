@@ -23,22 +23,25 @@ def test_premium_selector_is_bilingual_accessible_and_persistent(language, engin
         style_label = "Estilo visual" if language == "es" else "Visual style"
         accent_label = "Color de acento" if language == "es" else "Accent color"
         styles = page.get_by_label(style_label)
-        options = styles.locator("option").evaluate_all("items => items.map(item => [item.value,item.textContent])")
+        # Visual swatch picker (audit P3-20): radios with colour previews.
+        options = styles.get_by_role("radio").evaluate_all(
+            "items => items.map(item => [item.dataset.key,item.getAttribute('aria-label')])")
         assert len(options) == len(set(key for key, _ in options)) == 13
+        assert styles.locator(".look-preview").count() == 13
         for key, names in PREMIUM.items():
             assert [key, names[language == "en"]] in options
-            styles.select_option(key)  # exercise the actual accessible setting
+            styles.locator(f'[data-key="{key}"]').click()  # exercise the actual accessible setting
             assert page.evaluate("document.documentElement.dataset.style") == key
             assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--look-banner-a').trim()")
             assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
-        page.get_by_label(accent_label).select_option("rose")
+        page.get_by_label(accent_label).locator('[data-key="rose"]').click()
         page.get_by_role("tab", name="Oscuro" if language == "es" else "Dark", exact=True).click()
         page.reload(wait_until="domcontentloaded")
         page.wait_for_function("document.documentElement.dataset.style === 'aurora'")
         assert page.evaluate("[document.documentElement.dataset.theme,document.documentElement.dataset.accent]") == ["dark", "rose"]
         page.evaluate("go('settings',{section:'appearance'})")
-        assert page.get_by_label(style_label).input_value() == "aurora"
-        assert page.get_by_label(accent_label).input_value() == "rose"
+        assert page.get_by_label(style_label).locator('[data-key="aurora"]').get_attribute("aria-checked") == "true"
+        assert page.get_by_label(accent_label).locator('[data-key="rose"]').get_attribute("aria-checked") == "true"
         assert errors == []
 
 

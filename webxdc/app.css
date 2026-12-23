@@ -4456,3 +4456,28 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
 .home-banner-pause[aria-pressed="true"] { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); }
 .home-banner-pause:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .home-banner-pause { transition: none; } }
+
+/* Appearance swatches: a miniature of each look (light ground, dark
+   corner, surface card, accent pill) and accent dots, chosen by eye. */
+.look-setting { flex-wrap: wrap; }
+.look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+  gap: 8px; width: 100%; }
+.look-grid > button, .accent-row > button { display: flex; flex-direction: column; gap: 7px;
+  min-height: 44px; padding: 8px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.look-grid > button.on, .accent-row > button.on { border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 16px color-mix(in srgb, var(--accent) 18%, transparent); }
+.look-grid > button:focus-visible, .accent-row > button:focus-visible {
+  outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.look-preview { display: block; height: 46px; border-radius: 9px; padding: 7px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.look-preview-card { display: flex; flex-direction: column; gap: 4px; width: 62%;
+  padding: 6px 7px; border-radius: 6px; box-shadow: 0 2px 7px rgba(10, 18, 20, .14); }
+.look-preview-line { display: block; height: 4px; border-radius: 2px; background: rgba(90, 105, 110, .45); }
+.look-preview-line.short { width: 64%; }
+.look-preview-pill { display: block; width: 52%; height: 7px; border-radius: 99px; margin-top: 2px; }
+.look-name { font-size: 12.5px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.accent-row { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.accent-row > button { flex-direction: row; align-items: center; padding: 8px 13px 8px 9px; border-radius: 999px; }
+.accent-dot { flex: none; width: 20px; height: 20px; border-radius: 50%;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--surface) 55%, transparent), 0 1px 4px rgba(10, 18, 20, .25); }

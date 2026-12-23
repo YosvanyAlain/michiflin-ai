@@ -41,3 +41,51 @@ def test_bell_swing_is_finite():
     assert re.search(
         r"@media\(prefers-reduced-motion:reduce\)\{"
         r"\.notification-toggle\.has-unread > \.ic\{animation:none\}\}", css)
+
+
+def _css_block(css, selector):
+    return re.search(re.escape(selector) + r" \{([^}]*)\}", css).group(1)
+
+
+def _css_var(block, name):
+    return re.search(re.escape(name) + r":\s*([^;]+);", block).group(1).strip()
+
+
+def test_style_and_accent_swatches_match_css():
+    """The appearance picker shows colour previews; the swatch table must
+    not drift from the palettes app.css actually applies."""
+    css, core = read("app.css"), read("core.js")
+    styles = re.findall(r'"(\w+)"', re.search(
+        r"VISUAL_STYLES = Object\.freeze\(\[(.*?)\]\)", core, re.S).group(1))
+    assert len(styles) == 13
+    table = {name: colours for name, *colours in re.findall(
+        r'(\w+): \["(#[0-9a-f]+)", "(#[0-9a-f]+)", "(#[0-9a-f]+)", "(#[0-9a-f]+)"\]',
+        re.search(r"STYLE_SWATCHES = Object\.freeze\(\{(.*?)\}\);", core, re.S).group(1))}
+    assert sorted(table) == sorted(styles)
+    dark_bg = {"michiflin": "#0a1413", "material": "#15121b", "ocean": "#081a26"}
+    for style in styles:
+        block = _css_block(css, ":root" if style == "michiflin"
+                           else f':root[data-style="{style}"]')
+        bg, surface, accent, dark = table[style]
+        assert (bg, surface, accent) == (
+            _css_var(block, "--bg"), _css_var(block, "--surface"),
+            _css_var(block, "--accent")), style
+        expected_dark = dark_bg.get(style) or _css_var(block, "--look-dark-bg")
+        assert dark == expected_dark, style
+    accents = dict(re.findall(
+        r'(\w+): "(#[0-9a-f]+)"',
+        re.search(r"ACCENT_SWATCHES = Object\.freeze\(\{(.*?)\}\);", core, re.S).group(1)))
+    assert sorted(accents) == ["blue", "rose", "teal", "violet"]
+    for accent, colour in accents.items():
+        block = _css_block(css, f':root[data-accent="{accent}"]')
+        assert colour == _css_var(block, "--accent"), accent
+
+
+def test_appearance_picker_is_visual_radiogroup():
+    app = read("app.js")
+    assert 'swatchGroup(prefs.style' in app and '"look-grid"' in app
+    assert 'swatchGroup(prefs.accent' in app and '"accent-row"' in app
+    assert 'role: "radiogroup"' in app and 'role: "radio"' in app
+    assert '"aria-checked"' in app
+    # The blind selects are gone.
+    assert "select(prefs.style" not in app and "select(prefs.accent" not in app
