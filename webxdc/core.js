@@ -1268,43 +1268,92 @@ function rich(text, hooks) {
 }
 
 // Reader pages arrive as HTML: keep the structure, drop anything active.
-const DROP = "script,style,iframe,object,embed,form,input,button,link,meta,base,svg,math,noscript,template,video,audio,source,track,canvas,details,dialog";
+// Allowlist by construction (audit P2-11): the parsed tree is never
+// imported or serialized; a fresh tree is built node by node with only
+// known tags/attributes/URL schemes, so foreign-content (svg/math),
+// template/noscript and mutation-XSS shapes cannot survive a reparse in
+// another WebView. Unknown tags are unwrapped (children kept); active
+// tags are dropped with their content.
+const SANITIZE_TAGS = new Set(("p br hr h1 h2 h3 h4 h5 h6 ul ol li dl dt dd " +
+  "table thead tbody tfoot tr td th caption colgroup col blockquote pre code " +
+  "em strong b i u s small sub sup mark abbr cite q span div section article " +
+  "header footer main figure figcaption img a time address details summary").split(" "));
+const SANITIZE_DROP = new Set(("script style iframe object embed form input button " +
+  "select textarea keygen link meta base title head svg math noscript template " +
+  "video audio source track canvas dialog frame frameset applet portal area map").split(" "));
+
+function sanitizeUrl(value, image) {
+  // Browsers strip ASCII whitespace/control inside schemes; validate the
+  // same normalized form so "java\tscript:" cannot slip past a prefix check.
+  const clean = String(value || "").replace(/[\u0000-\u0020\u007f]/g, "");
+  if (image) return /^data:image\/(png|jpe?g|gif|webp|avif|bmp)[;,]/i.test(clean) ? clean : "";
+  return /^(https?:\/\/|mailto:|#)/i.test(clean) ? clean : "";
+}
 
 function sanitize(html, hooks) {
-  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
-  const root = doc.body.firstChild;
-  root.querySelectorAll(DROP).forEach((node) => node.remove());
-  root.querySelectorAll("*").forEach((node) => {
-    for (const attribute of [...node.attributes]) {
-      const name = attribute.name.toLowerCase();
-      const keep = ["href", "src", "alt", "title", "colspan", "rowspan", "data-card"].includes(name);
-      const inlineImage = node.tagName === "IMG" && name === "src" && /^data:image\//i.test(attribute.value);
-      if (!keep || (!inlineImage && /^\s*(javascript|data|vbscript):/i.test(attribute.value))) node.removeAttribute(attribute.name);
+  const doc = new DOMParser().parseFromString(`<div>${String(html || "").slice(0, 2000000)}</div>`, "text/html");
+  const source = doc.body.firstChild;
+  const fragment = h("div", { class: "page-body" });
+  let budget = 30000; // nodes; reader pages are far smaller, abuse is not
+  const numeric = (value) => /^\d{1,5}$/.test(value || "") ? value : "";
+  const build = (node, parent, depth) => {
+    for (const child of [...node.childNodes]) {
+      if (budget-- <= 0 || depth > 100) return;
+      if (child.nodeType === 3) {
+        parent.append(document.createTextNode(child.nodeValue.replace(EMOJI, "")));
+        continue;
+      }
+      if (child.nodeType !== 1) continue; // comments, doctypes, PIs
+      const tag = child.tagName.toLowerCase();
+      if (SANITIZE_DROP.has(tag)) continue;
+      if (!SANITIZE_TAGS.has(tag)) { build(child, parent, depth + 1); continue; }
+      if (tag === "img") {
+        const src = sanitizeUrl(child.getAttribute("src"), true);
+        if (!src) continue; // only inline raster images; no network/tracking
+        const img = h("img", { src, alt: String(child.getAttribute("alt") || "").slice(0, 500) });
+        const width = numeric(child.getAttribute("width")), height = numeric(child.getAttribute("height"));
+        if (width) img.setAttribute("width", width);
+        if (height) img.setAttribute("height", height);
+        parent.append(img);
+        continue;
+      }
+      const element = document.createElement(tag);
+      const title = child.getAttribute("title");
+      if (title && ["a", "abbr", "img"].includes(tag)) element.setAttribute("title", title.slice(0, 500));
+      if (tag === "article" && child.getAttribute("data-card") === "1") element.setAttribute("data-card", "1");
+      if (tag === "td" || tag === "th") {
+        for (const name of ["colspan", "rowspan"]) {
+          const value = numeric(child.getAttribute(name));
+          if (value) element.setAttribute(name, value);
+        }
+      }
+      if (tag === "col") { const span = numeric(child.getAttribute("span")); if (span) element.setAttribute("span", span); }
+      if (tag === "ol") { const start = numeric(child.getAttribute("start")); if (start) element.setAttribute("start", start); }
+      if (tag === "li") { const value = numeric(child.getAttribute("value")); if (value) element.setAttribute("value", value); }
+      if (tag === "time") {
+        const datetime = String(child.getAttribute("datetime") || "");
+        if (/^[0-9TZ:+.\- ]{1,40}$/.test(datetime)) element.setAttribute("datetime", datetime);
+      }
+      parent.append(element);
+      build(child, element, depth + 1);
+      if (tag === "a") {
+        const href = sanitizeUrl(child.getAttribute("href"), false);
+        if (href) {
+          element.classList.add("link");
+          element.setAttribute("role", "link");
+          element.tabIndex = 0;
+          element.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") { event.preventDefault(); hooks.href(href); }
+          });
+          element.addEventListener("click", (event) => {
+            event.preventDefault();
+            hooks.href(href);
+          });
+        }
+      }
     }
-    // Only inline images may load; any other src would reach the network
-    // (tracking) or a local scheme from reader HTML.
-    if (node.tagName === "IMG") {
-      if (!/^data:image\//.test(node.getAttribute("src") || "")) node.remove();
-    } else if (node.hasAttribute && node.hasAttribute("src")) node.removeAttribute("src");
-  });
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) node.nodeValue = node.nodeValue.replace(EMOJI, "");
-  const fragment = document.importNode(root, true);
-  fragment.className = "page-body";
-  fragment.querySelectorAll("a[href]").forEach((anchor) => {
-    const href = anchor.getAttribute("href");
-    anchor.removeAttribute("href");
-    anchor.classList.add("link");
-    anchor.setAttribute('role','link');
-    anchor.tabIndex=0;
-    anchor.addEventListener('keydown',event=>{
-      if(event.key==='Enter'){event.preventDefault();hooks.href(href);}
-    });
-    anchor.addEventListener("click", (event) => {
-      event.preventDefault();
-      hooks.href(href);
-    });
-  });
+  };
+  if (source) build(source, fragment, 0);
   return fragment;
 }
 

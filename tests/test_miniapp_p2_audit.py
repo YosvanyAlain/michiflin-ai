@@ -197,3 +197,137 @@ def test_boot_with_production_csp_and_inline_injection_blocked():
         finally:
             server.shutdown()
         assert not [e for e in errors if "Content Security Policy" in e and "boot" in e], errors
+
+
+# --- P2-11: reader sanitizer allowlist + adversarial fuzzing ---------------
+
+def test_sanitizer_is_allowlist_by_construction():
+    assert "SANITIZE_TAGS" in CORE and "SANITIZE_DROP" in CORE
+    body = re.search(r"function sanitize\(html, hooks\) \{(.*?)\n\}\n", CORE, re.S).group(1)
+    assert "importNode" not in body  # parsed tree is never adopted wholesale
+    assert "innerHTML" not in body
+    assert "sanitizeUrl" in body
+    # data-card survives only as the exact card marker the CSS uses.
+    assert 'getAttribute("data-card") === "1"' in body
+
+
+SANITIZER_VECTORS = [
+    "<script>window.__xss=1</script><p>ok</p>",
+    "<img src=x onerror=window.__xss=1>",
+    "<svg><animate onbegin=window.__xss=1></animate></svg><p>ok</p>",
+    "<math><mtext><script>window.__xss=1</script></mtext></math>",
+    "<a href='javascript:window.__xss=1'>x</a>",
+    "<a href='java\tscript:window.__xss=1'>x</a>",
+    "<a href=' &#14; javascript:window.__xss=1'>x</a>",
+    "<a href='data:text/html,<script>window.__xss=1</script>'>x</a>",
+    "<a href='vbscript:msgbox'>x</a>",
+    "<iframe srcdoc='<script>parent.__xss=1</script>'></iframe>",
+    "<form><button formaction='javascript:window.__xss=1'>x</button></form>",
+    "<details open ontoggle=window.__xss=1><summary>x</summary>y</details>",
+    "<body background='javascript:window.__xss=1'><p>ok</p>",
+    "<table background='x'><tr><td style='xss:expression(window.__xss=1)'>c</td></tr></table>",
+    "<img src='data:image/svg+xml,<svg onload=window.__xss=1></svg>'>",
+    "<img src='https://tracker.example/pixel.gif'>",
+    "<a href='https://example.com' onclick='window.__xss=1' ping='https://tracker.example'>ok</a>",
+    "<noscript><p title='</noscript><img src=x onerror=window.__xss=1>'>",
+    "<template><img src=x onerror=window.__xss=1></template><p>ok</p>",
+    "<math><annotation-xml encoding='text/html'><script>window.__xss=1</script></annotation-xml></math>",
+    "<svg><a xlink:href='javascript:window.__xss=1'><text>x</text></a></svg>",
+    "<div id='x' name='y' class='z' style='color:red' is='x-evil'><p>ok</p></div>",
+    "<object data='data:text/html,<script>window.__xss=1</script>'></object>",
+    "<embed src='data:text/html,<script>window.__xss=1</script>'>",
+    "<video><source onerror=window.__xss=1></video>",
+    "<audio src=x onerror=window.__xss=1></audio>",
+    "<input autofocus onfocus=window.__xss=1>",
+    "<select><style><img src=x onerror=window.__xss=1></style></select>",
+    "<a href='mailto:?body=/admin secreto'>x</a>",
+    "<article data-card='1' onclick='window.__xss=1'><a href='https://example.com'><h3>T</h3></a></article>",
+    "<p title='x' data-card='1'>ok</p>",
+    "<unknown-tag onclick='window.__xss=1'><p>kept</p></unknown-tag>",
+    "<!-- comment --><p>ok</p><?php window.__xss=1 ?>",
+    "<a href='HTTPS://EXAMPLE.COM/path'>ok</a>",
+    "<img src='data:image/png;base64,iVBORw0KGgo=' alt='dot'>",
+]
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_sanitizer_adversarial_corpus(engine):
+    from tests.test_webxdc_browser import browser_fixture
+    with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
+        page.wait_for_function("cache.at>0&&!syncing")
+        page.locator("#splash").wait_for(state="detached", timeout=8000)
+        result = page.evaluate("""vectors=>{
+          const allowed=new Set(('p br hr h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table thead tbody tfoot tr td th caption colgroup col blockquote pre code em strong b i u s small sub sup mark abbr cite q span div section article header footer main figure figcaption img a time address details summary').split(' '));
+          const allowedAttrs=new Set(['class','role','tabindex','title','alt','src','width','height','colspan','rowspan','span','start','value','datetime','data-card']);
+          const problems=[]; const hrefs=[];
+          for (const vector of vectors) {
+            const node=sanitize(vector,{href:(href)=>hrefs.push(href)});
+            document.body.append(node);
+            node.querySelectorAll('a').forEach(a=>a.click());
+            for (const el of node.querySelectorAll('*')) {
+              if (!allowed.has(el.tagName.toLowerCase())) problems.push('tag:'+el.tagName+':'+vector);
+              for (const attr of el.attributes) {
+                if (!allowedAttrs.has(attr.name)) problems.push('attr:'+attr.name+':'+vector);
+                if (/^on/i.test(attr.name)) problems.push('handler:'+attr.name);
+              }
+              if (el.tagName==='IMG' && !/^data:image\\/(png|jpe?g|gif|webp|avif|bmp)[;,]/i.test(el.getAttribute('src')||''))
+                problems.push('img-src:'+el.getAttribute('src'));
+              if (el.hasAttribute('href')) problems.push('href-kept:'+vector);
+            }
+            node.remove();
+          }
+          return {problems,hrefs,xss:window.__xss||null};
+        }""", SANITIZER_VECTORS)
+        assert result["problems"] == []
+        assert result["xss"] is None
+        for href in result["hrefs"]:
+            assert re.match(r"(https?://|mailto:|#)", href, re.I), href
+        # Benign structure survives.
+        kept = page.evaluate("""()=>{const n=sanitize(
+          '<article data-card="1"><a href="https://example.com"><h3>Título</h3></a></article>'+
+          '<table><tr><td colspan="2">celda</td></tr></table>'+
+          '<img src="data:image/png;base64,iVBORw0KGgo=" alt="punto">',{href(){}});
+          return {card:!!n.querySelector('article[data-card="1"]'),title:n.querySelector('h3')?.textContent,
+            cell:n.querySelector('td')?.getAttribute('colspan'),img:!!n.querySelector('img')};}""")
+        assert kept == {"card": True, "title": "Título", "cell": "2", "img": True}
+        assert errors == []
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_sanitizer_mutation_fuzz(engine):
+    """Deterministic mutations of tag/attr/scheme fragments; invariants hold."""
+    from tests.test_webxdc_browser import browser_fixture
+    with browser_fixture("es", {"width": 390, "height": 844}, engine=engine, touch=True) as (page, errors):
+        page.wait_for_function("cache.at>0&&!syncing")
+        page.locator("#splash").wait_for(state="detached", timeout=8000)
+        result = page.evaluate("""()=>{
+          let seed=123456789;
+          const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648;};
+          const pick=(list)=>list[Math.floor(rnd()*list.length)];
+          const tags=['script','svg','math','img','a','p','div','iframe','form','details','template','noscript','unknown','table','video','object','button','input'];
+          const attrs=['onerror=window.__xss=1','onclick=window.__xss=1','href="javascript:window.__xss=1"',
+            'href="https://example.com"','src=x','src="data:image/svg+xml,<svg onload=1>"','style="color:red"',
+            'id=x','title="t"','data-card="1"','formaction="javascript:1"','xlink:href="javascript:1"'];
+          const problems=[];
+          for (let i=0;i<600;i++) {
+            let html='';
+            for (let j=0;j<4;j++) {
+              const tag=pick(tags);
+              html+='<'+tag+' '+pick(attrs)+' '+pick(attrs)+'>texto</'+tag+'>';
+            }
+            const node=sanitize(html,{href(){}});
+            document.body.append(node);
+            for (const el of node.querySelectorAll('*')) {
+              for (const attr of el.attributes)
+                if (/^on/i.test(attr.name)||attr.name==='href'||attr.name==='style'||attr.name==='id')
+                  problems.push(attr.name+':'+html);
+              if (['SCRIPT','IFRAME','FORM','OBJECT','VIDEO','BUTTON','INPUT','SVG','MATH','TEMPLATE'].includes(el.tagName))
+                problems.push('tag:'+el.tagName+':'+html);
+            }
+            node.remove();
+            if (window.__xss) { problems.push('xss:'+html); break; }
+          }
+          return {problems:problems.slice(0,5),xss:window.__xss||null};
+        }""")
+        assert result == {"problems": [], "xss": None}
+        assert errors == []
