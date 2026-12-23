@@ -59,7 +59,7 @@ bridge.tick();
 assert.strictEqual(sent.length, 2, "acknowledged requests wait instead of resending");
 
 // 3. half of a chunked answer arrives, the app closes, reopens and replays from the floor
-const answer = JSON.stringify({ t: "res", re: id, ok: true, data: { text: "y".repeat(50) } });
+const answer = JSON.stringify({ t: "res", re: id, ok: true, data: { results: [{ title: "y".repeat(50) }] } });
 const half = Math.ceil(answer.length / 2);
 bridge.receive({ serial: 2, payload: { t: "chunk", re: id, i: 0, n: 2, s: answer.slice(0, half) } });
 assert.ok(bridge.pending()[id], "still waiting for the second chunk");
@@ -78,7 +78,7 @@ const log = [
   { serial: 4, payload: { t: "chunk", re: id, i: 1, n: 2, s: answer.slice(half) } },
 ];
 log.filter((u) => u.serial > from).forEach((u) => bridge.receive(u));
-assert.deepStrictEqual(settled, { text: "y".repeat(50) });
+assert.deepStrictEqual(settled, { results: [{ title: "y".repeat(50) }] });
 assert.strictEqual(pushes, 1, "new pushes are delivered once");
 assert.strictEqual(Object.keys(bridge.pending()).length, 0);
 assert.strictEqual(bridge.startSerial(), 4, "floor dropped once the answer is complete");
@@ -87,6 +87,7 @@ assert.strictEqual(bridge.startSerial(), 4, "floor dropped once the answer is co
 const second = bridge.request("rates", {});
 const pend = bridge.pending();
 pend[second.id].p = null;
+bridge.copies.delete(second.id); // no persisted or in-memory resend copy
 bridge.save(pend);
 const third = bridge.request("search", { q: "x" });
 let failed = 0;
@@ -169,10 +170,10 @@ setImmediate(() => {
   const target = [...ids][0];
   // Inconsistent piece count and conflicting duplicate are dropped.
   b.receive({ serial: 1, payload: { t: "chunk", re: target, i: 0, n: 2, s: '{"re":"' + target + '","ok":true,' } });
-  b.receive({ serial: 2, payload: { t: "chunk", re: target, i: 1, n: 3, s: '"data":1}' } });
+  b.receive({ serial: 2, payload: { t: "chunk", re: target, i: 1, n: 3, s: '"data":{"results":[]}}' } });
   b.receive({ serial: 3, payload: { t: "chunk", re: target, i: 0, n: 2, s: "conflict" } });
   assert.ok(b.pending()[target], "malformed pieces do not settle the request");
-  b.receive({ serial: 4, payload: { t: "chunk", re: target, i: 1, n: 2, s: '"data":1}' } });
+  b.receive({ serial: 4, payload: { t: "chunk", re: target, i: 1, n: 2, s: '"data":{"results":[]}}' } });
   assert.ok(!b.pending()[target], "consistent pieces settle the request");
   // Oversized piece counts are refused outright.
   const other = [...ids][1];
@@ -186,8 +187,8 @@ setImmediate(() => {
   const b = boot({}, sent);
   b.handlers.search = () => { throw new Error("view boom"); };
   const { id, promise } = b.request("search", { q: "y" });
-  b.receive({ serial: 1, payload: { t: "res", re: id, ok: true, data: { hits: 1 } } });
-  promise.then((data) => assert.deepStrictEqual(data, { hits: 1 }));
+  b.receive({ serial: 1, payload: { t: "res", re: id, ok: true, data: { results: [{ title: "hit" }] } } });
+  promise.then((data) => assert.deepStrictEqual(data, { results: [{ title: "hit" }] }));
 }
 
 // 10. Mutations carry a per-intention nonce; a double tap in flight sends once.
@@ -219,7 +220,7 @@ setImmediate(() => {
   assert.strictEqual(sent.length, 5);
   assert.ok(!JSON.stringify(storage).includes("secreto"), "sensitive payload/intention not persisted");
   // After the intention settles, the same tap is a new intention: fresh nonce.
-  b.receive({ serial: 1, payload: { t: "res", re: first.id, ok: true, data: {} } });
+  b.receive({ serial: 1, payload: { t: "res", re: first.id, ok: true, data: { jobs: [] } } });
   const again = b.request("queue", { do: "resend", id: "job1", part: 1 });
   assert.strictEqual(sent.length, 6);
   assert.notStrictEqual(again.id, first.id);
@@ -278,7 +279,7 @@ setImmediate(() => {
     "manual retry after abandonment reuses the nonce");
   assert.ok(rejected === null || rejected instanceof Error);
   // A settled intention (real answer) frees the nonce as before.
-  b.receive({ serial: 3, payload: { t: "res", re: retry.id, ok: true, data: {} } });
+  b.receive({ serial: 3, payload: { t: "res", re: retry.id, ok: true, data: { jobs: [] } } });
   b.request("filekit", args);
   assert.notStrictEqual(sent[sent.length - 1].nonce, sent[0].nonce,
     "after a real answer the same tap is a new intention");

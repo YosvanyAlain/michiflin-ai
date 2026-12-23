@@ -130,7 +130,7 @@ def test_storage_budget_refuses_noncritical_and_prunes_cache(engine):
           store.BUDGET=store.usage(true)+1000;
           const savedAfterPrune=store.set('recent',[{q:'y'.repeat(5000)}]);
           const pruned=localStorage.getItem('mf.resultCache')===null;
-          store.BUDGET=store.usage(true)+10;
+          store.BUDGET=store.usage(true)-20000;
           const refused=store.set('visited',[{url:'z'.repeat(5000)}]);
           const critical=store.set('notices',store.get('notices',[]));
           return {savedAfterPrune,pruned,refused,critical};}""")
