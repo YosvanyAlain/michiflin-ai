@@ -303,6 +303,11 @@ function ensureLanguage(code) {
 
 const __loadedScripts = new Set();
 const __loadingScripts = new Map();
+// Lazy scripts are local package files: if one neither loads nor errors
+// (stuck WebView fetch), fail instead of leaving the view on "Loading"
+// forever. Callers already render view_failed_body on rejection, and a
+// later attempt may retry because the in-flight entry is dropped.
+const SCRIPT_LOAD_TIMEOUT_MS = 20000;
 function ensureScript(src) {
   if (__loadedScripts.has(src)) return Promise.resolve();
   if (__loadingScripts.has(src)) return __loadingScripts.get(src);
@@ -316,9 +321,22 @@ function ensureScript(src) {
   // run, so wait for its load event instead of resolving early.
   const pending = new Promise((resolve, reject) => {
     const node = existing || document.createElement("script");
-    node.addEventListener("load", () => { node.dataset.loaded = "1"; __loadedScripts.add(src); __loadingScripts.delete(src); resolve(); }, { once: true });
+    let settled = false;
+    const forget = () => { if (__loadingScripts.get(src) === pending) __loadingScripts.delete(src); };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      forget();
+      node.remove();
+      reject(new Error(src));
+    }, SCRIPT_LOAD_TIMEOUT_MS);
+    node.addEventListener("load", () => {
+      node.dataset.loaded = "1"; __loadedScripts.add(src); forget();
+      if (!settled) { settled = true; clearTimeout(timer); resolve(); }
+    }, { once: true });
     node.addEventListener("error", () => {
-      __loadingScripts.delete(src); node.remove(); reject(new Error(src));
+      forget(); node.remove();
+      if (!settled) { settled = true; clearTimeout(timer); reject(new Error(src)); }
     }, { once: true });
     if (!existing) {
       node.src = src;
@@ -565,6 +583,14 @@ const RESENDABLE = 24000; // bytes; bigger requests (attachments) are not stored
 // Past this without any sign from the bot, a request is given up; an acknowledged one gets ACK_WAIT more.
 const ANSWER_MS = 12 * 60 * 1000;
 const ACK_WAIT = 16 * 60 * 1000;
+// The bot lets filekit run up to 2100 s (OP_LIMITS in miniapp.py) before it
+// answers with a timeout. Abandoning it at ACK_WAIT and dropping the
+// intention let a manual retry mint a fresh nonce and execute the same
+// mutation a second time while the first was still running, so filekit
+// waits past the server limit plus delivery margin, acked or not.
+const OP_WAIT_MS = { filekit: 40 * 60 * 1000 };
+const ackWaitMs = (meta) => OP_WAIT_MS[meta.op] || ACK_WAIT;
+const answerWaitMs = (meta) => OP_WAIT_MS[meta.op] || ANSWER_MS;
 
 // Idempotency for mutations: one cryptographic nonce per user intention.
 // A double tap (same op+args while the first attempt is still in flight)
@@ -780,10 +806,10 @@ const bridge = {
   },
   // The intention settled (answer, timeout or abandonment): the next
   // identical tap is a new intention and must get a fresh nonce.
-  dropIntent(id, meta) {
+  dropIntent(id, meta, keepStored = false) {
     for (const [key, intent] of this.intents)
       if (intent.id === id) this.intents.delete(key);
-    if (meta && meta.intent) {
+    if (meta && meta.intent && !keepStored) {
       // A duplicate intention under another rid may still be in flight.
       const shared = Object.entries(this.pending()).some(([other, item]) => other !== id && item.intent === meta.intent);
       if (!shared) {
@@ -797,7 +823,10 @@ const bridge = {
   },
   forget(id) {
     const pending = this.pending();
-    this.dropIntent(id, pending[id]);
+    // Cancelling the row does not cancel work on the bot: keep a filekit
+    // intention stored so an identical retry reuses its nonce (the bot
+    // then returns the original result instead of executing twice).
+    this.dropIntent(id, pending[id], !!(pending[id] && pending[id].op === "filekit"));
     this.finished.add(id);
     delete pending[id];
     this.save(pending);
@@ -822,7 +851,7 @@ const bridge = {
   acked(id) {
     const pending = this.pending();
     if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(pending, id)) return;
-    pending[id].ack = Date.now();
+    if (!pending[id].ack) pending[id].ack = Date.now();
     this.save(pending);
     this.changed();
   },
@@ -868,7 +897,7 @@ const bridge = {
     }
     if (changed) store.set("floors", floors);
   },
-  settle(answer, received = false) {
+  settle(answer, received = false, keepStoredIntent = false) {
     if (!answer || typeof answer.re !== "string") return;
     const pending = this.pending();
     const meta = pending[answer.re];
@@ -882,7 +911,7 @@ const bridge = {
     if (received && group && Number.isFinite(observed) && observed >= 0 && observed <= STALE_MS)
       this.timings[group] = { op: meta.op, ms: observed, ok: !!answer.ok };
     this.finished.add(answer.re);
-    this.dropIntent(answer.re, meta);
+    this.dropIntent(answer.re, meta, keepStoredIntent);
     delete pending[answer.re];
     this.save(pending);
     this.chunks.delete(answer.re);
@@ -928,13 +957,19 @@ const bridge = {
     for (const [id, meta] of Object.entries(pending)) {
       const tries = meta.tries || 0;
       if (meta.ack) {
-        if (nowMs - meta.ack > ACK_WAIT) this.settle({ re: id, ok: false, error: t("no_answer") });
-        else if (nowMs - meta.sent > ACK_WAIT / 2 && tries < RESEND_AFTER.length) this.resend(id, pending);
+        if (nowMs - meta.ack > ackWaitMs(meta))
+          this.settle({ re: id, ok: false, error: t("no_answer") }, false, meta.op === "filekit");
+        else if (nowMs - meta.sent > ackWaitMs(meta) / 2 && tries < RESEND_AFTER.length) this.resend(id, pending);
         continue;
       }
       const wait = RESEND_AFTER[Math.min(tries, RESEND_AFTER.length - 1)] / (eager ? 3 : 1);
       if (meta.p && tries < RESEND_AFTER.length && nowMs - meta.sent > wait) this.resend(id, pending);
-      else if (nowMs - meta.ts > ANSWER_MS && (!meta.p || tries >= RESEND_AFTER.length)) this.settle({ re: id, ok: false, error: t("no_answer") });
+      // Long operations keep asking (same id+nonce) after the fast resends,
+      // so a lost ack/answer is recovered instead of silently waiting.
+      else if (meta.p && OP_WAIT_MS[meta.op] && nowMs - meta.sent > 5 * 60 * 1000
+               && nowMs - meta.ts < answerWaitMs(meta)) this.resend(id, pending);
+      else if (nowMs - meta.ts > answerWaitMs(meta) && (!meta.p || tries >= RESEND_AFTER.length))
+        this.settle({ re: id, ok: false, error: t("no_answer") }, false, meta.op === "filekit");
     }
   },
   // Manual repair: drop half-received answers, resend everything resendable now, refuse the rest.
@@ -944,7 +979,10 @@ const bridge = {
     const pending = this.pending();
     for (const [id, meta] of Object.entries(pending)) {
       if (meta.p) this.resend(id, pending);
-      else this.settle({ re: id, ok: false, error: t("no_answer") });
+      // Repair must not abandon a long operation the bot may still be
+      // running just because its payload was too big to store for resend.
+      else if (OP_WAIT_MS[meta.op] && Date.now() - meta.ts < OP_WAIT_MS[meta.op]) continue;
+      else this.settle({ re: id, ok: false, error: t("no_answer") }, false, meta.op === "filekit");
     }
     this.changed();
   },

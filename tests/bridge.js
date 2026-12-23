@@ -11,7 +11,13 @@ function boot(storage, sent, maximum = 128000, hello = undefined, schedule = set
     localStorage: { getItem: (k) => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; } },
     navigator: { language: "es" },
     document: { addEventListener: (n, f) => { listeners[n] = f; }, documentElement: { lang: "es", dataset: {} }, visibilityState: "visible",
-      createElement: () => ({ style: {}, setAttribute() {}, append() {}, classList: { add() {}, remove() {}, toggle() {} } }), querySelector: () => null, body: null },
+      appendedScripts: [],
+      head: { appendChild(node) { ctx.document.appendedScripts.push(node); } },
+      createElement: () => { const node = { style: {}, dataset: {}, listeners: {}, setAttribute() {}, append() {},
+        classList: { add() {}, remove() {}, toggle() {} }, remove() { node.removed = true; },
+        addEventListener(name, fn) { node.listeners[name] = fn; },
+        fire(name) { if (node.listeners[name]) node.listeners[name](); } }; return node; },
+      querySelector: () => null, body: null },
     indexedDB: undefined, hello,
   };
   ctx.window = ctx;
@@ -20,7 +26,10 @@ function boot(storage, sent, maximum = 128000, hello = undefined, schedule = set
   const vm = require("vm");
   vm.createContext(ctx);
   for (const file of ["i18n/es.js", "i18n/en.js", "i18n/index.js", "core.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "webxdc", file), "utf8"), ctx, { filename: file });
-  return vm.runInContext("bridge", ctx);
+  const bridge = vm.runInContext("bridge", ctx);
+  bridge.__ensureScript = vm.runInContext("ensureScript", ctx);
+  bridge.__document = ctx.document;
+  return bridge;
 }
 
 const storage = {};
@@ -233,3 +242,113 @@ setImmediate(() => {
   assert.strictEqual(reopenedSent[1].nonce, sent[5].nonce);
   assert.strictEqual(reopenedSent[1].retry, 1);
 }
+
+// 11. FileKit waits past the server limit (2100 s) instead of abandoning at
+// ACK_WAIT, and a client-side abandonment keeps the stored intention so a
+// manual retry reuses the nonce instead of executing the mutation twice.
+{
+  const storage = {};
+  const sent = [];
+  const b = boot(storage, sent);
+  const args = { action: "delete", path: "viejo.txt" };
+  const first = b.request("filekit", args);
+  let rejected = null;
+  first.promise.catch((error) => { rejected = error; });
+  b.receive({ serial: 1, payload: { t: "ack", re: first.id } });
+  const ackedAt = b.pending()[first.id].ack;
+  // A resend ack does not push the deadline out.
+  b.receive({ serial: 2, payload: { t: "ack", re: first.id } });
+  assert.strictEqual(b.pending()[first.id].ack, ackedAt, "first ack fixes the deadline");
+  // 17 minutes after the ack (past the generic ACK_WAIT) it still waits.
+  let pending = b.pending();
+  pending[first.id].ack = Date.now() - 17 * 60 * 1000;
+  pending[first.id].sent = Date.now();
+  b.save(pending);
+  b.tick();
+  assert.ok(b.pending()[first.id], "filekit is not abandoned at 16 minutes");
+  // Past server limit + margin it gives up, but keeps the intention.
+  pending = b.pending();
+  pending[first.id].ack = Date.now() - 41 * 60 * 1000;
+  b.save(pending);
+  b.tick();
+  assert.ok(!b.pending()[first.id], "filekit eventually times out");
+  const retry = b.request("filekit", args);
+  assert.notStrictEqual(retry.id, first.id);
+  assert.strictEqual(sent[sent.length - 1].nonce, sent[0].nonce,
+    "manual retry after abandonment reuses the nonce");
+  assert.ok(rejected === null || rejected instanceof Error);
+  // A settled intention (real answer) frees the nonce as before.
+  b.receive({ serial: 3, payload: { t: "res", re: retry.id, ok: true, data: {} } });
+  b.request("filekit", args);
+  assert.notStrictEqual(sent[sent.length - 1].nonce, sent[0].nonce,
+    "after a real answer the same tap is a new intention");
+}
+
+// 12. Unacked filekit, repair and forget do not abandon live work either;
+// other operations keep the generic waits.
+{
+  const storage = {};
+  const sent = [];
+  const b = boot(storage, sent);
+  const fk = b.request("filekit", { action: "move", path: "a", to: "b" });
+  fk.promise.catch(() => {});
+  let pending = b.pending();
+  pending[fk.id].ts = Date.now() - 13 * 60 * 1000; // past ANSWER_MS
+  pending[fk.id].sent = Date.now();
+  pending[fk.id].tries = 4;
+  b.save(pending);
+  b.tick();
+  assert.ok(b.pending()[fk.id], "unacked filekit is not abandoned at 12 minutes");
+  // Repair keeps a non-resendable filekit request that may still be running.
+  pending = b.pending();
+  pending[fk.id].p = null;
+  b.save(pending);
+  b.repair();
+  assert.ok(b.pending()[fk.id], "repair keeps young non-resendable filekit");
+  // Forget (cancel row) keeps the stored intention for a same-nonce retry.
+  const nonce = sent[0].nonce;
+  b.forget(fk.id);
+  assert.ok(!b.pending()[fk.id]);
+  b.request("filekit", { action: "move", path: "a", to: "b" });
+  assert.strictEqual(sent[sent.length - 1].nonce, nonce,
+    "retry after forget reuses the nonce");
+  // Generic operations still time out at ACK_WAIT and drop the intention.
+  const other = b.request("queue", { do: "resend", id: "job9", part: 1 });
+  other.promise.catch(() => {});
+  b.receive({ serial: 1, payload: { t: "ack", re: other.id } });
+  pending = b.pending();
+  pending[other.id].ack = Date.now() - 17 * 60 * 1000;
+  pending[other.id].sent = Date.now();
+  b.save(pending);
+  b.tick();
+  assert.ok(!b.pending()[other.id], "generic ack wait is unchanged");
+  const otherNonce = sent[sent.length - 1].nonce;
+  b.request("queue", { do: "resend", id: "job9", part: 1 });
+  assert.notStrictEqual(sent[sent.length - 1].nonce, otherNonce,
+    "generic timeout drops the intention");
+}
+
+// 13. ensureScript times out instead of hanging a view on "Loading", and a
+// later attempt can retry; a load before the deadline settles normally.
+(async () => {
+  const timers = [];
+  const b = boot({}, [], 128000, undefined,
+    (callback, delay) => { timers.push({ callback, delay }); return timers.length; });
+  const stuck = b.__ensureScript("books.js");
+  assert.strictEqual(b.__document.appendedScripts.length, 1);
+  assert.strictEqual(timers.length, 1);
+  assert.ok(timers[0].delay >= 10000 && timers[0].delay <= 30000,
+    "lazy script load has a bounded timeout");
+  timers[0].callback(); // deadline passes with neither load nor error
+  await assert.rejects(stuck, /books\.js/);
+  assert.strictEqual(b.__document.appendedScripts[0].removed, true);
+  // Retry creates a fresh node and can succeed.
+  const retry = b.__ensureScript("books.js");
+  assert.strictEqual(b.__document.appendedScripts.length, 2, "retry after timeout");
+  b.__document.appendedScripts[1].fire("load");
+  await retry;
+  timers[1].callback(); // late timer must not unsettle a loaded script
+  await b.__ensureScript("books.js");
+  assert.strictEqual(b.__document.appendedScripts.length, 2, "loaded script is cached");
+  console.log("bridge fase-a ok");
+})().catch((error) => { console.error(error); process.exitCode = 1; });

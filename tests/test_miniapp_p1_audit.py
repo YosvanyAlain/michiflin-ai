@@ -305,3 +305,28 @@ def test_countdown_soon_text_aa():
         assert _ratio(_rgb("#f3fffc"), _blend(WHITE, queue_alpha, base)) >= 4.5, stop
         assert _ratio(_blend(label_rgb, label_alpha, action), action) >= 4.5, stop
         assert _ratio(_blend(refresh_rgb, refresh_alpha, action), action) >= 4.5, stop
+
+
+# --- 6. FileKit client wait vs server limit; lazy script timeout -----------
+
+def test_filekit_client_wait_covers_server_limit():
+    miniapp = (ROOT / "michiflin" / "miniapp.py").read_text()
+    server_s = int(re.search(r'OP_LIMITS = \{[^}]*"filekit": (\d+)', miniapp).group(1))
+    core = read("core.js")
+    client_ms = int(re.search(
+        r"OP_WAIT_MS = \{ filekit: (\d+) \* 60 \* 1000 \}", core).group(1)) * 60 * 1000
+    # Server limit plus a delivery margin, acked or not.
+    assert client_ms >= (server_s + 120) * 1000
+    assert "ackWaitMs(meta)" in core and "answerWaitMs(meta)" in core
+    # Client-side abandonment keeps the stored intention (same nonce on a
+    # manual retry); only a real answer frees it.
+    assert 'meta.op === "filekit"' in core
+    assert "keepStored" in core
+
+
+def test_ensure_script_has_timeout():
+    core = read("core.js")
+    timeout = int(re.search(r"SCRIPT_LOAD_TIMEOUT_MS = (\d+)", core).group(1))
+    assert 5_000 <= timeout <= 60_000
+    body = core.split("function ensureScript(src) {", 1)[1].split("\n}\n", 1)[0]
+    assert "setTimeout" in body and "reject(new Error(src))" in body
