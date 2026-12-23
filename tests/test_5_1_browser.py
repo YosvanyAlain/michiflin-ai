@@ -15,11 +15,11 @@ def test_mobile_agent_layout_settings_and_maintenance_are_explicit(language, wid
     with browser_fixture(language, {"width": width, "height": 720}) as (page, errors):
         page.locator('.tab[data-tab="ai"]:visible').click()
         page.get_by_text("Agente" if language == "es" else "Agent", exact=True).first.click()
-        page.get_by_role("tab", name="Con IA / API" if language == "es" else "With AI / API").click()
+        page.get_by_role("radio", name="Con IA / API" if language == "es" else "With AI / API").click()
         page.locator(".agent-picker").wait_for(state="visible")
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
         # Neither the two mode buttons nor their text overlap on small screens.
-        boxes = page.locator('.agent-mode [role="tab"]').evaluate_all("nodes => nodes.map(n => {let r=n.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}})")
+        boxes = page.locator('.agent-mode [role="radio"]').evaluate_all("nodes => nodes.map(n => {let r=n.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}})")
         assert boxes[0]["right"] <= boxes[1]["left"] + 1
         mode = page.locator(".agent-mode").bounding_box()
         meta = page.locator(".chat-meta").bounding_box()
@@ -93,7 +93,7 @@ def test_nested_model_and_image_selection_with_legacy_history_preserved(language
         page.locator(".provider-card .model-category").first.locator("summary").click()
         assert page.locator(".provider-card .model-choice:visible").count() >= 1
         page.get_by_text("Agente" if language == "es" else "Agent", exact=True).first.click()
-        page.get_by_role("tab", name="Con IA / API" if language == "es" else "With AI / API").click()
+        page.get_by_role("radio", name="Con IA / API" if language == "es" else "With AI / API").click()
         page.locator(".agent-picker > summary").click()
         page.locator(".agent-provider > summary").click()
         page.locator(".agent-provider .model-category").first.locator("summary").click()

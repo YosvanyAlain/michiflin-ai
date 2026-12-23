@@ -436,14 +436,23 @@ VIEWS.coder = {
         h("small", { class: "muted" }, t("coder_working_hint"))));
       if (project.files.length) {
         const html = previewHtml(project.files);
-        parts.push(section(null, headRow(t("coder_files", { n: project.files.length }),
-          project.lastChanges && project.lastChanges.length ? iconButton("info", t("coder_diff"), () => coderDiffSheet(project)) : null,
-          project.history && project.history.length ? iconButton("refresh", t("coder_undo"), coderUndo) : null,
-          html ? iconButton("web", t("coder_preview"), () => previewSheet(html)) : null,
-          iconButton("downloads", t("coder_zip"), () => exportProject(project, false)),
-          iconButton("trash", t("coder_new"), () => confirmBox(t("coder_new"), t("coder_new_body"), t("coder_new")).then((yes) => {
+        // Labelled actions, not five bare header icons (audit P3-20): the
+        // short visible word carries the meaning, the full label stays as
+        // the accessible name.
+        const coderAction = (glyph, short, full, onclick, extra = "") =>
+          h("button", { class: `btn ghost small coder-action ${extra}`, "aria-label": full, title: full, onclick },
+            icon(glyph), h("span", {}, short));
+        parts.push(section(null, headRow(t("coder_files", { n: project.files.length })),
+        h("div", { class: "row wrap coder-actions" },
+          project.lastChanges && project.lastChanges.length
+            ? coderAction("info", t("coder_diff_short"), t("coder_diff"), () => coderDiffSheet(project)) : null,
+          project.history && project.history.length
+            ? coderAction("refresh", t("coder_undo_short"), t("coder_undo"), coderUndo) : null,
+          html ? coderAction("web", t("coder_preview"), t("coder_preview"), () => previewSheet(html)) : null,
+          coderAction("downloads", t("coder_zip_short"), t("coder_zip"), () => exportProject(project, false)),
+          coderAction("trash", t("coder_new_short"), t("coder_new"), () => confirmBox(t("coder_new"), t("coder_new_body"), t("coder_new")).then((yes) => {
             if (yes) coder.set({ files: [], turns: [], steps: [], history: [], lastChanges: [], summary: "", sig: "", isolated: false, rid: "" });
-          }))),
+          }), "danger")),
         h("div", { class: "list" }, ...project.files.map((file) => h("button", { class: "list-row", onclick: () => fileSheet(file) },
           icon("file"), h("span", { class: "grow mono" }, file.path), h("small", { class: "muted" }, fmtSize(fileBytes(file).length)), icon("next")))),
         html ? h("button", { class: "btn primary wide", onclick: () => previewSheet(html) }, icon("web"), " ", t("coder_try")) : null,

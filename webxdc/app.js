@@ -576,25 +576,27 @@ function select(value, options, onchange, label = "") {
     options.map(([key, label]) => h("option", { value: key, selected: key === value }, label)));
 }
 
-function segmented(value, options, onchange) {
-  const root = h("div", { class: "segmented", role: "tablist" });
-  options.forEach(([key, label, iconName]) => add(root, h("button", {
-    class: key === value ? "on" : "", role: "tab", "aria-selected": String(key === value),
+function segmented(value, options, onchange, label = "") {
+  // These controls pick one value and switch content in place; they own no
+  // tabpanel, so the honest pattern is radiogroup/radio, not tablist/tab
+  // (audit P3-20). Roving tabindex + arrow/Home/End, automatic activation.
+  const root = h("div", { class: "segmented", role: "radiogroup",
+    "aria-label": label || null });
+  options.forEach(([key, text, iconName]) => add(root, h("button", {
+    type: "button",
+    class: key === value ? "on" : "", role: "radio", "aria-checked": String(key === value),
     tabindex: key === value ? "0" : "-1",
     onclick: () => {
       root.querySelectorAll("button").forEach((node) => {
         const selected = node.dataset.key === key;
         node.classList.toggle("on", selected);
-        node.setAttribute("aria-selected", String(selected));
+        node.setAttribute("aria-checked", String(selected));
         node.tabIndex = selected ? 0 : -1;
       });
       onchange(key);
     },
     "data-key": key,
-  }, iconName ? icon(iconName) : null, label)));
-  // Roving tabindex + arrow/Home/End keys (automatic activation, as a click).
-  // The tabpanel half of the tabs pattern is still pending: these controls
-  // switch sections in place rather than owning a labelled panel element.
+  }, iconName ? icon(iconName) : null, text)));
   root.addEventListener("keydown", (event) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     const buttons = [...root.querySelectorAll("button")];

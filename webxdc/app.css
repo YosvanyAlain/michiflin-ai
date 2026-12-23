@@ -4504,3 +4504,8 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
   background: color-mix(in srgb, currentColor 65%, transparent); }
 .book-cover-meta { letter-spacing: .08em; opacity: .8; }
 @media (max-width: 350px) { .book-cover-initial { font-size: 29px; } }
+
+/* Coder file actions carry visible words; the destructive one reads so. */
+.coder-actions { gap: 7px; }
+.coder-action { min-height: 44px; }
+.coder-action.danger { color: var(--danger-strong); }

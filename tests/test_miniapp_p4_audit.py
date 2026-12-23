@@ -120,3 +120,33 @@ def test_books_have_generated_deterministic_covers():
     css = read("app.css")
     for pattern in range(4):
         assert f'.book-cover-art[data-pattern="{pattern}"]' in css
+
+
+def test_segmented_is_radiogroup_not_tablist():
+    """Segmented controls own no tabpanel; announcing tablist/tab promised
+    a pattern that was not there. Radiogroup/radio is the honest shape,
+    in the shared control and in Live's repaint helpers."""
+    for rel in ("app.js", "live.js", "utilities.js", "views/community.js"):
+        code = read(rel)
+        assert 'role: "tablist"' not in code and 'role: "tab"' not in code, rel
+        assert "aria-selected" not in code, rel
+    app = read("app.js")
+    segmented = re.search(r"function segmented\(.*?\n\}\n", app, re.S).group(0)
+    assert 'role: "radiogroup"' in segmented
+    assert 'role: "radio"' in segmented and '"aria-checked"' in segmented
+    assert "tabIndex = selected ? 0 : -1" in segmented  # roving tabindex
+    assert read("live.js").count('setAttribute("aria-checked"') == 2
+
+
+def test_coder_actions_have_visible_text():
+    """Five bare header icons became labelled pills: short visible word,
+    full label as accessible name, destructive action marked."""
+    coder = read("coder.js")
+    assert "coder-actions" in coder and "coder-action" in coder
+    assert "iconButton(" not in coder
+    for key in ("coder_diff_short", "coder_undo_short",
+                "coder_zip_short", "coder_new_short"):
+        assert f't("{key}")' in coder
+        assert key in read("i18n/es.js") and key in read("i18n/en.js")
+    assert '"aria-label": full' in coder
+    assert '"danger"' in coder

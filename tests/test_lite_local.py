@@ -49,7 +49,7 @@ def test_catalogue_delivers_files_without_reader_or_device_storage(locale):
 def test_host_workspace_has_no_device_mode_or_join_worker():
     with browser_fixture('es',{'width':390,'height':844}) as (page,errors):
         page.locator('.tab[data-tab=downloads]:visible').click()
-        page.locator('[role=tab][data-key=kit]').click()
+        page.locator('[role=radio][data-key=kit]').click()
         page.locator('[data-testid=filekit]').wait_for()
         assert page.locator('[data-testid=filekit] [data-key=local],[data-testid=filekit-join]').count()==0
         assert page.evaluate("typeof FileKitStore==='undefined' && typeof FileKitJoin==='undefined'")

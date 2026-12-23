@@ -59,8 +59,10 @@ def test_accessible_names_for_controls():
     assert 't("nav_primary")' in app
     assert '"aria-controls": bodyId' in app  # foldSection
     assert 'role: "progressbar"' in app and '"aria-valuenow"' in app  # bar()
-    # Segmented: roving tabindex + arrow keys, role=tab kept for browser tests.
-    assert 'role: "tablist"' in app and '"ArrowRight"' in app and "tabIndex" in app
+    # Segmented: roving tabindex + arrow keys; radiogroup/radio since
+    # audit P3-20 (it owns no tabpanel, so tablist/tab was a false promise).
+    assert 'role: "radiogroup"' in app and 'role: "radio"' in app
+    assert '"ArrowRight"' in app and "tabIndex" in app
     for rel, key in (("coder.js", "coder_model"), ("notifications.js", "notification_filter")):
         assert f't("{key}")' in read(rel), rel
     for lang in ("es", "en"):

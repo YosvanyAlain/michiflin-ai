@@ -35,7 +35,7 @@ def test_premium_selector_is_bilingual_accessible_and_persistent(language, engin
             assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--look-banner-a').trim()")
             assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
         page.get_by_label(accent_label).locator('[data-key="rose"]').click()
-        page.get_by_role("tab", name="Oscuro" if language == "es" else "Dark", exact=True).click()
+        page.get_by_role("radio", name="Oscuro" if language == "es" else "Dark", exact=True).click()
         page.reload(wait_until="domcontentloaded")
         page.wait_for_function("document.documentElement.dataset.style === 'aurora'")
         assert page.evaluate("[document.documentElement.dataset.theme,document.documentElement.dataset.accent]") == ["dark", "rose"]

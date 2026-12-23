@@ -58,7 +58,7 @@ def test_download_progress_is_visible_in_queue_but_not_a_reply_badge():
         assert tab.locator(".tab-badge").is_hidden()  # default Downloads subsection is currently visible
         page.wait_for_function("!store.get('notices',[]).some(n=>n.unread && n.target?.view==='downloads')")
         assert tab.locator(".tab-badge").is_hidden()
-        page.get_by_role("tab", name="Herramientas de enlaces").click() if page.get_by_role("tab", name="Herramientas de enlaces").count() else page.evaluate("go('downloads',{section:'links'})")
+        page.get_by_role("radio", name="Herramientas de enlaces").click() if page.get_by_role("radio", name="Herramientas de enlaces").count() else page.evaluate("go('downloads',{section:'links'})")
         page.evaluate("""() => { setJobs([{id:18,title:'Segundo',kind:'file',status:'downloading',size:20,done:10,created:Date.now()/1000}]);
           bridge.pushes.job({id:18,title:'Segundo',kind:'file',status:'done',size:20,done:20,created:Date.now()/1000}); }""")
         assert page.locator('#notifications-toggle .notification-count').inner_text() == "1"  # links are not the jobs view

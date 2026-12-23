@@ -61,7 +61,7 @@ class FileKitUiTests(unittest.TestCase):
                 digest = hashlib.sha256(b"unodostres").hexdigest()
                 with browser_fixture("es", {"width": 390, "height": 844}, real_filekit=True, engine=engine) as (page, errors):
                     page.locator('.tab[data-tab="downloads"]:visible').click()
-                    page.locator('[role=tab][data-key=kit]').click()
+                    page.locator('[role=radio][data-key=kit]').click()
                     page.wait_for_selector('[data-kit-path="/copia.rar.001"]')
                     page.locator('[data-kit-action=select-folder]').check()
                     page.locator('[data-kit-action=join-selected]').click()
@@ -87,7 +87,7 @@ class FileKitUiTests(unittest.TestCase):
             space.put("", [{"path": "rapido.rar", "source": io.BytesIO(b"synthetic")}])
             with browser_fixture("es", {"width": 390, "height": 844}, real_filekit=True) as (page, errors):
                 page.locator('.tab[data-tab="downloads"]:visible').click()
-                page.locator('[role=tab][data-key=kit]').click()
+                page.locator('[role=radio][data-key=kit]').click()
                 page.wait_for_selector('[data-kit-path="/rapido.rar"]')
                 page.locator('[data-kit-path="/rapido.rar"] input').check()
                 page.locator('[data-kit-action=archive-extract]').click()
@@ -110,7 +110,7 @@ class FileKitUiTests(unittest.TestCase):
                     space.put("", [{"path": "seguro.rar", "source": source}])
                 with browser_fixture(language, {"width": 390, "height": 844}, real_filekit=True, engine=engine) as (page, errors):
                     page.locator('.tab[data-tab="downloads"]:visible').click()
-                    page.locator('[role=tab][data-key=kit]').click()
+                    page.locator('[role=radio][data-key=kit]').click()
                     page.wait_for_selector('[data-kit-path="/seguro.rar"]')
                     page.locator('[data-kit-path="/seguro.rar"] input').check()
                     page.locator('[data-kit-action=archive-extract]').click()
@@ -145,7 +145,7 @@ class FileKitUiTests(unittest.TestCase):
                 space.put("", [{"path": "remoto.txt", "source": io.BytesIO(b"private original"), "mime": "text/plain"}])
                 with browser_fixture("es", {"width": 390, "height": 844}, real_filekit=True, engine=engine) as (page, errors):
                     page.locator('.tab[data-tab="downloads"]:visible').click()
-                    page.locator('[role=tab][data-key=kit]').click()
+                    page.locator('[role=radio][data-key=kit]').click()
                     page.wait_for_selector('[data-kit-path="/remoto.txt"]')
                     page.locator('[data-kit-open="/remoto.txt"]').click()
                     page.wait_for_selector('.kit-editor')

@@ -274,7 +274,7 @@ def test_keyboard_focus_common_keys_and_secret_visibility_are_accessible():
         assert "Ajustar" in quick.get_attribute("aria-label")
         quick.click()
         assert "150%" in quick.get_attribute("aria-label")
-        assert page.locator(".live-zoom").get_by_role("tab", name="150%", include_hidden=True).get_attribute("aria-selected") == "true"
+        assert page.locator(".live-zoom").get_by_role("radio", name="150%", include_hidden=True).get_attribute("aria-checked") == "true"
         assert page.locator(".live-screen-box").evaluate("e => e.scrollHeight > e.clientHeight")
         quick.click()
         assert "200%" in quick.get_attribute("aria-label")

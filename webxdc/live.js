@@ -288,7 +288,8 @@ VIEWS.live_web = {
     const paintMode = (value) => modePicker.querySelectorAll("button").forEach((button) => {
       const selected = button.dataset.key === value;
       button.classList.toggle("on", selected);
-      button.setAttribute("aria-selected", String(selected));
+      button.setAttribute("aria-checked", String(selected));
+      button.tabIndex = selected ? 0 : -1;
     });
     const applyMode = (value) => {
       window.liveWeb.browser = value;
@@ -315,7 +316,8 @@ VIEWS.live_web = {
       if (zoomPicker) zoomPicker.querySelectorAll("button").forEach((button) => {
         const selected = button.dataset.key === value;
         button.classList.toggle("on", selected);
-        button.setAttribute("aria-selected", String(selected));
+        button.setAttribute("aria-checked", String(selected));
+        button.tabIndex = selected ? 0 : -1;
       });
       if (quickZoom) {
         const label = t("live_quick_zoom", { value: value === "100" ? t("live_zoom_fit") : value + "%" });
