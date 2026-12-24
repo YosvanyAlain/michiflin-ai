@@ -114,3 +114,58 @@ def test_base64_local_tool_preserves_long_unicode_input_without_truncation():
         assert decoded == value
         assert page.evaluate('window.__sentUpdates.length') == before
         assert errors == []
+
+
+@pytest.mark.parametrize('width,height', [(360, 740), (390, 844), (1280, 900)])
+def test_book_grid_cards_fit_mobile_and_desktop(width, height):
+    """Owner rule: every change is checked on mobile AND desktop.
+
+    Regression: the Prism grid kept the legacy row card, so cover+text were
+    squeezed side by side in narrow cells and «Detalles» fell off-screen.
+    """
+    with browser_fixture('es', {'width': width, 'height': height}) as (page, errors):
+        page.wait_for_function('cache.at > 0 && !syncing')
+        page.evaluate('''() => {
+          const books = Array.from({length: 6}, (_, i) => ({
+            id: 'src:' + i,
+            title: 'Don Quijote de la Mancha, edición anotada y comentada ' + i,
+            authors: ['Miguel de Cervantes Saavedra'], source: 'gutenberg', year: 1605,
+            description: 'Descripción de prueba.',
+            downloads: [{format: 'epub', url: 'https://example.org/b.epub', token: 'v1.abc.def'},
+                        {format: 'pdf', url: 'https://example.org/b.pdf', token: 'v1.abc.def'}],
+          }));
+          const original = bridge.call.bind(bridge);
+          bridge.call = async (op, args, opts) =>
+            op === 'books' && args.do === 'search' ? {books, more: true, unavailable: []}
+                                                   : original(op, args, opts);
+          go('books');
+        }''')
+        query = page.locator('input[type=search]')
+        query.fill('quijote')
+        page.get_by_role('button', name='Buscar', exact=True).click()
+        page.wait_for_function("document.querySelectorAll('.book-card').length === 6")
+        audit = page.evaluate('''() => {
+          const cards = [...document.querySelectorAll('.book-card')];
+          const controls = [...document.querySelectorAll(
+            '.book-card button, .book-card select, .book-filters select')];
+          return {
+            overflow: document.documentElement.scrollWidth > innerWidth + 1,
+            directions: [...new Set(cards.map(c => getComputedStyle(c).flexDirection))],
+            outside: controls.filter(e => {
+              const r = e.getBoundingClientRect(), card = e.closest('.book-card');
+              if (r.right > innerWidth + 1 || r.left < -1) return true;
+              if (!card) return false;
+              const c = card.getBoundingClientRect();
+              return r.right > c.right + 1 || r.left < c.left - 1;
+            }).map(e => e.textContent.trim().slice(0, 30)),
+            short: controls.filter(e => e.getBoundingClientRect().height < 44)
+              .map(e => e.getAttribute('aria-label') || e.textContent.trim().slice(0, 30)),
+            status: document.querySelector('[role=status]')?.textContent || '',
+          };
+        }''')
+        assert audit['overflow'] is False
+        assert audit['directions'] == ['column']
+        assert audit['outside'] == []
+        assert audit['short'] == []
+        assert '6 resultados' in audit['status']
+        assert errors == []

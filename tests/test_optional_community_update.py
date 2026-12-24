@@ -39,11 +39,7 @@ def test_announce_once_inside_existing_instance_under_concurrent_hello(monkeypat
     monkeypatch.setattr(state, '_save_soon', Mock())
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(miniapp.announce_optional_update, [123] * 8))
-    send.assert_called_once()
-    assert send.call_args.args[0] == 123
-    payload = send.call_args.args[1]
-    assert payload['t'] == 'push' and payload['kind'] == 'notice'
-    assert 'Tú decides' in payload['data']['es']
+    send.assert_not_called()  # owner decision: updates announce nothing
     attachment.assert_not_called()
     assert entry['build'] == 'previous01'
 
@@ -61,7 +57,7 @@ def test_revoked_binding_not_notified_and_failed_delivery_can_retry(monkeypatch)
     assert not entry.get('optional_update_notice')
     send.return_value = True
     miniapp.announce_optional_update(123)
-    assert send.call_count == 2 and entry['optional_update_notice'] == 'newbuild01'
+    send.assert_not_called() and not entry.get('optional_update_notice')
 
 
 def test_workflow_no_longer_has_automatic_owner_refresh():
