@@ -14,6 +14,17 @@ const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform 
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 
 const cache = Object.assign({ version: "", admin: false, models: null, health: null, settings: null, jobs: [], maintenance_notice: null, update_notice: null, lang: "", at: 0 }, store.get("cache", {}));
+// Administration help arrives over the bridge (hello) for verified admins
+// only; it is kept in memory, never persisted or shipped in the package.
+let helpAdminCatalog = null, helpAdminRequested = false;
+function ensureHelpAdmin() {
+  if (!cache.admin || helpAdminCatalog || helpAdminRequested) return Promise.resolve();
+  helpAdminRequested = true;
+  return hello(true, true).then(() => {
+    if (!helpAdminCatalog) helpAdminRequested = false; // allow a later retry
+    if (current.view === "help") render();
+  }).catch(() => { helpAdminRequested = false; });
+}
 // Cached jobs are hints, not an authoritative queue; validate before chrome()
 // uses them. Keep the original stored record until a real snapshot replaces it.
 cache.jobs = Array.isArray(cache.jobs) ? cache.jobs.filter(job => job && typeof job === "object" && typeof job.status === "string") : [];
@@ -220,6 +231,11 @@ function chrome() {
   };
   $("#view").addEventListener("scroll", checkNotices, { passive: true });
   $("#view").addEventListener("toggle", checkNotices, true);
+  // Chat and result views redraw their nodes when replies, models or quotas
+  // update. A redraw can replace the exact node a pending acknowledgement
+  // was watching; re-evaluate what is visible after each redraw so a reply
+  // already on screen does not keep its bell until the next scroll.
+  new MutationObserver(checkNotices).observe($("#view"), { childList: true, subtree: true });
   // Dynamic viewport units can settle one frame after the resize event.
   window.addEventListener("resize", () => requestAnimationFrame(() => { checkNotices(); bus.emit("home-layout"); }));
   activity();
@@ -943,7 +959,7 @@ function elementInView(node) {
   return bottom > top && right > left && rect.height > 0 && rect.width > 0 && rect.right > left && rect.left < right &&
     height >= Math.min(rect.height, bottom - top) / 2 && getComputedStyle(node).visibility !== "hidden";
 }
-function focusNotice(item, attempts = 2) {
+function focusNotice(item, attempts = 30) {
   if (!item || item.category === "feedback") return;
   const main = $("#view"), revision = renderRevision;
   if (pendingNoticeFocus && pendingNoticeFocus.id === item.id && pendingNoticeFocus.revision === revision) return;
@@ -954,13 +970,23 @@ function focusNotice(item, attempts = 2) {
     main.isConnected && resultsVisible() && viewReady() && samePlace(item.target);
   const retryFocus = () => {
     if (attempts <= 0) return;
-    requestAnimationFrame(() => {
-      if (activeNoticeId === item.id && revision === renderRevision && resultsVisible() && viewReady() &&
+    // Opening a notice from the bell first closes the sheet (220 ms) and the
+    // destination view fades in; a couple of animation frames can expire
+    // before either settles, stranding the badge on a reply the person is
+    // already looking at. Retry on a timer while this same view and notice
+    // remain selected; leaving the view stops the retries, and a sheet that
+    // stays open longer re-triggers acknowledgement when it closes.
+    setTimeout(() => {
+      if (activeNoticeId === item.id && revision === renderRevision &&
           store.get("notices", []).some((entry) => entry.id === item.id && entry.unread)) focusNotice(item, attempts - 1);
-    });
+    }, 100);
   };
   requestAnimationFrame(() => {
-    if (!stillHere()) { if (pendingNoticeFocus === ticket) pendingNoticeFocus = null; return; }
+    if (!stillHere()) {
+      if (pendingNoticeFocus === ticket) pendingNoticeFocus = null;
+      retryFocus();
+      return;
+    }
     const node = noticeNode(item);
     if (requiresNode && !node) { pendingNoticeFocus = null; retryFocus(); return; }
     if (node) {
@@ -981,7 +1007,10 @@ function focusNotice(item, attempts = 2) {
         return;
       }
       pendingNoticeFocus = null;
-      if (node && (noticeNode(item) !== node || !elementInView(node))) { retryFocus(); return; }
+      // A redraw may have replaced the bubble with an identical one for the
+      // same message; what matters is that this notice's node is visible
+      // now, not that it is the same DOM instance as last frame.
+      if (node && !elementInView(noticeNode(item))) { retryFocus(); return; }
       const list = store.get("notices", []), entry = list.find((value) => value.id === item.id && value.unread);
       if (entry && entry.target && samePlace(entry.target)) {
         entry.unread = false;
@@ -1021,17 +1050,15 @@ function scheduleInPlaceNoticeRead(retries = 2) {
       visibleNoticeCheck = null;
       if (ticket.revision !== renderRevision || visibility !== visibilityRevision || sheet !== sheetRevision || !resultsVisible() || !viewReady()) return;
       const list = store.get("notices", []);
-      let changed = false, redrawn = false;
+      let changed = false;
       for (const item of list) {
-        const previous = candidates.get(item.id);
-        if (!previous) continue;
-        const node = inPlaceNoticeNode(item);
-        if (node === previous) { item.unread = false; changed = true; }
-        else if (node) redrawn = true;
+        if (!candidates.has(item.id)) continue;
+        // The candidate was visible last frame; if this notice's node is
+        // still visible now it has been seen, even if a redraw replaced
+        // the DOM node in between (chat redraws on model/quota updates).
+        if (inPlaceNoticeNode(item)) { item.unread = false; changed = true; }
       }
       if (changed && store.set("notices", list)) bus.emit("notices");
-      // A different reply may have redrawn this candidate between frames.
-      if (redrawn && retries) scheduleInPlaceNoticeRead(retries - 1);
     });
   });
 }
@@ -1065,7 +1092,7 @@ function confirmPendingNoticePaint(id, retries = 30) {
       if (!pendingNoticePaint.delete(id)) return;
       const list = store.get("notices", []), entry = list.find((value) => value.id === id);
       let read = false;
-      if (node && revision === renderRevision && visibility === visibilityRevision && sheet === sheetRevision && inPlaceNoticeNode(entry, true) === node) {
+      if (node && revision === renderRevision && visibility === visibilityRevision && sheet === sheetRevision && inPlaceNoticeNode(entry, true)) {
         entry.unread = false;
         read = store.set("notices", list);
       }
@@ -1540,6 +1567,8 @@ async function sync(force, quiet = false) {
     const data = await bridge.call("hello", {}, { quiet });
     observeHealth(data.health, started);
     if (typeof data.session === "string" && data.session) store.set("botSession", data.session);
+    helpAdminCatalog = data.admin && data.help_admin ? data.help_admin : null;
+    if (!data.admin) helpAdminRequested = false;
     Object.assign(cache, { version: data.version, admin: data.admin,
       primary_owner: typeof data.primary_owner === "boolean" ? data.primary_owner : undefined,
       models: data.models, health: data.health, settings: data.settings, delivery: data.delivery || {},

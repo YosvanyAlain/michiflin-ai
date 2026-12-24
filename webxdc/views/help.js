@@ -4,8 +4,10 @@
    Help center view ("Ayuda") — renders the single help catalog generated
    from michiflin/help_catalog.py (views/help-catalog.js), the same source
    as the chat help pages and the local model's Michiflin knowledge.
-   Entries above the reader's role are never rendered: administration and
-   owner topics (including the Live browser) stay invisible to members.
+   The shipped catalog contains member entries only. Administration and
+   owner topics (including the Live browser) are not in the package at
+   all: they arrive over the bridge for verified admins (helpAdminCatalog)
+   and are merged here only for them.
    ========================================================================== */
 
 function registerHelpView() {
@@ -16,9 +18,18 @@ function registerHelpView() {
     render(main) {
       const es = lang() !== "en";
       const locale = es ? "es" : "en";
-      const catalog = typeof MICHIFLIN_HELP !== "undefined" ? MICHIFLIN_HELP : null;
+      const base = typeof MICHIFLIN_HELP !== "undefined" ? MICHIFLIN_HELP : null;
       const activeVer = (typeof cache !== "undefined" && cache.version) || APP_VERSION;
       const isAdmin = typeof cache !== "undefined" && !!cache.admin;
+      if (isAdmin && typeof ensureHelpAdmin === "function") ensureHelpAdmin();
+      const extra = isAdmin && typeof helpAdminCatalog !== "undefined" ? helpAdminCatalog : null;
+      const catalog = base ? {
+        version: base.version, catalog: base.catalog,
+        sections: [...base.sections,
+          ...((extra && extra.sections) || []).filter(
+            (sec) => !base.sections.some((known) => known.id === sec.id))],
+        entries: [...base.entries, ...((extra && extra.entries) || [])],
+      } : null;
       const searchBox = field({
         type: "search",
         class: "help-search",
@@ -49,25 +60,25 @@ function registerHelpView() {
             if (text.commands) {
               extras.push(h("p", { class: "help-commands" }, h("code", {}, text.commands)));
             }
-            if (isAdmin && entry.ops && entry.ops.length) {
-              extras.push(h("p", { class: "muted small help-ops" },
-                h("code", {}, "op: " + entry.ops.join(" · "))));
-            }
-            if (entry.route) {
-              const route = entry.route;
-              extras.push(h("div", { class: "help-card-action" },
-                h("button", { class: "btn ghost small", onclick: () => go(route) },
-                  es ? "Abrir" : "Open", " ", icon("next"))));
-            }
+            // "Abrir" sits right under the title (not buried after the
+            // body) and never toggles the card instead of navigating.
+            const action = entry.route ? h("div", { class: "help-card-action" },
+              h("button", { class: "btn primary small",
+                  "aria-label": (es ? "Abrir: " : "Open: ") + text.title,
+                  onclick: (event) => {
+                    event.preventDefault(); event.stopPropagation(); go(entry.route);
+                  } },
+                icon("next"), " ", es ? "Abrir" : "Open")) : null;
             const node = h("details", { class: "card help", open: first },
               h("summary", {}, icon(section.icon), h("b", {}, text.title), icon("down", "caret")),
+              action,
               rich(text.body, hooksFor()),
               ...extras);
             first = false;
             node.dataset.search = [
               entry.es.title, entry.es.body, entry.es.commands,
               entry.en.title, entry.en.body, entry.en.commands,
-              entry.keywords || "", (entry.ops || []).join(" "), (entry.views || []).join(" "),
+              entry.keywords || "",
             ].join(" ").toLocaleLowerCase();
             add(list, node);
             cards.push({ node, section: section.id, heading: false,

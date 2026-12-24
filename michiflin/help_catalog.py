@@ -260,8 +260,8 @@ ENTRIES: tuple[Entry, ...] = (
        kw="partes envío ventana noche lote tope delivery parts window batch cap"),
     # -------------------------------------------------------------- library
     _e("books", "library", "Biblioteca de libros", "Book library",
-       "En Apps → Biblioteca buscas libros y artículos libres en 8 catálogos (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books y Wikisource) y eliges el formato disponible: PDF, EPUB o TXT. El archivo llega al chat; ábrelo con una aplicación compatible. En el chat puedes pedir «busca un libro de …».",
-       "Under Apps → Library you search free books and papers across 8 catalogues (Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books and Wikisource) and pick an available format: PDF, EPUB or TXT. The file arrives in chat; open it with a compatible app. In chat you can ask “find a book about …”.",
+       "En Apps → Biblioteca buscas libros y artículos libres en 10 catálogos (DOAB, Semantic Scholar, Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books y Wikisource), en cuadrícula, y eliges el formato disponible: PDF, EPUB o TXT. Solo se muestran fichas con archivo descargable confirmado y sin duplicar la misma obra entre catálogos. El archivo llega al chat; ábrelo con una aplicación compatible. En el chat puedes pedir «busca un libro de …».",
+       "Under Apps → Library you search free books and papers across 10 catalogues (DOAB, Semantic Scholar, Open Library, Internet Archive, Project Gutenberg, OpenAlex, arXiv, Standard Ebooks, Google Books and Wikisource), in a grid, and pick an available format: PDF, EPUB or TXT. Only records with a confirmed downloadable file are shown, without duplicating the same work across catalogues. The file arrives in chat; open it with a compatible app. In chat you can ask “find a book about …”.",
        ops=("books",), views=("books",), route="books",
        kw="biblioteca libros epub pdf gutenberg catálogos library books catalogue"),
     _e("filekit", "library", "Kit de archivos", "File Kit",
@@ -497,7 +497,7 @@ def duplicates(kind: str) -> list[str]:
 
 def catalog_version() -> str:
     """Bot version plus a content digest: any help change bumps knowledge."""
-    payload = json.dumps(_payload(), ensure_ascii=False, sort_keys=True)
+    payload = json.dumps(_payload(include_admin=True), ensure_ascii=False, sort_keys=True)
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:8]
     return f"{__version__}+help.{digest}"
 
@@ -549,29 +549,55 @@ def chat_pages(locale: str, admin: bool = False) -> list[str]:
 # --------------------------------------------------------------------------
 # Miniapp payload (generated JS) and retrieval for the local model.
 # --------------------------------------------------------------------------
-def _payload() -> dict:
+def _section_payload(sec: Section) -> dict:
+    return {"id": sec.id, "icon": sec.icon, "role": sec.role,
+            "es": sec.title_es, "en": sec.title_en}
+
+
+def _entry_payload(item: Entry) -> dict:
+    # Bridge op names and view ids are internal bookkeeping for the coverage
+    # tests; they never ship to the client or render in the help UI.
+    return {"id": item.id, "section": item.section, "role": item.role,
+            "route": item.route, "keywords": item.keywords,
+            "es": {"title": item.title_es, "body": render(item.body_es, "es"),
+                   "commands": command_line(item, "es")},
+            "en": {"title": item.title_en, "body": render(item.body_en, "en"),
+                   "commands": command_line(item, "en")}}
+
+
+def _payload(include_admin: bool = False) -> dict:
+    """Client catalog. By default only member entries: administration and
+    owner topics do not travel inside the miniapp package at all, so
+    extracting the .xdc cannot reveal them."""
+    entries = ENTRIES if include_admin else tuple(
+        item for item in ENTRIES if item.role == "user")
+    section_ids = {item.section for item in entries}
     return {
         "version": __version__,
-        "sections": [
-            {"id": sec.id, "icon": sec.icon, "role": sec.role,
-             "es": sec.title_es, "en": sec.title_en}
-            for sec in SECTIONS
-        ],
-        "entries": [
-            {"id": item.id, "section": item.section, "role": item.role,
-             "route": item.route, "ops": list(item.ops), "views": list(item.views),
-             "keywords": item.keywords,
-             "es": {"title": item.title_es, "body": render(item.body_es, "es"),
-                    "commands": command_line(item, "es")},
-             "en": {"title": item.title_en, "body": render(item.body_en, "en"),
-                    "commands": command_line(item, "en")}}
-            for item in ENTRIES
-        ],
+        "sections": [_section_payload(sec) for sec in SECTIONS
+                     if sec.id in section_ids],
+        "entries": [_entry_payload(item) for item in entries],
+    }
+
+
+def admin_payload() -> dict:
+    """Administration/owner entries, delivered over the bridge only to
+    accounts the bot has verified as administrators (see op_hello)."""
+    entries = tuple(item for item in ENTRIES if item.role != "user")
+    section_ids = {item.section for item in entries}
+    return {
+        "sections": [_section_payload(sec) for sec in SECTIONS
+                     if sec.id in section_ids],
+        "entries": [_entry_payload(item) for item in entries],
     }
 
 
 def js_source() -> str:
-    """Deterministic generated client catalog; regenerate, never hand-edit."""
+    """Deterministic generated member catalog; regenerate, never hand-edit.
+
+    Administration entries are excluded on purpose: they reach verified
+    administrators over the bridge (admin_payload), never inside the .xdc.
+    """
     payload = _payload()
     payload["catalog"] = catalog_version()
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True)

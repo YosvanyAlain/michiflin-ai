@@ -65,10 +65,9 @@
 .help-quick-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .help-search { width: 100%; }
 .help-list { display: flex; flex-direction: column; gap: 10px; }
-.help-card-action { margin-top: 10px; display: flex; justify-content: flex-end; }
+.help-card-action { margin: 2px 0 8px; display: flex; justify-content: flex-start; }
 .help-section { display: flex; align-items: center; gap: 8px; margin: 14px 2px 0; font-size: 1rem; }
 .help-commands { margin-top: 10px; overflow-wrap: anywhere; }
-.help-ops { margin-top: 6px; overflow-wrap: anywhere; }
 .help-catalog-version { display: block; }
 .row.tight { gap: 6px; align-items: center; }
 
