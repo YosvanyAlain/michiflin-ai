@@ -20,10 +20,10 @@ let helpAdminCatalog = null, helpAdminRequested = false;
 function ensureHelpAdmin() {
   if (!cache.admin || helpAdminCatalog || helpAdminRequested) return Promise.resolve();
   helpAdminRequested = true;
-  return hello(true, true).then(() => {
-    if (!helpAdminCatalog) helpAdminRequested = false; // allow a later retry
-    if (current.view === "help") render();
-  }).catch(() => { helpAdminRequested = false; });
+  // Only a failed hello re-arms the request: a successful one without an
+  // admin catalog must not loop render -> ensure -> hello -> render.
+  return hello(true, true).then(() => { if (current.view === "help") render(); })
+    .catch(() => { helpAdminRequested = false; });
 }
 // Cached jobs are hints, not an authoritative queue; validate before chrome()
 // uses them. Keep the original stored record until a real snapshot replaces it.
