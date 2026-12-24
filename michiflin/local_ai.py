@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from . import answer, answer_inline, config, smart_agent, state, tools
+from . import answer, answer_inline, config, help_catalog, smart_agent, state, tools
 from .fair_local_ai import FairTurns
 from .util import strip_thinking, tr
 
@@ -644,14 +644,30 @@ def complete(question: str, locale: str, history: list[Any] | None = None, *, re
              sender: str = "", on_wait: Callable[[], None] | None = None,
              on_start: Callable[[], None] | None = None, anchor: tuple[str, str] | None = None,
              synthesize: bool = True) -> Result:
-    if not configured() and not (research and test_unavailable()):
-        return Result("unavailable" if test_unavailable() else "disabled")
     question = (question or "").strip()
     if not question:
         return Result("empty")
     if len(question) > (12000 if _flag("LOCAL_GGUF_EXTENDED") and not research else 3000):
         return Result("long_input")
     state.check_work_allowed()
+    # Questions about Michiflin itself are answered only from the versioned
+    # help catalog (help_catalog.py): a bounded excerpt is injected into the
+    # local model, undocumented features get an explicit "I don't know"
+    # with the exact help command, and no external provider is ever used.
+    knowledge, is_help = "", False
+    role = "user"
+    if not research:
+        if sender:
+            from . import admin
+            role = "owner" if admin.is_admin(sender) else "user"
+        knowledge, is_help = help_catalog.knowledge_for(question, locale, role)
+        if is_help and not knowledge:
+            return Result("ok", help_catalog.unknown_answer(locale), method="help")
+    if not configured() and not (research and test_unavailable()):
+        if knowledge:
+            return Result("ok", help_catalog.extractive_answer(question, locale, role),
+                          method="help")
+        return Result("unavailable" if test_unavailable() else "disabled")
     if research:
         # Web requests are bounded independently and never block inference
         # turns while a remote website is slow.
@@ -672,10 +688,18 @@ def complete(question: str, locale: str, history: list[Any] | None = None, *, re
             return result
         finally:
             _research_slots.release()
-    messages: list[dict[str, str]] = [{"role": "system", "content": _system(locale)}]
+    system = _system(locale) + (("\n\n" + knowledge) if knowledge else "")
+    messages: list[dict[str, str]] = [{"role": "system", "content": system}]
     messages.extend(_history(history, anchor=anchor if answer_inline.is_continue(question) else None))
     messages.append({"role": "user", "content": question})
-    return complete_messages(messages, sender=sender, on_wait=on_wait, on_start=on_start)
+    result = complete_messages(messages, sender=sender, on_wait=on_wait, on_start=on_start)
+    if knowledge and (result.status != "ok"
+                      or help_catalog.invented_commands(result.text, locale)):
+        # The model failed or invented a command: fall back to the documented
+        # entry verbatim instead of shipping an unverified feature claim.
+        return Result("ok", help_catalog.extractive_answer(question, locale, role),
+                      method="help")
+    return result
 
 
 def complete_messages(messages: list[dict[str, str]], *, sender: str = "",
@@ -774,7 +798,7 @@ def display(result: Result, locale: str) -> str:
                 text += "\n```"
             text += tr(locale, "\n\n[Respuesta cortada por el límite local; pide continuar.]",
                        "\n\n[Local output limit reached; ask to continue.]")
-        if result.method == "web":
+        if result.method in {"web", "help"}:
             return text
         return text + "\n\n" + model_footer(locale)
     if result.status == "duplicate":
