@@ -168,7 +168,7 @@ button.chip, a.chip { min-height: 44px; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 50px;
   grid-template-areas: "screen nav" "status nav" "composer nav" "controls nav";
-  grid-template-rows: minmax(0, 1fr) minmax(28px, auto) auto minmax(0, auto);
+  grid-template-rows: minmax(240px, 1fr) minmax(28px, auto) auto minmax(0, auto);
   gap: 6px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-screen-box {

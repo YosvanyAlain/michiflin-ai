@@ -59,5 +59,5 @@ def test_existing_ui_paginates_without_losing_a_failed_source(monkeypatch, engin
         more.click()
         page.get_by_role('heading', name='google 2', exact=True).wait_for()
         assert page.locator('.book-card').count() >= len(book_library.COMBINED_SOURCES) - 1 and not more.is_visible()
-        assert calls.count(('google', 1)) == 2 and ('wikisource', 1) not in calls
+        assert calls.count(('google', 1)) == 2 and calls.count(('wikisource', 1)) == 1
         assert errors == []

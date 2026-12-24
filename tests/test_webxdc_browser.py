@@ -1505,7 +1505,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                     # chromium-headless-shell even when the full browser is absent.
                     browser = playwright.chromium.launch(args=["--no-sandbox"])
                     page = browser.new_page(viewport={"width": 390, "height": 844}, bypass_csp=True)
-                    page.add_init_script("localStorage.setItem('mf.tour_done','true');localStorage.setItem('mf.changelog.seen',JSON.stringify('" + __version__ + ":v19'))")
+                    page.add_init_script("localStorage.setItem('mf.tour_done','true');localStorage.setItem('mf.changelog.seen',JSON.stringify('" + __version__ + ":v20'))")
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(f"http://127.0.0.1:{server.server_port}/index.html", wait_until="domcontentloaded")
                     page.wait_for_function("document.querySelector('#title')?.textContent.length > 0", timeout=15000)
