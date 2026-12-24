@@ -1,9 +1,9 @@
 {
-  "name": "deployed-20261223-fases-medias",
+  "name": "deployed-20261224-comunidad-ayuda",
   "source_revision": "e50fca5137631aa086078cbcffa058014889f4db",
-  "purpose": "2026-12-23 owner-authorized medium-fixes deployment: agent.py refreshed for natural greeting/feedback/library intents; local_ai.py unchanged. No new model, activation, inference profile or API quota change.",
+  "purpose": "2026-12-24 owner-authorized community/help deployment: agent.py and local_ai.py refreshed so Michiflin questions answer from the versioned help catalog (no invented commands, no web fallback). No new model, activation, inference profile or API quota change.",
   "files": {
-    "michiflin/local_ai.py": "6ae1eb01e56a6a0b79ddccbd0ec2b11231a3341a624d420fccd46a9e731a9db1",
-    "michiflin/agent.py": "19c7d3b6e739e480b5414ebc29de9493395a72c8c7680d5cc73f4283084b8c39"
+    "michiflin/local_ai.py": "4ce70a7062420428020de01e10c08b51b6f95290b83d02dee1ffc80eebb8218a",
+    "michiflin/agent.py": "256b7f37619d22250ea27bfc723ca08dc78367f1210f30b11d9035514c726537"
   }
 }

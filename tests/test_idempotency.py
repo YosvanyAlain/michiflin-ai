@@ -167,7 +167,8 @@ def test_duplicate_while_running_acks_then_gets_result(bridge, monkeypatch):
                           sender="owner@example.org", nonce=NONCE) == "new"
     send("r2", {"do": "add"}, nonce=NONCE)
     assert calls == []
-    assert (500, {"t": "ack", "re": "r2"}) in out
+    acks = [payload for instance, payload in out if instance == 500 and payload.get("t") == "ack"]
+    assert len(acks) == 1 and acks[0]["re"] == "r2" and isinstance(acks[0].get("at"), int)
     # When the original finishes, the waiting duplicate gets its result.
     miniapp.respond(500, "r1", {"n": 1})
     assert answers("r2")[0]["data"] == {"n": 1}

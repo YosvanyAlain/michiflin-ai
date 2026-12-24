@@ -2005,7 +2005,10 @@ class AppSyncTests(Base):
         self.m._answers["b1"] = {"state": "running", "ts": time.time(), "body": None, "acked": 0.0}
         state.data["app_seen"]["b1"] = [time.time(), 0]
         self.push({"t": "req", "id": "b1", "op": "echo_test", "args": {}, "lang": "es", "retry": 1})
-        self.assertIn({"t": "ack", "re": "b1"}, [payload for _instance, payload in self.out])
+        acks = [payload for _instance, payload in self.out if payload.get("t") == "ack"]
+        self.assertEqual(len(acks), 1)
+        self.assertEqual(acks[0]["re"], "b1")
+        self.assertIsInstance(acks[0].get("at"), int)
         self.assertEqual(self.calls, 0)
 
     def test_lost_answer_reruns_safe_ops_only(self) -> None:
