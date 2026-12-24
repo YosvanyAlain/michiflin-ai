@@ -747,7 +747,7 @@ var I18N_ES = {
     agent_meta: "Herramientas y posible IA local",
     smart_agent: "Agente IA",
     smart_agent_meta: "Hasta 4 pasos · usa cuota de IA",
-    smart_agent_intro: "Elige herramientas.",
+    smart_agent_intro: "Elige herramientas y configuración.",
     auto: "Automático",
     auto_meta: "Elige el modelo según tu pregunta",
     image_sent_chat: "Imagen enviada al chat de DeltaChat.",

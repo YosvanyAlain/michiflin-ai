@@ -747,7 +747,7 @@ var I18N_EN = {
     agent_meta: "Tools and possible local AI",
     smart_agent: "AI Agent",
     smart_agent_meta: "Up to 4 steps · uses AI quota",
-    smart_agent_intro: "Pick tools.",
+    smart_agent_intro: "Pick tools and configuration.",
     auto: "Automatic",
     auto_meta: "Picks the model for your question",
     image_sent_chat: "Image sent to your DeltaChat chat.",

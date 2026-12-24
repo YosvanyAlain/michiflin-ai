@@ -70,7 +70,9 @@ function registerHelpView() {
               entry.keywords || "", (entry.ops || []).join(" "), (entry.views || []).join(" "),
             ].join(" ").toLocaleLowerCase();
             add(list, node);
-            cards.push({ node, section: section.id, heading: false });
+            cards.push({ node, section: section.id, heading: false,
+              title: (entry.es.title + " " + entry.en.title).toLocaleLowerCase(),
+              keywords: (entry.keywords || "").toLocaleLowerCase() });
           }
         }
       }
@@ -89,8 +91,15 @@ function registerHelpView() {
           }
         }
         for (const card of cards) {
-          if (card.heading) card.node.hidden = !sectionVisible[card.section];
+          if (card.heading) card.node.hidden = !!q || !sectionVisible[card.section];
         }
+        // Rank search hits: title first, then keywords, then body mentions;
+        // clearing the query restores the catalog order with its headings.
+        const score = (card) => !q || card.heading ? 0
+          : card.title.includes(q) ? 3 : card.keywords.includes(q) ? 2 : 1;
+        const ordered = cards.map((card, index) => [card, index])
+          .sort((a, b) => score(b[0]) - score(a[0]) || a[1] - b[1]);
+        for (const [card] of ordered) list.append(card.node);
         emptyMsg.hidden = visible > 0;
       };
       searchBox.addEventListener("input", applyFilter);

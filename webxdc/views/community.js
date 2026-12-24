@@ -131,7 +131,7 @@ window.CommunityApp = (() => {
       let best=original;
       for(let n=0;n<=20;n++){
         const amount=n/20,target=lum>.18?0:255,candidate=original.map(v=>Math.round(v*(1-amount)+target*amount));
-        best=candidate;if(contrast(candidate)>=5.2)break;
+        best=candidate;if(contrast(candidate)>=6.4)break;
       }
       const result='#'+best.map(v=>v.toString(16).padStart(2,'0')).join('');
       if(nameColorCache.size>256)nameColorCache.clear();

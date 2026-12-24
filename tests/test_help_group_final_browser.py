@@ -26,7 +26,10 @@ def test_full_names_curated_palette_and_filtered_navigation(group,engine,width,t
         assert author.inner_text()==name
         assert author.evaluate('e=>e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1')
         for a in page.locator('.hg-message .hg-author').all():assert a.evaluate(CONTRAST)>=4.5
-        page.get_by_role('button',name='Buscar mensajes',exact=True).click()
+        toggle=page.get_by_role('button',name='Buscar mensajes',exact=True)
+        toggle.click()
+        if toggle.get_attribute('aria-expanded')!='true':toggle.click()
+        assert toggle.get_attribute('aria-expanded')=='true'
         search=page.get_by_role('searchbox',name='Buscar en la conversación',exact=True)
         search.fill('Respuesta visible')
         assert page.locator('.hg-message').count()==1

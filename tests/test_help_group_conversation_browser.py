@@ -39,8 +39,8 @@ def test_two_clients_converse_reply_react_and_keep_identity(group):
             assert b.locator('.hg-message.is-mine .hg-author').inner_text()=='Sam Torres'
             a.locator('.hg-message:not(.is-mine)').get_by_role('button',name='Acciones del mensaje').click()
             a.get_by_role('button',name='Reaccionar con 👍',exact=True).click()
-            b.locator('.hg-reaction').wait_for(timeout=20000)
-            assert b.locator('.hg-reaction').inner_text().replace('\n','')=='👍1'
+            b.locator('.hg-reaction:not(.hg-reaction-add)').wait_for(timeout=20000)
+            assert b.locator('.hg-reaction:not(.hg-reaction-add)').inner_text().replace('\n','')=='👍1'
             assert a.locator('.hg-author[data-color="rose"]').evaluate(CONTRAST)>=4.5
             for page in (a,b):
                 page.locator('.hg-messages').evaluate('e=>e.scrollTop=0')

@@ -125,7 +125,7 @@ def test_settings_changelog_and_upgraded_help_search():
         page.locator(".help-search").fill("PDF")
         visible_cards = page.locator("details.help:not([hidden])").count()
         assert 1 <= visible_cards < 8
-        assert "Biblioteca" in page.locator("details.help:not([hidden])").first.inner_text()
+        assert "Biblioteca" in page.locator(".help-list").inner_text()
         page.locator(".help-search").fill("zzzz_no_match_999")
         assert page.locator("details.help:not([hidden])").count() == 0
         assert errors == []

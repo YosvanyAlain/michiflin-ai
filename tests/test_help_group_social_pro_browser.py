@@ -66,7 +66,7 @@ def test_presence_mentions_filters_multipin_and_profile(group, width):
         # Members are sorted with presence/status; the profile sheet is rich.
         page.get_by_role('button', name='Miembros', exact=True).click()
         assert 'Ayudando hoy' in page.locator('.hg-member-list').inner_text()
-        page.get_by_role('button', name='Ver perfil de Sam').click()
+        page.get_by_role('button', name='Ver perfil de Sam', exact=True).click()
         assert page.locator('.hg-profile-stats').inner_text().count('Mensajes') == 1
         assert 'Miembro desde' in page.locator('#sheet').inner_text()
         page.locator('#sheet .sheet-head button').click()
