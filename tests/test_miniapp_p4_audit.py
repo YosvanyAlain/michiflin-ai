@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "webxdc"
-CSS_FILES = ("app.css", "styles/wave7.css", "styles/community.css")
+CSS_FILES = ("app.css", "styles/wave7.css", "styles/prism.css", "styles/community.css")
 
 
 def read(rel):

@@ -35,7 +35,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from . import __version__, access, admin, agent, ai, answer_inline, app_compat, app_package, book_tokens, browser, chat, commands, config, delivery, extras, facebook_account, filekit, filekit_api, handover, identity_guard, images, links, maintenance, mail_profiles, media, music, perf, queue, rate_store, reader, smart_agent, state, tiktok_account, tools, usage, weather_home, web, web_vault, youtube_account
+from . import __version__, access, admin, agent, ai, answer_inline, app_compat, app_package, book_tokens, browser, chat, commands, config, delivery, extras, facebook_account, filekit, filekit_api, handover, help_catalog, identity_guard, images, links, maintenance, mail_profiles, media, music, perf, queue, rate_store, reader, smart_agent, state, tiktok_account, tools, usage, weather_home, web, web_vault, youtube_account
 from .util import clean_filename, compact, human_size, tr
 
 log = logging.getLogger("michiflin")
@@ -45,7 +45,7 @@ APP_DIR = Path(__file__).resolve().parent.parent / "webxdc"
 APP_FILES = (
     "index.html", "manifest.toml", "icon.png", "avatar.png",
     "boot-theme.js", "boot-recovery.js", "boot-paint.js", "boot-lang.js",
-    "app.css", "styles/wave7.css", "styles/community.css",
+    "app.css", "styles/wave7.css", "styles/prism.css", "styles/community.css",
     "i18n/es.js", "i18n/en.js", "i18n/index.js",
     "core.js", "qr.js", "brands.js",
     "components/changelog.js", "components/onboarding.js", "views/help-catalog.js", "views/help.js", "views/community.js",
@@ -2205,8 +2205,12 @@ def op_hello(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     entry = _apps().get(str(instance_id)) if instance_id else None
     sender = chat.sender()
     primary_owner = bool(config.OWNER_ADDRESS and sender.strip().casefold() == config.OWNER_ADDRESS.strip().casefold())
+    is_admin = admin.is_admin(sender)
     return {"version": __version__, "release": config.MINIAPP_RELEASE, "build": app_build()[:10],
-            "session": BOOT_SESSION, "admin": admin.is_admin(sender),
+            "session": BOOT_SESSION, "admin": is_admin,
+            # Administration help never ships inside the .xdc package; it is
+            # delivered here, over the bridge, only to verified admins.
+            "help_admin": help_catalog.admin_payload() if is_admin else None,
             "primary_owner": primary_owner, "models": models_view(), "health": health_view(),
             "ui_guidance_dismissed": op_guidance(chat_id, {}, locale)["dismissed"],
             "settings": settings_view(locale), "jobs": jobs_view(chat_id, locale), "quota": usage.quota_view(chat.sender()),

@@ -232,7 +232,7 @@ def test_initial_parse_defers_unused_modules():
     # document actually loads. community.css is deferred with its view
     # (phase C), so it must not be in the document or the budget.
     styles = re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
-    assert styles == ["app.css", "styles/wave7.css"], styles
+    assert styles == ["app.css", "styles/wave7.css", "styles/prism.css"], styles
     assert 'installLazyView("community", ["views/community.js"], "home", "community_title", "", ["styles/community.css"])' in app
     assert 'installLazyView("feedback", ["views/community.js"], "settings", "feedback_title", "", ["styles/community.css"])' in app
     assert "function ensureStyle(href)" in read("core.js")

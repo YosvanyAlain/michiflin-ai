@@ -193,7 +193,7 @@ class TestModularPackage:
             names = set(zf.namelist())
         expected = {
             "index.html", "app.css", "app.js",
-            "styles/wave7.css", "styles/community.css",
+            "styles/wave7.css", "styles/prism.css", "styles/community.css",
             "i18n/es.js", "i18n/en.js", "i18n/index.js",
             "components/changelog.js", "components/onboarding.js",
             "views/help.js", "views/community.js",
