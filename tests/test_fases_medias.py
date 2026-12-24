@@ -139,3 +139,24 @@ def test_agent_greeting_feedback_library(monkeypatch):
                         lambda *a, **kw: {"books": [{"title": "Don Quijote", "authors": ["Cervantes"]}]})
     agent.handle(3, "busca un libro de Cervantes", "es")
     assert "Don Quijote" in sent[-1]
+
+
+def test_live_deny_unavailable_and_logs(monkeypatch, caplog):
+    import json as _json
+    import logging
+    from michiflin import live_web
+    sent = []
+    monkeypatch.setattr(live_web, "_identity", lambda i: ({"chat": 3}, OWNER))
+    monkeypatch.setattr(live_web.admin, "is_admin", lambda a: True)
+    monkeypatch.setattr(live_web.state, "maintenance_active", lambda: False)
+    import michiflin.miniapp as _m
+    monkeypatch.setattr(_m, "compatible_build", lambda e: True)
+    class RPC:
+        def send_webxdc_realtime_data(self, acc, inst, data):
+            sent.append(_json.loads(bytes(data)))
+    monkeypatch.setattr(live_web.chat, "rpc", lambda: RPC())
+    monkeypatch.setattr(live_web.chat, "account", lambda: 1)
+    with caplog.at_level(logging.WARNING, logger="michiflin.live_web"):
+        live_web._deny(42, "a" * 32, "es")
+    assert sent and sent[0]["error"] == "unavailable"
+    assert "deny_unavailable" in caplog.text and "a" * 32 not in caplog.text

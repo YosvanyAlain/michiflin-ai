@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import os
 import queue
 import re
@@ -32,6 +33,20 @@ _sessions: dict[int, Session] = {}
 _advertised: dict[int, float] = {}
 _stale_notices: dict[int, float] = {}
 STALE_NOTICE_GAP = 1800
+log = logging.getLogger("michiflin.live_web")
+_log_at: dict[tuple[int, str], float] = {}
+
+
+def _warn(instance: int, reason: str) -> None:
+    """Observability without payload, URL, sid or address; throttled."""
+    now = time.monotonic()
+    with _lock:
+        if now - _log_at.get((instance, reason), float("-inf")) < 300:
+            return
+        _log_at[(instance, reason)] = now
+        if len(_log_at) > 512:
+            _log_at.pop(min(_log_at, key=_log_at.get), None)
+    log.warning("live %s instance=%s", reason, instance)
 
 
 def _identity(instance: int) -> tuple[dict[str, Any], str] | None:
@@ -156,9 +171,8 @@ def _deny(instance: int, sid: str, locale: str) -> None:
         return
     reason = ("stale_app" if not miniapp.compatible_build(entry)
               else "maintenance" if state.maintenance_active()
-              else "")
-    if not reason:
-        return
+              else "unavailable")
+    _warn(instance, "deny_" + reason)
     raw = json.dumps({"v": 1, "sid": sid, "t": "error", "error": reason}, separators=(",", ":")).encode("utf-8")
     try:
         chat.rpc().send_webxdc_realtime_data(chat.account(), instance, list(raw))
@@ -172,7 +186,9 @@ def advertisement(instance: int) -> None:
     # Join even for a paused/stale *verified* recipient so it can receive a
     # non-sensitive denial. This never admits a browser session on its own.
     if _identity(instance) is None:
+        _warn(instance, "advertisement_rejected")
         return
+    _warn(instance, "advertisement_accepted")
     now = time.monotonic()
     with _lock:
         if now - _advertised.get(instance, 0) < 5:
@@ -190,6 +206,7 @@ def receive(instance: int, values: list[int]) -> None:
     authorized = _authorized(instance)
     identity = authorized or _identity(instance)
     if identity is None or not admin.is_admin(identity[1]):
+        _warn(instance, "receive_rejected")
         return
     try:
         body = json.loads(bytes(values).decode("utf-8"))
@@ -199,6 +216,7 @@ def receive(instance: int, values: list[int]) -> None:
         return
     sid = body.get("sid")
     if not isinstance(sid, str) or not SESSION_ID.fullmatch(sid):
+        _warn(instance, "receive_bad_sid")
         return
     operation = body.get("t")
     if authorized is None:
