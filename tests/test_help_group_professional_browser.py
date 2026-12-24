@@ -27,7 +27,7 @@ def test_real_group_reply_edit_pin_search_draft_and_layout(group,engine,width):
         assert page.locator('.hg-quote').inner_text().startswith('Alex')
         page.get_by_role('textbox',name='Mensaje',exact=True).fill('Borrador conservado')
         page.locator('.hg-message').first.get_by_role('button',name='Acciones del mensaje').click()
-        page.get_by_role('button',name='Editar mensaje',exact=True).click()
+        page.get_by_role('button',name='Editar mensaje').click()  # label carries the minutes left
         page.get_by_role('textbox',name='Mensaje',exact=True).fill('Pregunta corregida')
         page.get_by_role('button',name='Enviar',exact=True).click()
         page.wait_for_function("document.querySelector('.hg-bubble p').textContent==='Pregunta corregida'")

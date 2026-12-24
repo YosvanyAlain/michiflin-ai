@@ -162,6 +162,7 @@ function message(id, seq, text, extra = {}) {
     id, seq, uid: extra.uid || "u2", at: NOW - 3600 + seq * 60, text,
     author: { alias: extra.alias || "Bea", color: "blue", avatar: "1234567890abcdef12345678", role: extra.role || "" },
     reactions: extra.reactions || [], reply_to: extra.reply_to || "",
+    mentions: extra.mentions || [],
     edited_at: extra.edited_at || 0, read_count: extra.read_count || 0,
     poll: extra.poll || null, attachment: extra.attachment || null,
   };
@@ -169,6 +170,8 @@ function message(id, seq, text, extra = {}) {
 function snap(messages, seq, extra = {}) {
   return {
     joined: true, seq, server_time: NOW, pinned: extra.pinned || "",
+    pinned_ids: extra.pinned_ids || (extra.pinned ? [extra.pinned] : []),
+    typing: extra.typing || [], capabilities: extra.capabilities || {},
     me: { uid: "me", alias: "Ana", color: "teal", avatar: "1234567890abcdef12345678" },
     members: extra.members || [
       { uid: "me", alias: "Ana", color: "teal", avatar: "1234567890abcdef12345678" },
@@ -283,6 +286,58 @@ async function poll() { pollFn(); await tick(); await tick(); }
   const restored = nodesById();
   assert.strictEqual(restored.m1, after.m1, "clearing search restores cached nodes");
   assert.ok(!restored.m31.querySelector(".hg-mark"), "highlight removed after clearing");
+
+  // Social layer: presence/typing header, multi-pin, mentions, filters,
+  // reactors, reply chip and the local link card — all incremental.
+  assert.ok(restored.m1.querySelector(".hg-replies-chip"), "reply count chip on quoted message");
+  assert.ok(restored.m1.querySelector(".hg-replies-chip").textContent.includes("1 respuesta"), "reply chip label");
+  const social = withNew.filter(m => m.id !== "m20");
+  social.push(message("m44", 45, "Hola @Ana, mira https://example.org/guia", {
+    mentions: [{ uid: "me", alias: "Ana" }],
+    reactions: [{ emoji: "👍", count: 1, mine: false, by: ["Bea"] }],
+  }));
+  snapshot = snap(social, 45, {
+    pinned_ids: ["m1", "m2"], typing: ["u2"],
+    capabilities: { presence: true, typing: true, mentions: true, multi_pin: true, status: true, reactors: true },
+    members: [
+      { uid: "me", alias: "Ana", color: "teal", avatar: "1234567890abcdef12345678", status: "Aquí", last_seen: NOW },
+      { uid: "u2", alias: "Bea", color: "blue", avatar: "1234567890abcdef12345678", status: "Ayudando", last_seen: NOW - 10 },
+    ],
+  });
+  await poll();
+  const socialNodes = nodesById();
+  assert.ok(socialNodes.m44.classList.contains("is-mentioned"), "mention of me is marked");
+  assert.strictEqual(socialNodes.m44.querySelector(".hg-mention").textContent, "@Ana", "mention highlighted");
+  assert.ok(socialNodes.m44.querySelector(".hg-mentioned-chip"), "mentioned-you chip");
+  assert.ok(socialNodes.m44.querySelector(".hg-link-card"), "local link card rendered");
+  assert.ok(socialNodes.m44.querySelector(".hg-link-card").textContent.includes("example.org"), "link card host");
+  assert.ok(socialNodes.m44.querySelector(".hg-reaction").getAttribute("aria-label").includes("Bea"),
+    "reactor named in aria-label");
+  assert.ok(socialNodes.m44.querySelector(".hg-reaction-add"), "add-reaction button");
+  assert.ok(main.querySelector(".hg-subtitle").textContent.includes("2 en línea"),
+    "presence shown in header subtitle");
+  assert.strictEqual(main.querySelector(".hg-typing").hidden, false, "typing row visible");
+  assert.ok(main.querySelector(".hg-pinned").textContent.includes("2 mensajes fijados"), "multi-pin bar");
+  assert.strictEqual(socialNodes.m3, restored.m3, "unchanged nodes still reused in social paint");
+  assert.notStrictEqual(socialNodes.m1, restored.m1, "newly pinned node rebuilt for its chip");
+
+  // Filter chips: mentions only, then back to all through the same cache.
+  const chips = main.querySelectorAll(".hg-filter-chip");
+  assert.strictEqual(chips.length, 5, "five filter chips");
+  chips.find(c => c.dataset.filter === "mentions").click();
+  let filteredSocial = nodesById();
+  assert.ok(filteredSocial.m44 && !filteredSocial.m1, "mentions filter");
+  assert.ok(main.querySelector(".hg-search-count").textContent.includes("1 resultado"), "filter count announced");
+  chips.find(c => c.dataset.filter === "all").click();
+  assert.ok(nodesById().m1, "all filter restores");
+
+  // Mention autocomplete: typing @B offers Bea and inserts @Bea.
+  textarea.value = "Hola @B"; textarea.dispatch("input");
+  const options = main.querySelectorAll(".hg-mention-option");
+  assert.strictEqual(options.length, 1, "one mention candidate");
+  options[0].click();
+  assert.strictEqual(textarea.value, "Hola @Bea ", "mention inserted");
+  textarea.value = ""; textarea.dispatch("input");
 
   window.CommunityApp.stopPolling();
   console.log("community paint ok");

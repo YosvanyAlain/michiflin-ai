@@ -129,7 +129,13 @@ def test_segmented_is_radiogroup_not_tablist():
     for rel in ("app.js", "live.js", "utilities.js", "views/community.js"):
         code = read(rel)
         assert 'role: "tablist"' not in code and 'role: "tab"' not in code, rel
-        assert "aria-selected" not in code, rel
+        if rel != "views/community.js":
+            assert "aria-selected" not in code, rel
+    # The mention autocomplete is a real listbox: aria-selected on its
+    # options (created once, moved by arrow keys) is the honest pattern.
+    community = read("views/community.js")
+    assert 'role:"listbox"' in community and "role:'option'" in community
+    assert community.count("aria-selected") == 2
     app = read("app.js")
     segmented = re.search(r"function segmented\(.*?\n\}\n", app, re.S).group(0)
     assert 'role: "radiogroup"' in segmented
