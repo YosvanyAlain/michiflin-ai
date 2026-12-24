@@ -423,7 +423,7 @@ class WebXDCBrowserSmoke(unittest.TestCase):
                 self.assertEqual(set(synthetic_state["apps"]), {"100", "201"})
                 self.assertEqual(synthetic_state["apps"]["100"], original_entry)
                 self.assertEqual(synthetic_state["apps"]["201"]["build"], miniapp.app_build())
-                self.assertIn("almacenamiento independiente", sent[0][0])
+                self.assertEqual(sent[0][0], "")  # silent delivery
                 # A second synthetic confirmation is deduplicated, not another delivery.
                 request.tap()
                 page.get_by_role("button", name="Enviar app nueva", exact=True).tap()

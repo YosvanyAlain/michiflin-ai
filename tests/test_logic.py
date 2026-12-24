@@ -2048,7 +2048,7 @@ class AppSyncTests(Base):
             self.assertEqual(state.data["apps"]["500"]["build"], "old")
             new_key = next(key for key in state.data["apps"] if key != "500")
             self.assertEqual(state.data["apps"][new_key]["build"], self.m.app_build())
-            self.assertIn("actualizado", self.sent.items[-1]["text"])
+            self.assertEqual(self.sent.items[-1]["text"], "")  # silent delivery
 
 
 
