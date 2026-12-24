@@ -149,12 +149,16 @@ let pollFn = null;
 const realSetInterval = setInterval;
 global.setInterval = fn => { pollFn = fn; return 1; };
 global.clearInterval = () => {};
+const bridgeCalls = [];
 global.bridge = {
   call: async (op, args) => {
-    if (args.do === "read") return {};
+    bridgeCalls.push(args);
+    if (args.do === "read" || args.do === "typing") return {};
+    if (args.do === "join") return JSON.parse(JSON.stringify(joinSnapshot));
     return JSON.parse(JSON.stringify(snapshot));
   },
 };
+let joinSnapshot = null;
 
 const NOW = Math.floor(Date.now() / 1000);
 function message(id, seq, text, extra = {}) {
@@ -339,6 +343,20 @@ async function poll() { pollFn(); await tick(); await tick(); }
   assert.strictEqual(textarea.value, "Hola @Bea ", "mention inserted");
   textarea.value = ""; textarea.dispatch("input");
 
+  // First entry: no alias form — the Delta Chat name joins automatically.
+  window.CommunityApp.stopPolling();
+  const main2 = new El("main"); ROOT.append(main2);
+  joinSnapshot = snap([message("j1", 1, "Ya estoy dentro")], 50);
+  snapshot = { joined: false, me: null, default_name: "Yosvany", members: [], messages: [],
+    seq: 49, server_time: NOW, colors: ["teal"], admin: false, staff: false, reaction_options: [] };
+  bridgeCalls.length = 0;
+  window.CommunityApp.mount(main2, {});
+  await tick(); await tick(); await tick();
+  const joinCall = bridgeCalls.find(a => a.do === "join");
+  assert.ok(joinCall, "auto-join requested on first entry");
+  assert.ok(!("alias" in joinCall), "server display name used, no alias asked");
+  assert.strictEqual(main2.querySelectorAll(".hg-profile").length, 0, "no alias form on first entry");
+  assert.strictEqual(main2.querySelectorAll(".hg-message").length, 1, "joined conversation rendered");
   window.CommunityApp.stopPolling();
   console.log("community paint ok");
 })().catch(error => { console.error(error); process.exit(1); });

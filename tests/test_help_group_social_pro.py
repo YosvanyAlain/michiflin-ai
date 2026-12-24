@@ -134,3 +134,25 @@ def test_capabilities_advertised_and_typing_is_not_a_mutation(group):
         'multi_pin': True, 'status': True, 'reactors': True}
     assert not miniapp._is_mutation('community', {'do': 'typing'})
     assert miniapp._is_mutation('community', {'do': 'send'})
+
+
+def test_first_join_takes_delta_chat_name_without_asking(group):
+    # No alias supplied: the Delta Chat display name becomes the alias.
+    result = c.handle_community('nuevo@x.org', {'do': 'sync'}, display_name='Yosvany Alain')
+    assert not result['joined'] and result['me'] is None
+    assert result['default_name'] == 'Yosvany Alain'
+    joined = c.handle_community('nuevo@x.org', {'do': 'join'}, display_name='Yosvany Alain')
+    assert joined['joined'] and joined['me']['alias'] == 'Yosvany Alain'
+
+
+def test_delta_name_never_leaks_address_or_blocks_entry(group):
+    for display in ('alguien@example.org', 'https://example.org/x', '', '   '):
+        who = f"user{abs(hash(display)) % 99999}@x.org"
+        result = c.handle_community(who, {'do': 'sync'}, display_name=display)
+        assert result['default_name'] == ''
+        joined = c.handle_community(who, {'do': 'join'}, display_name=display)
+        assert joined['me']['alias'] == 'Miembro'
+        assert '@' not in str(joined)
+    long_name = 'Nombre Muy Largo ' * 8
+    joined = c.handle_community('largo@x.org', {'do': 'join'}, display_name=long_name)
+    assert len(joined['me']['alias']) <= 48

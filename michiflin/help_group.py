@@ -95,6 +95,17 @@ def handle(address, args, locale='es', display_name=''):
             if not 1 <= len(text) <= 48 or '@' in text or '://' in text:
                 fail('Usa un nombre de 1 a 48 caracteres, sin direcciones.', 'Use a name of 1 to 48 characters, without addresses.')
             return text
+        def delta_name():
+            # The member's own Delta Chat display name, exposed only to
+            # themselves (default_name) and used as their first alias.
+            # An address-like or overlong name never leaks or blocks entry:
+            # it is dropped/truncated and a neutral alias takes its place.
+            text = unicodedata.normalize('NFC', str(display_name or '')).strip()
+            text = ' '.join(''.join(c for c in text
+                                    if not unicodedata.category(c).startswith('C')).split())
+            if not text or '@' in text or '://' in text:
+                return ''
+            return text[:48].strip()
         def joined():
             if not me or not me['active']:
                 fail('Únete primero al grupo.', 'Join the group first.')
@@ -185,7 +196,7 @@ def handle(address, args, locale='es', display_name=''):
                 _typing[uid] = now + TYPING_SECONDS
             return {'ok': True, 'typing': typing_uids(), 'server_time': now}
         if action in ('join', 'set_profile'):
-            alias = name(args.get('alias') or (me or {}).get('alias') or display_name or ('Miembro' if locale != 'en' else 'Member'))
+            alias = name(args.get('alias') or (me or {}).get('alias') or delta_name() or ('Miembro' if locale != 'en' else 'Member'))
             color = args.get('color', (me or {}).get('color', 'teal'))
             style = args.get('avatar_style', (me or {}).get('avatar_style', 'portrait'))
             if isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color):
@@ -356,7 +367,7 @@ def handle(address, args, locale='es', display_name=''):
                     'typing': typing_uids(),
                     'presence': [{'uid': p['uid'], 'last_seen': profile(p)['last_seen']}
                                  for p in members.values() if p['active']]}
-        result = {'joined': subscribed, 'me': profile(me) if me else None, 'default_name': display_name if '@' not in display_name else '', 'admin': admin, 'staff': staff,
+        result = {'joined': subscribed, 'me': profile(me) if me else None, 'default_name': delta_name(), 'admin': admin, 'staff': staff,
                   'seq': root['seq'], 'colors': list(COLORS), 'avatar_styles': list(AVATAR_STYLES), 'reaction_options': list(REACTIONS),
                   'pinned': (pinned_ids()[0] if pinned_ids() else '') if subscribed else '',
                   'pinned_ids': pinned_ids() if subscribed else [],

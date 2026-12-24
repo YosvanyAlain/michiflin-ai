@@ -11,7 +11,7 @@ OPEN = '''()=>{
 }'''
 
 @pytest.mark.parametrize('engine,width,theme',[('chromium',320,'light'),('webkit',390,'dark'),('chromium',1280,'dark')])
-def test_full_names_custom_palette_and_filtered_navigation(group,engine,width,theme):
+def test_full_names_curated_palette_and_filtered_navigation(group,engine,width,theme):
     name='María Fernanda Rodríguez de la Concepción López'[:48]
     group('owner@x.org','join',alias='Alex',color='#ffffee')
     group('reader@x.org','join',alias=name,color='#000011')
@@ -38,11 +38,13 @@ def test_full_names_custom_palette_and_filtered_navigation(group,engine,width,th
         assert search.input_value()==''
         assert page.locator('.hg-message').count()==2
         page.get_by_role('button',name='Mi perfil',exact=True).click()
-        assert page.locator('.hg-color-swatch').count()==24
-        page.get_by_role('textbox',name='Código hexadecimal').fill('#eeff00')
-        page.get_by_role('button',name='Guardar',exact=True).click()
+        # Curated palette plus the member's current custom colour.
+        assert page.locator('.hg-color-swatch').count()==13
+        assert page.locator('.hg-editor-preview').is_visible()
+        page.get_by_role('button',name='Color Rosa',exact=True).click()
+        page.get_by_role('button',name='Guardar cambios',exact=True).click()
         page.wait_for_function("document.querySelector('#sheet').hidden")
-        assert group('owner@x.org')['me']['color']=='#eeff00'
+        assert group('owner@x.org')['me']['color']=='rose'
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         screenshot_if_requested(page, f'group-{engine}-{width}-{theme}')
         assert errors==[]

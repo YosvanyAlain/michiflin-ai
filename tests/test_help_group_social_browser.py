@@ -50,12 +50,13 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         assert page.locator('.hg-attachment img').evaluate('e=>e.complete && e.naturalWidth===320')
         page.get_by_role('button',name='Mi perfil',exact=True).click()
         assert page.locator('.hg-avatar-choice').count()==0
-        assert page.get_by_text('Vista previa del nombre y las iniciales. El contraste se ajusta para facilitar la lectura.',exact=True).is_visible()
+        assert page.locator('.hg-editor-preview').is_visible()
+        assert page.locator('.hg-color-swatch').count()==12
         page.wait_for_function("document.querySelector('.hg-avatar-preview').getBoundingClientRect().width>=71")
         page.get_by_role('textbox',name='Nombre',exact=True).fill('Alex Rivera')
         assert page.locator('.hg-avatar-preview svg text').text_content()=='AR'
         screenshot_if_requested(page, f'group-simple-avatar-{engine}-{width}')
-        page.get_by_role('button',name='Guardar',exact=True).click()
+        page.get_by_role('button',name='Guardar cambios',exact=True).click()
         page.get_by_role('button',name='Adjuntar',exact=True).click()
         page.get_by_role('button',name='Encuesta',exact=True).click()
         page.get_by_role('textbox',name='Pregunta',exact=True).fill('¿Cuándo compartimos la guía?')

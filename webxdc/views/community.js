@@ -43,6 +43,7 @@ window.CommunityApp = (() => {
     let snap,busy=false,sending=false,query="",reply=null,editing=null,modal=false,requestVersion=0,latestMessageSeq=0;
     let unseenCount=0,unseenFrom=0,searchToggle=null,searchInput=null,searchCount=null,contextSig=null,resizeInput=null;
     let filter="all",filterChips=null,headerSubtitle=null,headerStack=null,stackSig=null,typingEl=null,typingText=null;
+    let autoJoinState="",welcomeKey="";
     let mentionBox=null,mentionCandidates=[],mentionIndex=0,mentionStart=-1,lastTypingSent=0;
     const selectedMentions=new Map();
     const FILTERS=[["all",say("Todo","All")],["mentions",say("Menciones","Mentions")],
@@ -147,7 +148,7 @@ window.CommunityApp = (() => {
     }
     function avatar(p,large=false){
       const seed=/^[0-9a-f]{24}$/.test(p.avatar||"")?p.avatar:"1234567890abcdef12345678";
-      const palette={teal:["#e3efed","#28615b"],blue:["#e5edf6","#355b85"],violet:["#eee8f5","#6b5186"],rose:["#f4e6ec","#8b5268"],amber:["#f2edde","#7b693a"],emerald:["#e4eee6","#3e6c4b"],indigo:["#e8e9f5","#555e91"],slate:["#e7ebee","#536473"]};
+      const palette={teal:["#e3efed","#28615b"],blue:["#e5edf6","#355b85"],violet:["#eee8f5","#6b5186"],rose:["#f4e6ec","#8b5268"],amber:["#f2edde","#7b693a"],emerald:["#e4eee6","#3e6c4b"],indigo:["#e8e9f5","#555e91"],slate:["#e7ebee","#536473"],cyan:["#e0f0f3","#1d6472"],purple:["#f0e7f4","#6d4385"],pink:["#f6e5ee","#8f3a63"],orange:["#f5ebdf","#8a5620"]};
       const color=effectiveColor(p),custom=profileHex(color),[bg,ink]=palette[color]||[custom+'22',readableNameColor(custom)];
       const words=String(p.alias||"").normalize('NFC').match(/[\p{L}\p{N}]+/gu)||[];
       const initials=(words.length>1?Array.from(words[0])[0]+Array.from(words.at(-1))[0]:Array.from(words[0]||'').slice(0,2).join('')).toLocaleUpperCase(es?'es':'en')||'·';
@@ -292,36 +293,77 @@ window.CommunityApp = (() => {
       let seq=0;for(const m of snap.messages)if(m.seq>seq)seq=m.seq;if(seq<=lastRead)return;
       readBusy=true;try{await bridge.call('community',{do:'read',seq},{quiet:true});lastRead=seq;}catch(_){}finally{readBusy=false;}
     }
-    function profileEditor(join=false){
-      const me=snap.me||{},name=field({type:"text",maxlength:"48",value:me.alias||snap.default_name||"","aria-label":say("Nombre","Name")});
-      const colorNames={teal:say('Verde petróleo','Teal'),blue:say('Azul','Blue'),violet:say('Violeta','Violet'),rose:say('Rosa','Rose'),amber:say('Ámbar','Amber'),emerald:say('Esmeralda','Emerald'),indigo:say('Índigo','Indigo'),slate:say('Gris azulado','Slate'),cyan:say('Cian','Cyan'),sky:say('Azul cielo','Sky'),purple:say('Púrpura','Purple'),fuchsia:say('Fucsia','Fuchsia'),pink:say('Rosa intenso','Pink'),red:say('Rojo','Red'),orange:say('Naranja','Orange'),lime:say('Lima','Lime'),green:say('Verde','Green'),copper:say('Cobre','Copper'),ocean:say('Océano','Ocean'),plum:say('Ciruela','Plum'),berry:say('Frambuesa','Berry'),olive:say('Oliva','Olive'),graphite:say('Grafito','Graphite'),sand:say('Arena','Sand')};
-      const color=h("select",{"aria-label":say("Color","Color")},...(snap.colors||[]).map(c=>h("option",{value:c,selected:c===(me.color||"teal")},colorNames[c]||c)));
-      for(const key of Object.keys(profileColors))if(!Array.from(color.options).some(o=>o.value===key))color.append(h('option',{value:key},colorNames[key]||key));
-      if(!Array.from(color.options).some(o=>o.value===me.color)&&/^#[0-9a-f]{6}$/i.test(me.color||''))color.append(h('option',{value:me.color,selected:true},me.color));
-      color.classList.add('input','hg-color-select');
-      const preview=h('div',{class:'hg-avatar-preview'}),previewName=h('b',{class:'hg-author hg-preview-name'});
-      const swatches=h('div',{class:'hg-color-swatches',role:'group','aria-label':say('Paleta de colores','Color palette')});
-      const native=h('input',{type:'color',value:profileHex(color.value),'aria-label':say('Color personalizado','Custom color')});
-      const hex=field({type:'text',value:profileHex(color.value),maxlength:'7',spellcheck:false,'aria-label':say('Código hexadecimal','Hex color'),pattern:'#[0-9a-fA-F]{6}'});
-      const draw=()=>{
-        fill(preview,avatar({...me,alias:name.value,color:color.value},true));previewName.textContent=name.value||say('Tu nombre','Your name');previewName.style.color=readableNameColor(color.value);
-        native.value=profileHex(color.value);if(document.activeElement!==hex)hex.value=native.value;
-        swatches.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.value===color.value)));
-      };
-      const pick=value=>{if(!Array.from(color.options).some(o=>o.value===value))color.append(h('option',{value},value));color.value=value;hex.value=profileHex(value);hex.setCustomValidity('');draw();};
-      for(const [key,value]of Object.entries(profileColors))add(swatches,h('button',{type:'button',class:'hg-color-swatch',style:'--swatch:'+value,'data-value':key,'aria-label':(colorNames[key]||key)+' '+value,title:(colorNames[key]||key)+' '+value,'aria-pressed':String(key===color.value),onclick:()=>pick(key)},icon('check')));
-      native.addEventListener('input',()=>pick(native.value));hex.addEventListener('input',()=>{const valid=/^#[0-9a-f]{6}$/i.test(hex.value);hex.setCustomValidity(valid?'':say('Usa # y seis dígitos hexadecimales.','Use # and six hexadecimal digits.'));if(valid)pick(hex.value.toLowerCase());});
-      name.addEventListener('input',draw);color.addEventListener('change',draw);draw();
-      const statusField=(caps().status||'status'in me)?field({type:'text',maxlength:'60',value:me.status||'',placeholder:say('¿Qué estás haciendo? (opcional)','What are you up to? (optional)'),'aria-label':say('Estado','Status')}):null;
-      const body=h('div',{class:'hg-profile'},h('div',{class:'hg-profile-preview'},preview,h('div',{},previewName,h('p',{class:'muted small'},say('Vista previa del nombre y las iniciales. El contraste se ajusta para facilitar la lectura.','Preview your name and initials. Contrast is adjusted for readability.')))),h('label',{},say('Nombre','Name'),name),
-        statusField?h('label',{},say('Estado','Status'),statusField):null,
-        h('label',{},say('Color del perfil','Profile color'),color),swatches,h('div',{class:'hg-color-custom'},h('label',{},say('Personalizado','Custom'),native),h('label',{},'HEX',hex)));
-      const save=btn(say(join?'Unirme':'Guardar',join?'Join':'Save'),'check',async()=>{
-        if(!name.value.trim()){name.focus();return;}if(!hex.checkValidity()){hex.reportValidity();return;}save.disabled=true;
-        const ok=await act({do:join?'join':'set_profile',alias:name.value,color:color.value,...(statusField?{status:statusField.value}:{})});save.disabled=false;
-        if(ok){if(!join){modal=false;closeSheet();}toast(say('Perfil guardado','Profile saved'),'ok');}
-      },'btn primary hg-text');add(body,save);
-      if(join)fill(footer,body);else sheet(say('Mi perfil','My profile'),body);
+    function profileEditor(){
+      const me=snap.me||{};
+      let chosen=effectiveColor(me);
+      const curated=[["teal",say("Verde petróleo","Teal")],["blue",say("Azul","Blue")],
+        ["violet",say("Violeta","Violet")],["rose",say("Rosa","Rose")],
+        ["amber",say("Ámbar","Amber")],["emerald",say("Esmeralda","Emerald")],
+        ["indigo",say("Índigo","Indigo")],["cyan",say("Cian","Cyan")],
+        ["purple",say("Púrpura","Purple")],["pink",say("Rosa intenso","Pink")],
+        ["orange",say("Naranja","Orange")],["slate",say("Gris azulado","Slate")]];
+      if(!curated.some(([key])=>key===chosen))curated.unshift([chosen,say("Actual","Current")]);
+      const name=field({type:"text",maxlength:"48",value:me.alias||snap.default_name||"",
+        placeholder:say("Tu alias en el grupo","Your group alias"),"aria-label":say("Nombre","Name"),autocomplete:"off"});
+      const statusField=(caps().status||'status'in me)?field({type:'text',maxlength:'60',value:me.status||'',
+        placeholder:say('¿Qué estás haciendo? (opcional)','What are you up to? (optional)'),
+        'aria-label':say('Estado','Status'),autocomplete:"off"}):null;
+      const initial={alias:name.value,status:statusField?statusField.value:"",color:chosen};
+      const previewAvatar=h('div',{class:'hg-avatar-preview'});
+      const previewName=h('b',{class:'hg-author hg-preview-name'});
+      const previewStatus=h('small',{class:'hg-preview-status'});
+      const previewCard=h('div',{class:'hg-editor-preview',"aria-label":say("Vista previa de tu perfil","Profile preview")},
+        h('div',{class:'hg-editor-preview-head'},previewAvatar,
+          h('div',{class:'hg-editor-preview-id'},
+            h('span',{class:'hg-member-line'},previewName,roleBadge(me)),
+            previewStatus,
+            h('small',{class:'hg-presence-text is-online'},say("En línea","Online")))),
+        h('div',{class:'hg-editor-bubble'},
+          h('p',{},say("Hola a todos 👋 Así me verán en el grupo.","Hi everyone 👋 This is how the group will see me.")),
+          h('span',{class:'hg-editor-reaction',"aria-hidden":"true"},"❤️ 2")));
+      const nameCount=h('small',{class:'hg-field-count'}),statusCount=h('small',{class:'hg-field-count'});
+      const swatches=h('div',{class:'hg-color-swatches',role:'group','aria-label':say('Paleta de colores','Color palette')},
+        ...curated.map(([key,label])=>h('button',{type:'button',class:'hg-color-swatch',
+          style:'--swatch:'+profileHex(key),'data-value':key,
+          'aria-label':say(`Color ${label}`,`${label} color`),title:label,
+          'aria-pressed':String(key===chosen),onclick:()=>{chosen=key;draw();}},
+          h('span',{class:'hg-swatch-dot'},icon('check')),h('small',{},label))));
+      const cancel=btn(say("Cancelar","Cancel"),"close",()=>{modal=false;closeSheet();},"btn ghost hg-text hg-editor-cancel");
+      const save=btn(say("Guardar cambios","Save changes"),"check",async()=>{
+        if(!name.value.trim()){name.focus();return;}
+        save.disabled=true;cancel.disabled=true;
+        const ok=await act({do:'set_profile',alias:name.value.trim(),color:chosen,
+          ...(statusField?{status:statusField.value.trim()}:{})});
+        save.disabled=false;cancel.disabled=false;
+        if(ok){modal=false;closeSheet();toast(say('Perfil guardado','Profile saved'),'ok');}
+        else draw();
+      },"btn primary hg-text hg-editor-save");
+      function draw(){
+        fill(previewAvatar,avatarWithPresence({...me,alias:name.value||me.alias,color:chosen},true));
+        previewName.textContent=name.value.trim()||say('Tu nombre','Your name');
+        previewName.style.color=readableNameColor(chosen);
+        const status=statusField?statusField.value.trim():"";
+        previewStatus.textContent=status||say("Sin estado","No status");
+        previewStatus.classList.toggle("is-empty",!status);
+        previewCard.style.setProperty('--hg-preview-color',profileHex(chosen));
+        nameCount.textContent=`${name.value.length} / 48`;
+        if(statusField)statusCount.textContent=`${statusField.value.length} / 60`;
+        swatches.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.value===chosen)));
+        const dirty=name.value!==initial.alias||chosen!==initial.color
+          ||(statusField&&statusField.value!==initial.status);
+        save.disabled=!dirty||!name.value.trim();
+      }
+      name.addEventListener('input',draw);
+      if(statusField)statusField.addEventListener('input',draw);
+      const body=h('div',{class:'hg-profile hg-editor'},previewCard,
+        h('label',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Alias','Alias'),nameCount),name,
+          h('small',{class:'muted'},say('Al entrar tomamos tu nombre de Delta Chat; cámbialo cuando quieras.','We use your Delta Chat name when you join; change it any time.'))),
+        statusField?h('label',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Estado','Status'),statusCount),statusField):null,
+        h('div',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Color','Color')),swatches,
+          h('small',{class:'muted'},say('Paleta cuidada para leerse bien en claro y en oscuro.','A curated palette that reads well in light and dark.'))),
+        h('div',{class:'hg-editor-actions'},cancel,save));
+      draw();
+      sheet(say('Mi perfil','My profile'),body);
     }
     function members(){
       const body=h("div",{class:"hg-member-list"});
@@ -757,13 +799,55 @@ window.CommunityApp = (() => {
       store.set("help-group.joined",!!snap.joined);
       shell.classList.toggle("hg-joined",!!snap.joined);
       if(!snap.joined){
-        if(welcomeShown)return;welcomeShown=true;paintedOnce=false;headerSig="";pinnedSig="";
+        // First entry never asks for an alias: the Delta Chat display
+        // name (server default_name, else webxdc selfName) becomes the
+        // alias automatically. Leaving and returning is one tap, with
+        // the previous profile intact.
+        const returning=!!snap.me;
+        const key=returning?"back":autoJoinState||"joining";
+        if(welcomeShown&&welcomeKey===key)return;
+        welcomeShown=true;welcomeKey=key;paintedOnce=false;headerSig="";pinnedSig="";
         fill(header,h("span",{class:"hg-group-mark"},icon("chatDots")),h("div",{class:"hg-heading"},h("b",{},say("Grupo de Ayuda","Help Group")),h("small",{},say("La ayuda empieza con una conversación","Help starts with a conversation"))));
-        fill(list,h("div",{class:"hg-welcome"},h("span",{class:"hg-welcome-icon"},icon("users")),h("h2",{},say("Un lugar para ayudarnos","A place to help each other")),h("p",{},say("Comparte tus dudas, encuentra respuestas y ayuda a otros miembros.","Ask questions, find answers and help other members."))));
         tools.hidden=true;pinned.hidden=true;offline.hidden=true;jump.hidden=true;composer=null;
-        headerSubtitle=null;headerStack=null;stackSig=null;profileEditor(true);return;
+        headerSubtitle=null;headerStack=null;stackSig=null;
+        const selfName=(()=>{const raw=String(globalThis.webxdc?.selfName||"").trim();
+          return raw&&!raw.includes("@")&&!raw.includes("://")?raw.slice(0,48):"";})();
+        const alias=snap.default_name||selfName;
+        if(returning){
+          fill(list,h("div",{class:"hg-welcome"},avatarWithPresence(snap.me,true),
+            h("h2",{},say(`Hola de nuevo, ${snap.me.alias}`,`Welcome back, ${snap.me.alias}`)),
+            h("p",{},say("Tu alias, estado y color se conservan tal como los dejaste.","Your alias, status and colour are just as you left them."))));
+          fill(footer,h("div",{class:"hg-welcome-actions"},
+            btn(say("Volver a unirme","Join again"),"users",async()=>{await act({do:"join"});},"btn primary hg-text")));
+        }else{
+          const failed=autoJoinState==="failed";
+          fill(list,h("div",{class:"hg-welcome"},h("span",{class:"hg-welcome-icon"},icon("users")),
+            h("h2",{},say("Un lugar para ayudarnos","A place to help each other")),
+            h("p",{},say("Comparte tus dudas, encuentra respuestas y ayuda a otros miembros.","Ask questions, find answers and help other members.")),
+            h("p",{class:"hg-welcome-alias",role:"status"},
+              failed?say("No pudimos entrar todavía. Revisa tu conexión e inténtalo de nuevo.","We could not join yet. Check your connection and try again.")
+              :alias?say(`Entrando como ${alias}, con tu nombre de Delta Chat…`,`Joining as ${alias}, with your Delta Chat name…`)
+              :say("Entrando al grupo…","Joining the group…")),
+            h("small",{class:"muted"},say("Podrás cambiar tu alias, estado y color cuando quieras desde Mi perfil.","You can change your alias, status and colour any time from My profile."))));
+          fill(footer,failed
+            ?h("div",{class:"hg-welcome-actions"},
+              btn(say("Entrar al grupo","Join the group"),"users",()=>{autoJoinState="";welcomeShown=false;paint(true);},"btn primary hg-text"))
+            :h("div",{class:"hg-welcome-actions",role:"status"},
+              h("span",{class:"hg-opening-spinner","aria-hidden":"true"}),
+              h("span",{},say("Un momento…","One moment…"))));
+          if(!failed&&autoJoinState!=="joining"){
+            autoJoinState="joining";
+            const args={do:"join",...(!snap.default_name&&selfName?{alias:selfName}:{})};
+            queueMicrotask(async()=>{
+              const ok=await act(args);
+              if(!ok&&shell.isConnected){autoJoinState="failed";welcomeShown=false;paint(true);}
+              else autoJoinState="";
+            });
+          }
+        }
+        return;
       }
-      welcomeShown=false;
+      welcomeShown=false;welcomeKey="";
       if(!composer||!footer.contains(composer))makeComposer();
       const nextHeaderSig=snap.members.length+"\u0001"+((globalThis.innerWidth||1024)<=360?"narrow":"wide");
       if(nextHeaderSig!==headerSig){headerSig=nextHeaderSig;stackSig=null;
