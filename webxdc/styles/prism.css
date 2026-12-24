@@ -143,7 +143,7 @@ button.chip, a.chip { min-height: 44px; }
   box-shadow: 0 6px 16px -8px var(--accent);
 }
 .bubble.bot { border-bottom-left-radius: 7px; box-shadow: var(--shadow-1); }
-.composer, .chat-composer { border-radius: 18px; }
+.composer { border-radius: 18px; }
 
 /* ---- Web + results ------------------------------------------------------- */
 .result { border-radius: var(--r-lg); }

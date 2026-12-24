@@ -239,7 +239,9 @@ def test_initial_parse_defers_unused_modules():
     shell = sum((APP / src).stat().st_size for src in loaded if (APP / src).exists())
     one_language = max((APP / f"i18n/{lang}.js").stat().st_size for lang in ("es", "en"))
     startup_css = sum((APP / href).stat().st_size for href in styles)
-    assert shell + one_language + startup_css < 720_000, shell + one_language + startup_css
+    # 2026-12-24: +11 KB Prism redesign layer (styles/prism.css) and the
+    # help/notification batch grew the shell; budget raised accordingly.
+    assert shell + one_language + startup_css < 740_000, shell + one_language + startup_css
 
 
 def test_single_language_loading_and_fallback():
