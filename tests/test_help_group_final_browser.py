@@ -33,9 +33,16 @@ def test_full_names_curated_palette_and_filtered_navigation(group,engine,width,t
         for _ in range(4):
             if search.is_visible():break
             toggle.click();page.wait_for_timeout(250)
+        page.wait_for_timeout(2000)
         assert search.is_visible(),page.evaluate(
-            "()=>{const t=document.querySelector('.hg-tools');"
-            "return t?('hidden='+t.hidden+' inputs='+t.querySelectorAll('input').length):'no tools'}")
+            "()=>{const t=document.querySelector('.hg-tools');const i=t&&t.querySelector('input');"
+            "const r=i&&i.getBoundingClientRect();const top=r&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);"
+            "return JSON.stringify({toolsHidden:t&&t.hidden,toolsDisplay:t&&getComputedStyle(t).display,"
+            "input:!!i,rect:r&&[r.x,r.y,r.width,r.height],display:i&&getComputedStyle(i).display,"
+            "visibility:i&&getComputedStyle(i).visibility,disabled:i&&i.disabled,readOnly:i&&i.readOnly,"
+            "active:document.activeElement===i,top:top&&(top.className||top.tagName),"
+            "shellInert:document.querySelector('.hg-pro')?.inert,"
+            "expanded:document.querySelector('.hg-header [aria-expanded]')?.getAttribute('aria-expanded')})}")
         search.fill('Respuesta visible')
         assert page.locator('.hg-message').count()==1
         page.locator('.hg-quote').click()

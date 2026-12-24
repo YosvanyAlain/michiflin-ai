@@ -4570,3 +4570,15 @@ html, body, .shell, .stage { max-width:100%; overscroll-behavior:none; }
   /* Colour samples and generated covers are content, like images. */
   .look-preview, .accent-dot, .book-cover-art { forced-color-adjust: none; }
 }
+
+/* Narrow phones: the reserved home banner (tallest of countdown, rates and
+   weather at this width) stays within 210px even with the status pill. */
+@media (max-width: 360px) {
+  .home-banner-slot > :is(.hero, .rate-banner, .weather-banner) {
+    padding: 10px 12px 9px;
+    gap: 5px;
+  }
+  .home-countdown-meta { row-gap: 4px; }
+  .home-countdown-queue { min-height: 28px; }
+  .rate-sparkline { height: 30px; }
+}
