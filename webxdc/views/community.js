@@ -199,9 +199,9 @@ window.CommunityApp = (() => {
       const pollNonce=randomSeed(),question=field({type:'text',maxlength:'180','aria-label':say('Pregunta','Question'),placeholder:say('¿Qué quieres preguntar?','What would you like to ask?')});
       const options=h('textarea',{rows:'5',maxlength:'650','aria-label':say('Opciones, una por línea','Options, one per line'),placeholder:say('Una opción por línea, de 2 a 6','One option per line, 2 to 6')});
       const sendPoll=btn(say('Crear encuesta','Create poll'),'check',async()=>{sendPoll.disabled=true;const ok=await act({do:'send',poll:{question:question.value,options:options.value.split('\n').map(v=>v.trim()).filter(Boolean)},nonce:pollNonce});sendPoll.disabled=false;if(ok){closeSheet();modal=false;}},'btn primary hg-text');
-      sheet(say('Nueva encuesta','New poll'),h('div',{class:'hg-profile'},question,options,h('small',{class:'muted'},say('Los miembros pueden cambiar su voto hasta que cierres la encuesta.','Members can change their vote until you close the poll.')),sendPoll));
+      sheet(say('Nueva encuesta','New poll'),h('div',{class:'hg-profile'},question,options,h('small',{class:'muted'},say('Se puede cambiar el voto hasta cerrar.','Votes can change until it closes.')),sendPoll));
     }
-    function attachmentMenu(){sheet(say('Compartir con el grupo','Share with the group'),h('div',{class:'hg-menu'},btn(say('Foto, audio o archivo','Photo, audio or file'),'folder',()=>{closeSheet();modal=false;pickAttachment();},'btn ghost hg-text'),btn(say('Encuesta','Poll'),'check',pollEditor,'btn ghost hg-text'),h('small',{class:'muted'},say('Adjuntos de hasta 256 KB. Las fotos se optimizan antes de enviar.','Attachments up to 256 KB. Photos are optimized before sending.'))));}
+    function attachmentMenu(){sheet(say('Compartir con el grupo','Share with the group'),h('div',{class:'hg-menu'},btn(say('Foto, audio o archivo','Photo, audio or file'),'folder',()=>{closeSheet();modal=false;pickAttachment();},'btn ghost hg-text'),btn(say('Encuesta','Poll'),'check',pollEditor,'btn ghost hg-text'),h('small',{class:'muted'},say('Hasta 256 KB.','Up to 256 KB.'))));}
     async function fetchAttachment(meta){
       if(attachmentCache.has(meta.id))return attachmentCache.get(meta.id);
       const value=await bridge.call('community',{do:'get_media',id:meta.id},{quiet:true});
@@ -379,7 +379,7 @@ window.CommunityApp = (() => {
           h("span",{class:"hg-member-body"},
             h("span",{class:"hg-member-line"},h("b",{"data-color":effectiveColor(p),class:"hg-author",style:nameStyle(effectiveColor(p))},p.alias),roleBadge(p),
               p.uid===snap.me.uid?h("span",{class:"hg-you"},say("Tú","You")):null),
-            h("small",{class:"muted"},p.status||presenceText(p)||say("Miembro del grupo","Group member"))),
+            h("small",{class:"muted"},p.status||presenceText(p))),
           h("span",{class:"hg-member-chevron"},icon("next")))));
         if(!visible.length)fill(rows,h("p",{class:"muted small hg-members-empty"},say("Ningún miembro coincide.","No members match.")));
       };
@@ -956,7 +956,7 @@ window.CommunityApp = (() => {
       if(!snap){
         const loading=createHelpGroupLoading();fill(header,...loading.querySelector('.hg-header').childNodes);fill(list,...loading.querySelector('.hg-messages').childNodes);fill(footer,...loading.querySelector('.hg-footer').childNodes);
         shell.classList.add('hg-opening');shell.setAttribute('aria-busy','true');clearTimeout(openingTimer);
-        openingTimer=setTimeout(()=>{if(!snap&&shell.isConnected){const status=list.querySelector('.hg-opening-status');if(status)fill(status,h('span',{class:'hg-opening-spinner','aria-hidden':'true'}),h('b',{},say('La respuesta está tardando un poco…','The response is taking a little longer…')),h('p',{class:'muted'},say('Seguimos esperando los mensajes. No necesitas volver a abrir el grupo.','Still waiting for messages. You do not need to reopen the group.')));}},7000);
+        openingTimer=setTimeout(()=>{if(!snap&&shell.isConnected){const status=list.querySelector('.hg-opening-status');if(status)fill(status,h('span',{class:'hg-opening-spinner','aria-hidden':'true'}),h('b',{},say('La respuesta está tardando un poco…','The response is taking a little longer…')),null);}},7000);
       }
       try{const data=await bridge.call("community",{do:"sync",...(snap?.joined?{since_seq:snap.seq}:{})},{quiet:true});if(version===requestVersion){if(data.unchanged){if(snap){snap.server_time=data.server_time;if(Array.isArray(data.typing))snap.typing=data.typing;for(const entry of data.presence||[]){const member=memberByUid(entry.uid);if(member)member.last_seen=entry.last_seen;if(snap.me&&snap.me.uid===entry.uid)snap.me.last_seen=entry.last_seen;}updatePresenceUI();}}else{snap=data;paint();}}shell.classList.remove("hg-offline");setOffline(false);}
       catch(e){shell.classList.add("hg-offline");if(snap?.joined)setOffline(true);if(!snap){clearTimeout(openingTimer);shell.classList.remove("hg-opening");shell.setAttribute("aria-busy","false");const subtitle=header.querySelector("small");if(subtitle)subtitle.textContent=say("No se pudo abrir la conversación","Could not open the conversation");fill(list,h("div",{class:"hg-empty"},h("p",{},e.message||say("No se pudo cargar el grupo.","Could not load the group.")),btn(say("Reintentar","Retry"),"refresh",sync,"btn ghost hg-text")));}}

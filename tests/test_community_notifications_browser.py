@@ -57,3 +57,39 @@ def test_bell_offscreen_notices_remain_unread_until_scrolled():
         page.locator('.notice-center-row').filter(has_text='Texto de aviso 0 ').scroll_into_view_if_needed()
         page.wait_for_function("!store.get('notices',[]).find(n=>n.text.startsWith('Texto de aviso 0 ')).unread")
         assert errors == []
+
+
+def test_update_notice_strip_coexists_with_bell_without_duplicating():
+    """Compact update strip on home; the bell only counts real notices."""
+    with browser_fixture('es', {'width': 390, 'height': 844}) as (page, errors):
+        page.evaluate("""() => {
+          cache.update_notice = {id: 'international-v19', target_release: 'international-v19',
+            cutoff: Math.floor(Date.now() / 1000) + 3 * 86400, action: '/app',
+            available: true, current_instance: false, phase: 'before'};
+          store.del('updateNotice.dismissed');
+          bus.emit('update_notice'); goTab('home');
+        }""")
+        strip = page.locator('.update-notice')
+        strip.wait_for(state='visible')
+        assert 'dejará de conectar' in strip.inner_text()
+        box = strip.bounding_box()
+        assert box['height'] <= 72, box  # one compact row, no title/paragraph
+        assert strip.locator('b, p').count() == 0
+        # The strip is not a bell notice: no badge, nothing stored.
+        assert page.locator('#notifications-toggle .notification-count').is_hidden()
+        assert page.evaluate("store.get('notices', []).length") == 0
+        # A real notice still badges the bell while the strip is up.
+        page.evaluate("notice('Resultado listo', 'ok', {category: 'web', target: {view: 'results', params: {q: 'x', engine: 'web'}}})")
+        page.wait_for_function("document.querySelector('#notifications-toggle .notification-count').textContent === '1'")
+        page.locator('#notifications-toggle').click()
+        page.wait_for_timeout(350)
+        sheet_text = page.locator('#sheet').inner_text()
+        assert 'Resultado listo' in sheet_text
+        assert 'dejará de conectar' not in sheet_text  # no duplicate in the bell
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(250)
+        # Dismissing the strip leaves the bell count untouched.
+        strip.locator('.update-notice-dismiss').click()
+        assert page.locator('.update-notice').count() == 0
+        assert page.locator('#notifications-toggle .notification-count').inner_text() == '1'
+        assert errors == []

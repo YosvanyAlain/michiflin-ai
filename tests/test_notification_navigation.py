@@ -243,7 +243,7 @@ def test_missing_image_and_chat_results_are_explained_not_reissued():
         page.wait_for_function("store.get('notices',[]).some(n=>n.unread&&n.target?.view==='images')")
         page.evaluate("store.del('img.delivery')")
         page.locator('.tab[data-tab="ai"]:visible').click()
-        page.get_by_text('Las imágenes generadas se envían directamente al chat de DeltaChat.',exact=False).first.wait_for(state='visible')
+        page.get_by_text('Se envían al chat de Delta Chat.',exact=False).first.wait_for(state='visible')
         assert sent_count(page, 'image') == 1
         page.evaluate("window.__delay=500;go('chat',{space:'agent'});ask('agent','Pregunta perdida');goTab('home')")
         page.wait_for_function("store.get('notices',[]).some(n=>n.unread&&n.target?.view==='chat')")

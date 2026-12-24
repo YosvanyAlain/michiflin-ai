@@ -54,7 +54,7 @@ def test_image_results_stay_near_prompt_and_models_have_real_marks():
         picker = page.locator('.image-model-picker')
         assert not picker.evaluate('n=>n.open')
         assert page.locator('.gallery,.thumb').count()==0
-        assert page.get_by_text('Las imágenes generadas se envían directamente al chat de DeltaChat.',exact=True).is_visible()
+        assert page.get_by_text('Se envían al chat de Delta Chat.',exact=True).is_visible()
         picker.locator(':scope > summary').click()
         page.locator('.image-provider > summary').click()
         page.locator('.image-family > summary').click()

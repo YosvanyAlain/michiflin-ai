@@ -8,32 +8,32 @@ var TOUR_STEPS = [
   {
     icon: "apps",
     tone: "info",
-    es: ["Bienvenido a Michiflin AI", "Tu asistente privado dentro de Delta Chat. Las consultas se envían al bot y a los servicios elegidos; los archivos llegan al chat. Los ajustes locales pertenecen a esta instalación. La campana arriba muestra avisos sin leer."],
-    en: ["Welcome to Michiflin AI", "Your private assistant inside Delta Chat. Requests are sent to the bot and selected services; files arrive in the chat. Local settings belong to this installation. The bell at the top marks unread notices."],
+    es: ["Bienvenido a Michiflin AI", "Tu asistente privado en Delta Chat. La campana muestra avisos sin leer."],
+    en: ["Welcome to Michiflin AI", "Your private assistant in Delta Chat. The bell marks unread notices."],
   },
   {
     icon: "ai",
     tone: "ai",
-    es: ["IA y Agente autónomo", "Elige entre varios proveedores gratuitos, revisa cuotas en vivo o usa el Agente para combinar búsqueda web, Wikipedia, clima de tu ciudad, tasas y cálculos en un solo paso."],
-    en: ["AI & Autonomous Agent", "Pick from multiple free providers, monitor live quotas, or use the Agent to combine web search, Wikipedia, your city weather, rates and math in one step."],
+    es: ["IA y Agente autónomo", "Modelos gratuitos, cuotas en vivo y un Agente que combina herramientas."],
+    en: ["AI & Autonomous Agent", "Free models, live quotas and an Agent that combines tools."],
   },
   {
     icon: "web",
     tone: "web",
-    es: ["Web y Descargas", "Busca un tema o pega un enlace en Web. Toca un resultado para leerlo y usa Descargas para gestionar los archivos recibidos."],
-    en: ["Web & Downloads", "Search for a topic or paste a link in Web. Tap a result to read it and use Downloads to manage received files."],
+    es: ["Web y Descargas", "Busca o pega un enlace; gestiona archivos en Descargas."],
+    en: ["Web & Downloads", "Search or paste a link; manage files in Downloads."],
   },
   {
     icon: "book",
     tone: "book",
-    es: ["Biblioteca, Grupo de Ayuda y Utilidades", "Descarga libros libres en PDF (o EPUB/TXT) como archivos para abrir con otra aplicación, usa 12 utilidades sin conexión y entra si deseas al Grupo de Ayuda con un nombre visible (cero correos visibles)."],
-    en: ["Library, Help Group & Utilities", "Download open books as PDF (or EPUB/TXT) as files for an external reader, use 12 offline utilities, and optionally join Help Group with a display name (no emails visible)."],
+    es: ["Biblioteca, Grupo de Ayuda y Utilidades", "Libros libres, utilidades sin conexión y el Grupo de Ayuda."],
+    en: ["Library, Help Group & Utilities", "Open books, offline utilities and the Help Group."],
   },
   {
     icon: "settings",
     tone: "shield",
-    es: ["Ajustes, Novedades y Feedback", "Personaliza tema e idioma, revisa novedades o envía feedback directo desde Ayuda y Ajustes. Al actualizar la miniapp con /app, el almacenamiento es independiente: exporta antes tus proyectos."],
-    en: ["Settings, What's new & Feedback", "Customize theme and language, check release notes or send direct feedback from Help and Settings. Updating the miniapp with /app uses separate storage: export your projects first."],
+    es: ["Ajustes, Novedades y Feedback", "Tema, idioma, novedades y feedback. Cada copia guarda sus datos por separado."],
+    en: ["Settings, What's new & Feedback", "Theme, language, news and feedback. Each copy keeps its own data."],
   },
 ];
 
