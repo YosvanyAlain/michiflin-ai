@@ -69,3 +69,57 @@ def test_history_compact_versions_and_storage_excluded_forever(width):
         assert result[0]['items'][0]['es']=='Grupo de Ayuda renovado'
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert errors==[]
+
+def test_premium_composer_search_jump_and_touch_targets(group):
+    group('owner@x.org','join',alias='Alex')
+    group('reader@x.org','join',alias='Sam')
+    for i in range(14):
+        who='owner@x.org' if i%2==0 else 'reader@x.org'
+        group(who,'send',text=f'Mensaje {i} sobre descargas y libros para practicar con calma.')
+        for member in state.data['help_group']['members'].values():member['last_sent']=0
+    def handler(request):
+        assert request['op']=='community'
+        return group('owner@x.org',**request.get('args',{}))
+    with browser_fixture('es',{'width':390,'height':844},delivery_handler=handler) as (page,errors):
+        page.evaluate('''() => {
+          const original=bridge.call.bind(bridge);
+          bridge.call=async(op,args,opts)=>{
+            if(op!=='community')return original(op,args,opts);
+            const r=await fetch('/api/delivery',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,args})});
+            const value=await r.json();if(value.error)throw Error(value.error);return value.data;
+          };go('community');
+        }''')
+        page.locator('.hg-message').first.wait_for()
+        # Every primary control is a real 44px touch target.
+        for name in ('Buscar mensajes','Miembros','Mi perfil','Opciones','Adjuntar','Enviar'):
+            box=page.get_by_role('button',name=name,exact=True).bounding_box()
+            assert box['width']>=44 and box['height']>=44, (name,box)
+        box=page.locator('.hg-message').last.get_by_role('button',name='Acciones del mensaje').bounding_box()
+        assert box['width']>=44 and box['height']>=44, box
+        # Counter and draft state are always visible, not only near the cap.
+        assert page.locator('.hg-counter').inner_text()=='0 / 2000'
+        page.get_by_role('textbox',name='Mensaje',exact=True).fill('Borrador premium')
+        assert page.locator('.hg-counter').inner_text()=='16 / 2000'
+        assert page.locator('.hg-compose-status').inner_text()=='Borrador guardado'
+        page.get_by_role('textbox',name='Mensaje',exact=True).fill('')
+        # Search announces its count and highlights the needle in place.
+        page.get_by_role('button',name='Buscar mensajes',exact=True).click()
+        assert page.get_by_role('button',name='Buscar mensajes',exact=True).get_attribute('aria-expanded')=='true'
+        page.get_by_role('searchbox',name='Buscar en la conversación',exact=True).fill('descargas')
+        assert '14 resultados' in page.locator('.hg-search-count').inner_text()
+        assert page.locator('.hg-mark').first.inner_text()=='descargas'
+        page.get_by_role('button',name='Cerrar búsqueda',exact=True).click()
+        assert page.locator('.hg-message').count()==14
+        # Reading history offers jump-to-latest; a new message is counted
+        # and divided instead of yanking the view to the bottom.
+        page.evaluate("()=>{const l=document.querySelector('.hg-messages');l.scrollTop=0;l.dispatchEvent(new Event('scroll'))}")
+        page.locator('.hg-jump:visible').wait_for()
+        assert 'Ir al final' in page.locator('.hg-jump').inner_text()
+        group('reader@x.org','send',text='Llegué mientras leías el historial.')
+        page.get_by_role('button',name='Opciones',exact=True).click()
+        page.get_by_role('button',name='Actualizar conversación',exact=True).click()
+        page.wait_for_function("document.querySelector('.hg-jump')?.textContent.includes('1 mensaje nuevo')")
+        assert page.locator('.hg-new-divider').count()==1
+        page.locator('.hg-jump').click()
+        page.wait_for_function("!document.querySelector('.hg-new-divider')")
+        assert errors==[]

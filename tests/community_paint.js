@@ -55,7 +55,7 @@ class El {
   dispatch(type, event = {}) { for (const fn of this.listeners[type] || []) fn({ preventDefault() {}, target: this, ...event }); }
   click() { this.dispatch("click"); }
   focus() {}
-  scrollTo() {}
+  scrollTo(options) { if (options && typeof options.top === 'number') this.scrollTop = options.top; }
   getBoundingClientRect() { return { top: 0, height: 40 }; }
   set textContent(value) { this.children = []; if (value) this.append(String(value)); }
   get textContent() { return this.children.map(c => c.textContent).join(""); }
@@ -234,18 +234,55 @@ async function poll() { pollFn(); await tick(); await tick(); }
   assert.strictEqual(after.m1, before.m1, "far neighbour reused after delete");
   assert.strictEqual(after.m42, before.m42, "last node reused after delete");
 
-  // Search filters through the same cache: clearing restores nodes.
+  // Composer: counter is always present and the draft state is announced
+  // in the status line; the composer node itself survives polls.
+  const composer = main.querySelector(".hg-compose");
+  const counter = main.querySelector(".hg-counter");
+  assert.strictEqual(counter.textContent, "0 / 2000", "counter visible from the start");
+  assert.strictEqual(counter.hidden, false, "counter not hidden");
+  const textarea = composer.querySelector("textarea");
+  textarea.value = "borrador de prueba"; textarea.dispatch("input");
+  assert.strictEqual(counter.textContent, "18 / 2000", "counter follows typing");
+  assert.strictEqual(main.querySelector(".hg-compose-status").textContent, "Borrador guardado",
+    "draft saved state shown");
+  assert.strictEqual(storeData["help-group.draft"], "borrador de prueba", "draft persisted");
+  await poll();
+  assert.strictEqual(main.querySelector(".hg-compose"), composer, "composer reused across polls");
+  textarea.value = ""; textarea.dispatch("input");
+
+  // Jump-to-latest + unseen divider: scrolled far up, a new message from
+  // someone else must not yank the view; it is counted and divided.
+  list.scrollHeight = 2400; list.scrollTop = 0; list.dispatch("scroll");
+  const jump = main.querySelector(".hg-jump");
+  assert.strictEqual(jump.hidden, false, "jump offered when far from the end");
+  assert.ok(jump.textContent.includes("Ir al final"), "jump-to-latest label");
+  const withNew = next.filter(m => m.id !== "m20");
+  withNew.push(message("m43", 44, "llegó mientras leías arriba"));
+  snapshot = snap(withNew, 44);
+  await poll();
+  assert.ok(jump.textContent.includes("1 mensaje nuevo"), "unseen count on jump button");
+  assert.ok(list.querySelector(".hg-new-divider"), "new-messages divider inserted");
+  jump.click();
+  assert.strictEqual(jump.hidden, true, "jump hides after jumping");
+  assert.ok(!list.querySelector(".hg-new-divider"), "divider cleared after jumping");
+  list.scrollHeight = 1000; list.scrollTop = 500;
+
+  // Search filters through the same cache and highlights matches in the
+  // text; only matching/regrouped nodes are rebuilt.
   const search = main.querySelector(".hg-tools").querySelector("input");
   search.value = "mensaje 3"; search.dispatch("input");
   const filtered = nodesById();
   assert.ok(filtered.m3 && !filtered.m1, "search filters");
-  // m3 loses its grouping when m2 is filtered out, so it is rebuilt
-  // with an author line; m31 keeps its grouping and its cached node.
   assert.notStrictEqual(filtered.m3, after.m3, "regrouped node rebuilt");
-  assert.strictEqual(filtered.m31, after.m31, "filtered node is the cached one");
+  assert.ok(filtered.m31.querySelector(".hg-mark"), "match highlighted with <mark>");
+  assert.strictEqual(filtered.m31.querySelector(".hg-mark").textContent, "mensaje 3",
+    "highlight covers the needle");
+  assert.ok(main.querySelector(".hg-search-count").textContent.includes("resultados"),
+    "result count announced");
   search.value = ""; search.dispatch("input");
   const restored = nodesById();
   assert.strictEqual(restored.m1, after.m1, "clearing search restores cached nodes");
+  assert.ok(!restored.m31.querySelector(".hg-mark"), "highlight removed after clearing");
 
   window.CommunityApp.stopPolling();
   console.log("community paint ok");
