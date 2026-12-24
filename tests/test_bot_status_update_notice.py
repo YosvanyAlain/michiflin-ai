@@ -246,3 +246,44 @@ def test_dead_color_editor_classes_stay_gone():
     css = read("styles/community.css")
     assert ".hg-color-select" not in css
     assert ".hg-color-custom" not in css
+
+
+def test_update_notice_is_compact_and_never_uses_the_bell():
+    app = read("app.js")
+    banner = app.split("function updateNoticeBanner()")[1].split("VIEWS.home")[0]
+    # Single row: icon + short text + optional action + dismiss. No title
+    # line, no paragraph, no bell icon.
+    assert 'h("b"' not in banner and 'h("p"' not in banner
+    assert '"bell"' not in banner
+    assert "update-notice-text" in banner
+    # The push handler only refreshes the banner; it must not create a
+    # bell notice, and the bell counter must not count the update notice.
+    handler = app.split("bridge.pushes.update_notice")[1].split("\n")[0]
+    assert "notice(" not in handler
+    counts = app.split("function notificationCounts()")[1].split("function countLabel")[0]
+    assert "update_notice" not in counts
+    for lang in ("es", "en"):
+        for key in ("update_notice_old", "update_notice_old_future",
+                    "update_notice_old_after", "update_notice_current",
+                    "update_notice_current_after"):
+            line = next(l for l in read(f"i18n/{lang}.js").splitlines() if key in l)
+            assert len(line) < 120, (lang, key, line)
+
+
+def test_community_has_no_descriptive_filler_texts():
+    community = read("views/community.js")
+    for filler in ("La ayuda empieza con una conversación",
+                   "Un lugar para ayudarnos",
+                   "Comparte tus dudas",
+                   "Podrás cambiar tu alias",
+                   "Tu alias, estado y color se conservan",
+                   "Al entrar tomamos tu nombre de Delta Chat",
+                   "Paleta cuidada para leerse bien",
+                   "actividad en la conversación reciente",
+                   "Mostrando la conversación guardada",
+                   "Un voto por miembro",
+                   "comm_fb_inbox_sub", "comm_fb_new_sub"):
+        assert filler not in community, filler
+    for lang in ("es", "en"):
+        assert "comm_fb_inbox_sub" not in read(f"i18n/{lang}.js")
+        assert "comm_fb_new_sub" not in read(f"i18n/{lang}.js")

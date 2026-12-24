@@ -2368,13 +2368,15 @@ function updateNoticeBanner() {
     const body = t(current ? (before ? "update_notice_current" : "update_notice_current_after")
       : !before ? "update_notice_old_after" : data.available ? "update_notice_old" : "update_notice_old_future",
       { when: fmtTime(cutoff) });
+    // Compact single row. It never goes through notice()/the bell: the
+    // bell stays for unread results, this banner only lives on home.
     fill(slot, h("section", { class: "card update-notice", role: "status", "aria-label": t("update_notice_title") },
       h("span", { class: "update-notice-icon" }, icon(current ? "check" : "refresh")),
-      h("div", { class: "grow" }, h("b", {}, t("update_notice_title")), h("p", {}, body),
-        !current && data.available ? h("button", { class: "btn primary small update-notice-action", type: "button",
+      h("span", { class: "grow update-notice-text" }, body),
+      !current && data.available ? h("button", { class: "btn primary small update-notice-action", type: "button",
           onclick: () => confirmBox(t("reinstall_title"), t("reinstall_body"), t("reinstall_go")).then(yes => {
             if (yes) bridge.call("reinstall").then(() => toast(t("reinstall_sent"), "ok")).catch(e => toast(e.message, "bad"));
-          }) }, icon("downloads"), " ", t("reinstall")) : null),
+          }) }, t("reinstall")) : null,
       current || before ? h("button", { class: "icon-btn update-notice-dismiss", type: "button",
         "aria-label": t("close"), title: t("close"),
         onclick: () => { store.set("updateNotice.dismissed", { id: data.id, cutoff }); fill(slot); } }, icon("close")) : null));

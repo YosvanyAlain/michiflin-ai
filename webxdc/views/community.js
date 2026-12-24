@@ -104,7 +104,7 @@ window.CommunityApp = (() => {
     function setOffline(on){
       offline.hidden=!on;
       if(on&&!offline.firstChild)fill(offline,icon("alert"),
-        h("span",{},h("b",{},say("Sin conexión","Offline")),h("small",{},say("Mostrando la conversación guardada.","Showing the saved conversation."))),
+        h("span",{},h("b",{},say("Sin conexión","Offline"))),
         h("button",{type:"button",class:"hg-offline-retry",onclick:()=>sync()},icon("refresh"),say("Reintentar","Retry")));
     }
     const draftKey="help-group.draft", stored=store.get(draftKey,"");
@@ -234,7 +234,7 @@ window.CommunityApp = (() => {
     function pollNode(m){
       const p=m.poll,box=h('div',{class:'hg-poll'},h('b',{},p.question));
       p.options.forEach((o,i)=>{const percent=p.total?Math.round(o.count*100/p.total):0;add(box,h('button',{type:'button',class:'hg-poll-option'+(p.mine===i?' is-voted':''),disabled:p.closed,onclick:()=>act({do:'vote',id:m.id,option:i}),'aria-pressed':p.mine===i},h('span',{class:'hg-poll-fill',style:`width:${percent}%`}),h('span',{},p.mine===i?'✓ '+o.text:o.text),h('small',{},`${percent}% · ${o.count}`)));});
-      add(box,h('small',{class:'muted'},`${p.total} ${say('votos','votes')} · ${p.closed?say('Cerrada','Closed'):say('Un voto por miembro','One vote per member')}`));return box;
+      add(box,h('small',{class:'muted'},`${p.total} ${say('votos','votes')}${p.closed?' · '+say('Cerrada','Closed'):''}`));return box;
     }
     function reactionsNode(m){
       const row=h('div',{class:'hg-reactions'});
@@ -267,7 +267,7 @@ window.CommunityApp = (() => {
           h('span',{},h('b',{},String(mine.length)),h('small',{},say('Mensajes','Messages'))),
           h('span',{},h('b',{},String(reactionsReceived)),h('small',{},say('Reacciones','Reactions'))),
           h('span',{},h('b',{},String(answers)),h('small',{},say('Respuestas','Replies')))),
-        joined?h('small',{class:'muted hg-profile-joined'},say(`Miembro desde ${joined} · actividad en la conversación reciente`,`Member since ${joined} · activity in the recent conversation`)):null);
+        joined?h('small',{class:'muted hg-profile-joined'},say(`Miembro desde ${joined}`,`Member since ${joined}`)):null);
       if(own)add(body,btn(say('Editar mi perfil','Edit my profile'),'user',()=>profileEditor(),'btn ghost hg-text'));
       else add(body,
         btn(say(`Mencionar a ${p.alias}`,`Mention ${p.alias}`),'chatDots',()=>{closeSheet();modal=false;insertMentionIntoComposer(p);},'btn ghost hg-text'),
@@ -319,7 +319,7 @@ window.CommunityApp = (() => {
             previewStatus,
             h('small',{class:'hg-presence-text is-online'},say("En línea","Online")))),
         h('div',{class:'hg-editor-bubble'},
-          h('p',{},say("Hola a todos 👋 Así me verán en el grupo.","Hi everyone 👋 This is how the group will see me.")),
+          h('p',{},say("Hola a todos 👋","Hi everyone 👋")),
           h('span',{class:'hg-editor-reaction',"aria-hidden":"true"},"❤️ 2")));
       const nameCount=h('small',{class:'hg-field-count'}),statusCount=h('small',{class:'hg-field-count'});
       const swatches=h('div',{class:'hg-color-swatches',role:'group','aria-label':say('Paleta de colores','Color palette')},
@@ -356,11 +356,9 @@ window.CommunityApp = (() => {
       name.addEventListener('input',draw);
       if(statusField)statusField.addEventListener('input',draw);
       const body=h('div',{class:'hg-profile hg-editor'},previewCard,
-        h('label',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Alias','Alias'),nameCount),name,
-          h('small',{class:'muted'},say('Al entrar tomamos tu nombre de Delta Chat; cámbialo cuando quieras.','We use your Delta Chat name when you join; change it any time.'))),
+        h('label',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Alias','Alias'),nameCount),name),
         statusField?h('label',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Estado','Status'),statusCount),statusField):null,
-        h('div',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Color','Color')),swatches,
-          h('small',{class:'muted'},say('Paleta cuidada para leerse bien en claro y en oscuro.','A curated palette that reads well in light and dark.'))),
+        h('div',{class:'hg-field'},h('span',{class:'hg-field-head'},say('Color','Color')),swatches),
         h('div',{class:'hg-editor-actions'},cancel,save));
       draw();
       sheet(say('Mi perfil','My profile'),body);
@@ -807,7 +805,7 @@ window.CommunityApp = (() => {
         const key=returning?"back":autoJoinState||"joining";
         if(welcomeShown&&welcomeKey===key)return;
         welcomeShown=true;welcomeKey=key;paintedOnce=false;headerSig="";pinnedSig="";
-        fill(header,h("span",{class:"hg-group-mark"},icon("chatDots")),h("div",{class:"hg-heading"},h("b",{},say("Grupo de Ayuda","Help Group")),h("small",{},say("La ayuda empieza con una conversación","Help starts with a conversation"))));
+        fill(header,h("span",{class:"hg-group-mark"},icon("chatDots")),h("div",{class:"hg-heading"},h("b",{},say("Grupo de Ayuda","Help Group"))));
         tools.hidden=true;pinned.hidden=true;offline.hidden=true;jump.hidden=true;composer=null;
         headerSubtitle=null;headerStack=null;stackSig=null;
         const selfName=(()=>{const raw=String(globalThis.webxdc?.selfName||"").trim();
@@ -815,20 +813,16 @@ window.CommunityApp = (() => {
         const alias=snap.default_name||selfName;
         if(returning){
           fill(list,h("div",{class:"hg-welcome"},avatarWithPresence(snap.me,true),
-            h("h2",{},say(`Hola de nuevo, ${snap.me.alias}`,`Welcome back, ${snap.me.alias}`)),
-            h("p",{},say("Tu alias, estado y color se conservan tal como los dejaste.","Your alias, status and colour are just as you left them."))));
+            h("h2",{},say(`Hola de nuevo, ${snap.me.alias}`,`Welcome back, ${snap.me.alias}`))));
           fill(footer,h("div",{class:"hg-welcome-actions"},
             btn(say("Volver a unirme","Join again"),"users",async()=>{await act({do:"join"});},"btn primary hg-text")));
         }else{
           const failed=autoJoinState==="failed";
           fill(list,h("div",{class:"hg-welcome"},h("span",{class:"hg-welcome-icon"},icon("users")),
-            h("h2",{},say("Un lugar para ayudarnos","A place to help each other")),
-            h("p",{},say("Comparte tus dudas, encuentra respuestas y ayuda a otros miembros.","Ask questions, find answers and help other members.")),
             h("p",{class:"hg-welcome-alias",role:"status"},
               failed?say("No pudimos entrar todavía. Revisa tu conexión e inténtalo de nuevo.","We could not join yet. Check your connection and try again.")
-              :alias?say(`Entrando como ${alias}, con tu nombre de Delta Chat…`,`Joining as ${alias}, with your Delta Chat name…`)
-              :say("Entrando al grupo…","Joining the group…")),
-            h("small",{class:"muted"},say("Podrás cambiar tu alias, estado y color cuando quieras desde Mi perfil.","You can change your alias, status and colour any time from My profile."))));
+              :alias?say(`Entrando como ${alias}…`,`Joining as ${alias}…`)
+              :say("Entrando al grupo…","Joining the group…"))));
           fill(footer,failed
             ?h("div",{class:"hg-welcome-actions"},
               btn(say("Entrar al grupo","Join the group"),"users",()=>{autoJoinState="";welcomeShown=false;paint(true);},"btn primary hg-text"))
@@ -938,13 +932,12 @@ window.CommunityApp = (() => {
       for(const [day,separator] of dateNodes)if(!nodes.includes(separator))dateNodes.delete(day);
       if(!nodes.length){const sig=query?"search\u0001"+query:"empty\u0001"+filter;
         if(sig!==emptySig){emptySig=sig;
-          const filterEmpty={mentions:[say("Sin menciones todavía","No mentions yet"),say("Cuando alguien te mencione con @, aparecerá aquí.","When someone mentions you with @, it will show here.")],
-            media:[say("Sin multimedia todavía","No media yet"),say("Las fotos, audios, archivos y enlaces aparecerán aquí.","Photos, audio, files and links will show here.")],
-            polls:[say("Sin encuestas todavía","No polls yet"),say("Crea la primera desde el botón de adjuntar.","Create the first one from the attach button.")],
-            pinned:[say("Sin mensajes fijados","No pinned messages"),say("El equipo puede fijar mensajes importantes.","Staff can pin important messages.")]}[filter];
+          const filterEmpty={mentions:say("Sin menciones todavía","No mentions yet"),
+            media:say("Sin multimedia todavía","No media yet"),
+            polls:say("Sin encuestas todavía","No polls yet"),
+            pinned:say("Sin mensajes fijados","No pinned messages")}[filter];
           emptyNode=h("div",{class:"hg-empty"},icon(query?"search":filter==="mentions"?"bell":filter==="media"?"image":filter==="polls"?"check":filter==="pinned"?"pin":"chatDots"),
-            h("b",{},query?say("Sin resultados","No results"):filterEmpty?filterEmpty[0]:say("Empieza la conversación","Start the conversation")),
-            h("p",{},query?say(`Nada coincide con «${query.trim()}». Prueba otras palabras.`,`Nothing matches "${query.trim()}". Try other words.`):filterEmpty?filterEmpty[1]:say("Un saludo puede ser el comienzo de una buena ayuda.","A hello can be the start of something helpful.")));}
+            h("b",{},query?say("Sin resultados","No results"):filterEmpty||say("Empieza la conversación","Start the conversation")));}
         nodes.push(emptyNode);}
       // Reconcile in place: an unchanged sequence touches no DOM at all.
       nodes.forEach((node,index)=>{if(list.childNodes[index]!==node)list.insertBefore(node,list.childNodes[index]||null);});
@@ -1118,9 +1111,7 @@ window.CommunityApp = (() => {
           const headCard = h("div", { class: "card fb-inbox-head" },
             h("div", { class: "row" },
               h("span", { class: "space-icon home-comm-icon", "data-tone": "info" }, icon("shield")),
-              h("div", {},
-                h("b", {}, t("comm_fb_inbox")),
-                h("small", { class: "muted" }, t("comm_fb_inbox_sub")))),
+              h("div", {}, h("b", {}, t("comm_fb_inbox")))),
             h("button", {
               type: "button", class: "comm-icon-sm", "aria-label": t("refresh"),
               onclick: loadTickets,
@@ -1170,9 +1161,7 @@ window.CommunityApp = (() => {
         }, icon("send"), t("comm_send"));
 
         const form = h("div", { class: "card comm-onboard" },
-          h("div", {},
-            h("b", {}, t("comm_fb_new")),
-            h("small", { class: "muted", style: "display:block;margin-top:2px" }, t("comm_fb_new_sub"))),
+          h("div", {}, h("b", {}, t("comm_fb_new"))),
           catRow, txt, submitBtn);
 
         const cards = tickets.length
