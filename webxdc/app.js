@@ -231,11 +231,6 @@ function chrome() {
   };
   $("#view").addEventListener("scroll", checkNotices, { passive: true });
   $("#view").addEventListener("toggle", checkNotices, true);
-  // Chat and result views redraw their nodes when replies, models or quotas
-  // update. A redraw can replace the exact node a pending acknowledgement
-  // was watching; re-evaluate what is visible after each redraw so a reply
-  // already on screen does not keep its bell until the next scroll.
-  new MutationObserver(checkNotices).observe($("#view"), { childList: true, subtree: true });
   // Dynamic viewport units can settle one frame after the resize event.
   window.addEventListener("resize", () => requestAnimationFrame(() => { checkNotices(); bus.emit("home-layout"); }));
   activity();
