@@ -201,9 +201,10 @@ def test_slow_single_source_keeps_page_and_reuses_the_inflight_request(monkeypat
     monkeypatch.setattr(books, '_search', fake)
     scope = '6' * 64
     try:
-        first = book_legacy.search(scope, 'archive', 'slow-single', 1)
-        second = book_legacy.search(scope, 'archive', 'slow-single', 2)
-        assert first['more'] and second['more'] and 'tiempo de espera agotado' in first['unavailable'][0]
+        for page in (1, 2):
+            with pytest.raises(books.BookError) as exc:
+                book_legacy.search(scope, 'archive', 'slow-single', page)
+            assert str(exc.value) == 'network_timeout' 
         assert calls == [1]
         with books._source_lock:
             pending = books._source_inflight[('archive', 'slow-single', 1, '', 'es')]
@@ -254,8 +255,9 @@ def test_saturated_catalogue_pool_fails_closed_without_queueing_more_work(monkey
     fake = mock.Mock(return_value=([], False))
     monkeypatch.setattr(books, '_search', fake)
     try:
-        result = book_legacy.search('7' * 64, 'archive', 'saturated-fixture', 1)
-        assert result['more'] and 'ocupada temporalmente' in result['unavailable'][0]
+        with pytest.raises(books.BookError) as exc:
+            book_legacy.search('7' * 64, 'archive', 'saturated-fixture', 1)
+        assert str(exc.value) == 'source_temporarily_unavailable' 
         fake.assert_not_called()
     finally:
         slots.release()

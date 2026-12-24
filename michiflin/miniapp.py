@@ -1107,8 +1107,9 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
     except (TypeError, ValueError):
         request_bytes = MAX_REQUEST_BYTES + 1
     if request_bytes > MAX_REQUEST_BYTES:
-        reply(None, tr(locale, "La petición es demasiado grande. Reduce el contenido e inténtalo de nuevo.",
-                       "The request is too large. Reduce the content and try again."))
+        lang = request.get("lang") if request.get("lang") in {"es", "en"} else "es"
+        respond(instance_id, rid, None, tr(lang, "La petición es demasiado grande. Reduce el contenido e inténtalo de nuevo.",
+                                           "The request is too large. Reduce the content and try again."))
         return
     locale = request.get("lang") if isinstance(request.get("lang"), str) and request.get("lang") in {"es", "en"} else "es"
     # Idempotency: mutations may carry a per-intention nonce; reads ignore it.

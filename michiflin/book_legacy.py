@@ -150,7 +150,11 @@ def search(scope: str, source: str, query: str, page: int = 1, language: str = '
                     if code in {'network_timeout', 'network_unavailable',
                                 'source_temporarily_unavailable', 'source_unavailable'}:
                         # A single-source timeout is an error the UI can offer
-                        # to retry, never an ok answer with zero results.
+                        # to retry, never an ok answer with zero results. Keep
+                        # the failed provider page and client pagination so
+                        # the next click retries exactly this page.
+                        session.next_page = actual
+                        session.last_page, session.last_result = page, None
                         raise books.BookError(code) from None
                     raw = {'books': [], 'page': page, 'more': True, 'unavailable': [source],
                            'source_errors': {source: code}, 'warnings': {}}
