@@ -43,12 +43,20 @@ def test_full_names_curated_palette_and_filtered_navigation(group,engine,width,t
             "active:document.activeElement===i,top:top&&(top.className||top.tagName),"
             "shellInert:document.querySelector('.hg-pro')?.inert,"
             "expanded:document.querySelector('.hg-header [aria-expanded]')?.getAttribute('aria-expanded')})}")
-        search.fill('Respuesta visible')
-        assert page.locator('.hg-message').count()==1
+        # Type like a person: fill() never becomes actionable on this
+        # input in Actions although it is visible and focused.
+        search.click();page.keyboard.type('Respuesta visible')
+        page.wait_for_function("document.querySelectorAll('.hg-message').length===1")
         page.locator('.hg-quote').click()
         assert page.locator('.hg-message').count()==2
         assert page.locator('.hg-highlight').get_attribute('data-id')==first['id']
-        search.fill('Respuesta visible')
+        # Jumping to the quoted message closes the search; reopen it.
+        for _ in range(4):
+            if search.is_visible():break
+            toggle.click();page.wait_for_timeout(250)
+        assert search.is_visible()
+        search.click();page.keyboard.type('Respuesta visible')
+        page.wait_for_function("document.querySelectorAll('.hg-message').length===1")
         page.locator('.hg-pin-target').click()
         assert search.input_value()==''
         assert page.locator('.hg-message').count()==2
