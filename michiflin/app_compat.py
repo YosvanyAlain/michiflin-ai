@@ -191,3 +191,19 @@ def stable_v19_build(epoch: str, app_dir: str, files: tuple[str, ...]) -> str:
     return _pinned_build(epoch, app_dir, files, source,
                          {"i18n/es.js", "i18n/en.js", "styles/community.css", "app.js", "app.css", "views/community.js", "components/changelog.js", "notifications.js", "books.js", "views/help.js", "utilities.js", "live.js", "core.js"},
                          "international-v19")
+
+
+def community_v19_build(epoch: str, app_dir: str, files: tuple[str, ...]) -> str:
+    """Exact international-v19 community package shipped 2026-12-24.
+
+    Admitted only while MINIAPP_CURRENT_ONLY is off (the announced
+    update-notice window); closing the window retires it with the rest.
+    icon.png carries the packaged icon-compact bytes, as shipped.
+    """
+    source = Path(__file__).resolve().parent / "compat" / "community-v19"
+    return _pinned_build(epoch, app_dir, files, source,
+                         {"app.js", "books.js", "components/changelog.js",
+                          "core.js", "icon.png", "index.html",
+                          "styles/wave7.css", "views/help-catalog.js",
+                          "views/help.js"},
+                         "international-v19")

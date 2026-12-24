@@ -2,9 +2,9 @@
 
 /* Version constants live in core (always loaded) so Settings/startup checks
    never need the lazy changelog component just to name the current build. */
-var APP_VERSION = "6.2.14";
-var APP_MINIAPP_VERSION = "v19";
-var APP_MINIAPP_RELEASE = "international-v19";
+var APP_VERSION = "6.2.15";
+var APP_MINIAPP_VERSION = "v20";
+var APP_MINIAPP_RELEASE = "international-v20";
 
 function shortMiniappVersion(release) {
   const raw = String(release || "").trim();

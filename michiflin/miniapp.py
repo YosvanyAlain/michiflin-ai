@@ -133,6 +133,9 @@ def compatible_build(entry: dict[str, Any]) -> bool:
     baseline = app_compat.stable_v19_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
     if baseline and value == baseline:
         return True
+    community = app_compat.community_v19_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
+    if community and value == community:
+        return True
     previous = app_compat.previous_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
     return bool(previous and value == previous)
 

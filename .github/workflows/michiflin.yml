@@ -68,7 +68,7 @@ jobs:
       # Default current-only; set the repository variable to 0 only during a
       # pre-cutover update-notice window (docs/notificaciones.md).
       MINIAPP_CURRENT_ONLY: ${{ vars.MINIAPP_CURRENT_ONLY || '1' }}
-      MINIAPP_RELEASE: "international-v19"
+      MINIAPP_RELEASE: "international-v20"
       MINIAPP_UPDATE_TARGET_RELEASE: ${{ vars.MINIAPP_UPDATE_TARGET_RELEASE || '' }}
       MINIAPP_UPDATE_CUTOFF: ${{ vars.MINIAPP_UPDATE_CUTOFF || '0' }}
       PUBLIC_ACCESS_RELEASE: "private-invites-20261119-v1"
