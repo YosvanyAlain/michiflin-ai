@@ -1006,8 +1006,10 @@ def cmd_admin(chat_id: int, args: list[str], rest: str, locale: str) -> None:
         replies = {
             "allow": ((f"✅ {address} desbloqueado; debe completar de nuevo la invitación privada." if config.INVITE_AUTO_ACCESS else f"✅ {address} puede usar el bot."),
                       (f"✅ {address} unblocked; they must complete the private invitation again." if config.INVITE_AUTO_ACCESS else f"✅ {address} can use the bot.")),
-            "remove": (f"✅ {address} ya no tiene acceso.", f"✅ {address} no longer has access."),
-            "block": (f"⛔ {address} bloqueado.", f"⛔ {address} blocked."),
+            "remove": (f"✅ {address} ya no tiene acceso. Para volver a entrar deberá repetir la invitación SecureJoin.",
+                       f"✅ {address} no longer has access. To return they must complete the SecureJoin invitation again."),
+            "block": (f"⛔ {address} bloqueado. Si lo desbloqueas, deberá repetir la invitación SecureJoin.",
+                      f"⛔ {address} blocked. If unblocked, they must complete the SecureJoin invitation again."),
         }
         chat.text(chat_id, tr(locale, *replies[action]) if done else tr(locale, "⚠️ No se puede cambiar esa dirección.", "⚠️ That address can't be changed."))
         return

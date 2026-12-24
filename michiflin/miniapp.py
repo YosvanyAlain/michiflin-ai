@@ -3209,7 +3209,9 @@ def op_admin(chat_id: int, args: dict[str, Any], locale: str) -> Any:
                                   "The local change could not be backed up. Retry the operation before restarting.")) from None
         queue.wake()
         message = tr(locale, "Desbloqueado. Debe completar de nuevo la invitación privada.",
-                     "Unblocked. They must complete the private invitation again.") if done and action == "allow" and config.INVITE_AUTO_ACCESS else tr(locale, "Hecho.", "Done.") if done else tr(locale,
+                     "Unblocked. They must complete the private invitation again.") if done and action == "allow" and config.INVITE_AUTO_ACCESS else tr(
+            locale, "Acceso retirado. Para volver a entrar deberá repetir la invitación SecureJoin.",
+            "Access removed. To return they must complete the SecureJoin invitation again.") if done and action in {"remove", "block"} else tr(locale, "Hecho.", "Done.") if done else tr(locale,
             "No se pudo cambiar: revisa la dirección, el modo privado y la conexión de Delta Chat.",
             "Could not change access: check the address, private mode and Delta Chat connection.")
     elif action == "network_check":

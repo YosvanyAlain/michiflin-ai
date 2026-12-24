@@ -104,3 +104,38 @@ def test_payload_cap_boundary(monkeypatch):
     miniapp.handle(9, entry, {"id": "r1", "op": "notas", "lang": "es",
                               "args": {"text": over}})
     assert replies and "demasiado grande" in replies[-1]
+
+
+def test_gutenberg_timeout_is_error_not_empty_ok(monkeypatch):
+    import requests
+    from michiflin import book_legacy, book_library
+
+    def timeout(*a, **kw):
+        raise requests.Timeout("slow")
+
+    monkeypatch.setattr(book_library, "bounded_source_search", timeout)
+    with pytest.raises(book_library.BookError) as exc:
+        book_legacy.search("a" * 64, "gutenberg", "cervantes", 1, "", locale="es")
+    assert str(exc.value) == "network_timeout"
+    assert book_library.failure_code(requests.Timeout()) == "network_timeout"
+
+
+def test_remove_warns_securejoin(monkeypatch):
+    from michiflin import admin as admin_mod
+    sent = capture(monkeypatch, OWNER)
+    monkeypatch.setattr(admin_mod, "revoke", lambda address, block=False: True)
+    commands.cmd_admin(1, ["remove"], GUEST, "es")
+    assert "SecureJoin" in sent[-1]
+
+
+def test_agent_greeting_feedback_library(monkeypatch):
+    from michiflin import agent, book_library
+    sent = capture(monkeypatch, GUEST)
+    agent.handle(3, "Hola, ¿qué puedes hacer?", "es")
+    assert "fuentes" in sent[-1] or "Michiflin" in sent[-1]
+    agent.handle(3, "Quiero enviar una sugerencia", "es")
+    assert "sugerencia:" in sent[-1]
+    monkeypatch.setattr(book_library, "bounded_source_search",
+                        lambda *a, **kw: {"books": [{"title": "Don Quijote", "authors": ["Cervantes"]}]})
+    agent.handle(3, "busca un libro de Cervantes", "es")
+    assert "Don Quijote" in sent[-1]

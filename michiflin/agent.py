@@ -28,6 +28,15 @@ FOLLOW_MORE = re.compile(r"^(?:m[aá]s|m[aá]s detalles|ampl[ií]a(?:lo)?|cu[eé
                          r"more|more details|tell me more|continue)[\s?!.]*$", re.I)
 FOLLOW_SUMMARY = re.compile(r"^(?:res[uú]melo|res[uú]mela|resume|resumen|summari[sz]e it|summary)[\s?!.]*$", re.I)
 FOLLOW_CITY = re.compile(r"^(?:y|and|what about)\s+(?:en|in)?\s*([\w\sáéíóúñ,.-]{2,60})[?!.]*$", re.I)
+FEEDBACK = re.compile(
+    r"^(?:quiero\s+|quisiera\s+|puedo\s+|i\s+(?:want|would like)\s+to\s+)?"
+    r"(?:enviar|mandar|dejar|hacer|send|leave|submit)?\s*(?:una\s+|un\s+|a\s+)?"
+    r"(?:sugerencia|feedback|queja|reclamo|reporte|suggestion|complaint)"
+    r"(?:\s*[:\-]\s*(.+))?[\s?!.]*$", re.I)
+LIBRARY = re.compile(
+    r"^(?:(?:busca(?:r|me)?|búscame|encuentra(?:me)?|quiero(?:\s+leer)?|dame|find|search(?:\s+for)?|i\s+want\s+to\s+read)\s+)?"
+    r"(?:(?:un|una|el|la|los|las|a|the)\s+)?(?:libros?|books?|biblioteca|library)"
+    r"(?:\s+(?:de|sobre|about|by)\s+(.{2,120}?))?[\s?!.]*$", re.I)
 THANKS = re.compile(r"^(gracias|muchas gracias|thanks|thank you|ok|okay|vale|listo|perfecto|genial|👍|🙏|❤️)[\s!.]*$", re.I)
 WEATHER = re.compile(r"\b(clima|tiempo|temperatura|pron[oó]stico|llover[aá]?|lluvia|weather|forecast)\b.*?\b(en|de|para|in|for)\s+([\w\sáéíóúñ,.-]{2,60})\??$", re.I)
 CURRENCY = {"dolar": "USD", "dólar": "USD", "dolares": "USD", "dólares": "USD", "usd": "USD", "euro": "EUR", "euros": "EUR",
@@ -294,7 +303,7 @@ def handle(chat_id: int, text: str, locale: str, history: list[Any] | None = Non
 
 def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = None, *, scope: str = "") -> local_ai.Result | None:
     address = (chat.sender() or "").strip().lower()
-    stripped = text.strip().strip("\"“”‘’«»").lstrip("¿¡").strip()
+    stripped = text.strip().strip("\"“”‘’«»").replace("¿", "").replace("¡", "").strip()
     # An explicit local-only request must win before URL, weather, rates,
     # search, translation or other network tools. If the local model is
     # unavailable, local_reply fails closed rather than trying an online API.
@@ -369,6 +378,58 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
             "• Weather, rates and news\n• Links and videos\n\n"
             "Examples: “weather in Havana”, “convert 5 km to miles”, “translate to Spanish good morning”. "
             "Say “more” to expand. For model writing switch to With AI; for projects use Coder."))
+        return
+    match = FEEDBACK.match(stripped)
+    if match:
+        content = (match.group(1) or "").strip()
+        if len(content) >= 5:
+            from . import community_chat
+            try:
+                result = community_chat.handle_feedback(
+                    address, {"do": "submit", "category": "idea", "text": content[:1200]}, locale)
+                code = result.get("ticket", {}).get("id", "")
+                chat.text(chat_id, tr(locale, f"💬 ¡Gracias! Tu sugerencia quedó registrada ({code}). Puedes seguirla en la mini-app, en Comunidad.",
+                                      f"💬 Thanks! Your suggestion was recorded ({code}). You can follow it in the mini-app under Community."))
+            except Exception:
+                chat.text(chat_id, tr(locale, "⚠️ No pude registrar la sugerencia ahora. Prueba en la mini-app, en Comunidad → Sugerencias.",
+                                      "⚠️ I could not record the suggestion now. Try the mini-app, under Community → Suggestions."))
+        else:
+            chat.text(chat_id, tr(locale,
+                "💬 Claro: escribe «sugerencia: …» aquí mismo y la registro, o usa la mini-app en Comunidad → Sugerencias. "
+                "También puedo buscar y leer fuentes, descargar, traducir, calcular, consultar clima y tasas, y buscar libros en la biblioteca.",
+                "💬 Sure: write “suggestion: …” right here and I will record it, or use the mini-app under Community → Suggestions. "
+                "I can also search and read sources, download, translate, calculate, check weather and rates, and find books in the library."))
+        return
+    match = LIBRARY.match(stripped)
+    if match:
+        query = (match.group(1) or "").strip(" ?.,")
+        if not query:
+            chat.text(chat_id, tr(locale,
+                "📚 Puedo buscar en la biblioteca: dime «busca un libro de …» con título o autor, o abre la mini-app en Libros para explorar y descargar.",
+                "📚 I can search the library: say “find a book about …” with a title or author, or open the mini-app under Books to browse and download."))
+            return
+        from . import book_library
+        try:
+            result = book_library.bounded_source_search("gutenberg", query, 1, "", refresh=False, locale=locale)
+            books = result.get("books", [])[:5]
+        except Exception:
+            books = []
+            chat.text(chat_id, tr(locale,
+                "📚 La biblioteca no respondió a tiempo. Inténtalo de nuevo en unos minutos o abre la mini-app en Libros.",
+                "📚 The library did not answer in time. Try again in a few minutes or open the mini-app under Books."))
+            return
+        if not books:
+            chat.text(chat_id, tr(locale,
+                f"📚 No encontré libros de «{query}» en Gutenberg. Prueba con otro título o autor, o explora más catálogos en la mini-app, en Libros.",
+                f"📚 I found no books for “{query}” in Gutenberg. Try another title or author, or browse more catalogues in the mini-app under Books."))
+            return
+        lines = [tr(locale, f"📚 Libros de «{query}»:", f"📚 Books for “{query}”:")]
+        for book in books:
+            authors = ", ".join(book.get("authors", [])[:2])
+            lines.append(f"• {book.get('title', '')}" + (f" — {authors}" if authors else ""))
+        lines.append(tr(locale, "Para descargarlos y leerlos, abre la mini-app en Libros.",
+                        "To download and read them, open the mini-app under Books."))
+        chat.text(chat_id, "\n".join(lines))
         return
     if answer_inline.is_continue(stripped) or FOLLOW_MORE.match(stripped) or FOLLOW_SUMMARY.match(stripped):
         sender = (chat.sender() or "").strip().lower()

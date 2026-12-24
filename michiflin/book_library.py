@@ -225,7 +225,7 @@ def failure_code(exc: Exception) -> str:
     if isinstance(exc, requests.RequestException):
         return 'network_unavailable'
     code = str(getattr(exc, 'code', '') or (str(exc) if isinstance(exc, BookError) else ''))
-    allowed = {'invalid_query', 'source_temporarily_unavailable', 'source_rate_limited', 'source_unavailable',
+    allowed = {'invalid_query', 'network_timeout', 'network_unavailable', 'source_temporarily_unavailable', 'source_rate_limited', 'source_unavailable',
                'source_auth_required', 'source_forbidden', 'source_not_found', 'source_restricted',
                'catalogue_format', 'source_response_invalid', 'source_response_limit', 'public_https_required',
                'book_too_large', 'protected_book', 'epub_structure', 'pdf_unavailable_or_limit',

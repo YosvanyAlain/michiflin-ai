@@ -147,6 +147,11 @@ def search(scope: str, source: str, query: str, page: int = 1, language: str = '
                     code = books.failure_code(exc)
                     if code == 'invalid_query':
                         raise
+                    if code in {'network_timeout', 'network_unavailable',
+                                'source_temporarily_unavailable', 'source_unavailable'}:
+                        # A single-source timeout is an error the UI can offer
+                        # to retry, never an ok answer with zero results.
+                        raise books.BookError(code) from None
                     raw = {'books': [], 'page': page, 'more': True, 'unavailable': [source],
                            'source_errors': {source: code}, 'warnings': {}}
                     # Keep the exact failed provider page for the next click.
