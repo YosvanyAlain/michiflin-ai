@@ -14,7 +14,9 @@ de política por etapas (abajo), no una limpieza mecánica.
   instalación, y no anulan ese corte. Paquetes anteriores no se comunican
   con el bot en ese despliegue.
 - En código, `miniapp.compatible_build()` admite el paquete actual y, solo
-  si `MINIAPP_CURRENT_ONLY` está apagado, `stable-v19` y `618c355`
+  si `MINIAPP_CURRENT_ONLY` está apagado, `stable-v19`, `community-v19`
+  (build desplegada el 2026-12-24, admitida solo durante la ventana de
+  aviso hasta el 27/12/2026 10:00 America/Havana) y `618c355`
   («previous»). Ese «previous» es además la única build que puede usar
   sobres filekit v1 (`miniapp.filekit_build_class()`): retirar su registro
   retira v1.
@@ -43,6 +45,7 @@ de política por etapas (abajo), no una limpieza mecánica.
 | Directorio | Bytes | Archivos | Claves manifiesto | Mecanismo | Referenciado por | Admite tráfico |
 |---|---:|---:|---:|---|---|---|
 | `stable-v19/` | 979.792 | 14 | 53 | pinned | `stable_v19_build` ← `compatible_build`, tests | Sí, si no current-only |
+| `community-v19/` | 570.702 | 10 | 35 | pinned | `community_v19_build` ← `compatible_build`, tests | Sí, si no current-only |
 | `618c355/` | 453.666 | 9 | 26 | pinned | `previous_build` ← `compatible_build`, diagnóstico, tests | Sí, si no current-only (y filekit v1) |
 | `58a0657/` | 314.167 | 8 | 26 | pinned | `recent_build` ← `discloses_infobars`, diagnóstico, tests | No |
 | `582d273/` | 345.261 | 8 | 26 | pinned | `latest_build` ← `discloses_infobars`, diagnóstico | No |
