@@ -168,7 +168,7 @@ button.chip, a.chip { min-height: 44px; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 50px;
   grid-template-areas: "screen nav" "status nav" "composer nav" "controls nav";
-  grid-template-rows: minmax(0, 1fr) auto auto auto;
+  grid-template-rows: minmax(0, 1fr) minmax(28px, auto) auto minmax(0, auto);
   gap: 6px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
@@ -187,13 +187,13 @@ button.chip, a.chip { min-height: 44px; }
   font-size: 11px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-work-status {
-  grid-area: status; max-height: 5em;
+  grid-area: status; max-height: 5em; min-height: 28px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-work-status .note {
   padding: 3px 10px; font-size: 11px; line-height: 1.25; border-radius: 12px;
 }
 .live-workspace > .composer, .live-workspace > form { grid-area: composer; }
-.live-extra-controls { grid-area: controls; }
+.live-extra-controls { grid-area: controls; min-height: 0; overflow-y: auto; }
 
 /* ---- Books --------------------------------------------------------------- */
 .book-shelf { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 11px; }
