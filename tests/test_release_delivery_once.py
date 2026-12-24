@@ -180,7 +180,7 @@ def test_handoff_is_durable_owner_first_and_not_claimed_as_user_receipt(fixture)
     assert [x[0] for x in fixture.sends] == [21, 22, 23]
     assert fixture.rpc.started == fixture.rpc.stopped == 1
     assert len(state.data['apps']) == 3
-    assert all('datos locales se conservan' in text and 'no se trasladan automáticamente' in text for _, text, _ in fixture.sends)
+    assert all(text == '' for _, text, _ in fixture.sends)  # silent delivery
     log = json.dumps(report)
     for secret in (OWNER, ALICE, BOB, FP[OWNER], FP[ALICE]):
         assert secret not in log
