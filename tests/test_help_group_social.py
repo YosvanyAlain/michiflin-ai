@@ -23,10 +23,10 @@ def test_reactions_toggle_replace_and_opaque_aggregates(group):
     group('one@x.org','join');group('two@x.org','join')
     m=group('one@x.org','send',text='Hola')['messages'][0]
     reacted=group('two@x.org','react',id=m['id'],emoji='👍')['messages'][0]
-    assert reacted['reactions']==[{'emoji':'👍','count':1,'mine':True}]
+    assert reacted['reactions']==[{'emoji':'👍','count':1,'mine':True,'by':['Nombre Delta Chat']}]
     assert group('one@x.org')['messages'][0]['reactions'][0]['mine'] is False
     changed=group('two@x.org','react',id=m['id'],emoji='❤️')['messages'][0]
-    assert changed['reactions']==[{'emoji':'❤️','count':1,'mine':True}]
+    assert changed['reactions']==[{'emoji':'❤️','count':1,'mine':True,'by':['Nombre Delta Chat']}]
     assert not group('two@x.org','react',id=m['id'],emoji='❤️')['messages'][0]['reactions']
     with pytest.raises(c.CommunityError):group('two@x.org','react',id=m['id'],emoji='<script>')
     with pytest.raises(c.CommunityError):group('outsider@x.org','react',id=m['id'],emoji='👍')

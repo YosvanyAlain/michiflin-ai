@@ -784,7 +784,7 @@ function isMutation(op, args = {}) {
     return !["status", "poll"].includes(action || "status");
   if (op === "action") return String(args.kind || "") !== "transcript";
   if (op === "filekit") return !["list", "read", "rar_list"].includes(String(args.action || ""));
-  if (op === "community") return !["sync", "status", "members", "get_media"].includes(action || "sync");
+  if (op === "community") return !["sync", "status", "members", "get_media", "typing"].includes(action || "sync");
   if (op === "feedback") return !["summary", "get", "read", "list"].includes(action || "list");
   return true;
 }

@@ -571,7 +571,9 @@ _READ_OPS = frozenset({
     "translate", "youtube_thumbs", "books",
 })
 _FILEKIT_READ_ACTIONS = frozenset({"list", "read", "rar_list"})
-_COMMUNITY_READ_ACTIONS = frozenset({"sync", "status", "members", "get_media"})
+# "typing" is an ephemeral, idempotent heartbeat: repeating it is the point,
+# so it must never be deduplicated as a mutation.
+_COMMUNITY_READ_ACTIONS = frozenset({"sync", "status", "members", "get_media", "typing"})
 _FEEDBACK_READ_ACTIONS = frozenset({"summary", "get", "read", "list"})
 _SOCIAL_READ_ACTIONS = frozenset({"status", "poll"})
 

@@ -15,6 +15,16 @@ AVATAR_STYLES = ('portrait', 'orbit', 'prism')
 REACTIONS = ('👍', '❤️', '😂', '🎉', '😮', '🙏')
 MAX_ATTACHMENT = 256 * 1024
 MEDIA_BUDGET = 8 * 1024 * 1024
+MAX_PINNED = 5
+MAX_MENTIONS = 10
+MAX_STATUS = 60
+PRESENCE_TOUCH_SECONDS = 45
+TYPING_SECONDS = 7
+# Ephemeral typing state (uid -> expiry). Never persisted: a restart simply
+# clears every "typing…" indicator, and no state write is spent on it.
+_typing: dict[str, float] = {}
+CAPABILITIES = {'presence': True, 'typing': True, 'mentions': True,
+                'multi_pin': True, 'status': True, 'reactors': True}
 
 
 def handle(address, args, locale='es', display_name=''):
@@ -44,9 +54,41 @@ def handle(address, args, locale='es', display_name=''):
         def role(who):
             return 'admin' if who in admin_ids else 'moderator' if who in mods else 'member'
         def profile(p):
+            seen = int(p.get('last_seen') or 0)
             return {k: p[k] for k in ('uid', 'alias', 'color', 'avatar', 'joined_at', 'active')} | {
                 'role': role(p['uid']), 'avatar_style': p.get('avatar_style', 'portrait'),
+                'status': str(p.get('status') or ''),
+                # Presence is bucketed to the minute: members see "online /
+                # active a while ago", never an exact activity timestamp.
+                'last_seen': seen - seen % 60 if seen else 0,
                 'muted_until': int(p.get('muted_until', 0)) if p.get('muted_until', 0) > now else 0}
+        def pinned_ids():
+            ids = root.get('pinned_ids')
+            if not isinstance(ids, list):
+                ids = [root['pinned']] if root.get('pinned') else []
+            live = {m['id'] for m in messages}
+            ids = [i for i in dict.fromkeys(ids) if i in live][:MAX_PINNED]
+            root['pinned_ids'] = ids
+            root['pinned'] = ids[0] if ids else ''  # legacy single-pin field
+            return ids
+        def typing_uids():
+            for who in [w for w, until in _typing.items() if until <= now]:
+                _typing.pop(who, None)
+            return [w for w in _typing if w != uid and w in members and members[w].get('active')]
+        def clean_mentions(value):
+            # Client sends uids only; the alias snapshot is taken server-side
+            # so a mention can never impersonate another member's name.
+            if value is None:
+                return []
+            if not isinstance(value, list) or len(value) > MAX_MENTIONS:
+                fail('Menciones inválidas.', 'Invalid mentions.')
+            out = []
+            for who in value:
+                if not isinstance(who, str) or who == uid or who not in members or not members[who].get('active'):
+                    continue
+                if who not in [m['uid'] for m in out]:
+                    out.append({'uid': who, 'alias': members[who]['alias']})
+            return out
         def name(value):
             text = unicodedata.normalize('NFC', str(value or '')).strip()
             text = ''.join(c for c in text if not unicodedata.category(c).startswith('C'))
@@ -108,14 +150,20 @@ def handle(address, args, locale='es', display_name=''):
         def public_message(m):
             result = {k: v for k, v in m.items() if k not in ('nonce', 'reactions', 'poll')}
             result['author'] = profile(members[m['uid']])
+            result['mentions'] = [dict(x) for x in m.get('mentions') or []]
             result['reactions'] = [{'emoji': emoji, 'count': sum(v == emoji for v in m.get('reactions', {}).values()),
-                                    'mine': m.get('reactions', {}).get(uid) == emoji}
+                                    'mine': m.get('reactions', {}).get(uid) == emoji,
+                                    'by': [members[w]['alias'] for w, v in m.get('reactions', {}).items()
+                                           if v == emoji and w in members]}
                                    for emoji in REACTIONS if emoji in m.get('reactions', {}).values()]
             if m.get('poll'):
                 poll = m['poll']; votes = poll.get('votes', {})
                 result['poll'] = {'question': poll['question'], 'options': [{'text': text, 'count': sum(v == i for v in votes.values())} for i, text in enumerate(poll['options'])],
                                   'mine': votes.get(uid), 'total': len(votes), 'closed': bool(poll.get('closed'))}
-            result['read_count'] = sum(p['uid'] != m['uid'] and p.get('read_seq', 0) >= m['seq'] for p in members.values())
+            readers = [p for p in members.values() if p['uid'] != m['uid'] and p.get('read_seq', 0) >= m['seq']]
+            result['read_count'] = len(readers)
+            if m['uid'] == uid:  # who read it is only shown to its author
+                result['read_by'] = [p['alias'] for p in readers]
             if m.get('attachment'):
                 result['attachment'] = dict(m['attachment'], available=m['attachment']['id'] in media)
             return result
@@ -123,6 +171,19 @@ def handle(address, args, locale='es', display_name=''):
             return {'subscribed': bool(me and me['active'] and not banned), 'seq': max((m['seq'] for m in messages if m['uid'] != uid), default=0)}
         if banned:
             fail('Tu acceso al grupo está suspendido.', 'Your group access is suspended.')
+        if me and me.get('active') and action not in ('leave', 'summary'):
+            # Presence heartbeat without a seq bump: other clients learn it
+            # from the lightweight unchanged-sync payload, so polling stays
+            # cheap and message nodes are never repainted for presence.
+            if now - int(me.get('last_seen') or 0) >= PRESENCE_TOUCH_SECONDS:
+                me['last_seen'] = now; state.save()
+        if action == 'typing':
+            can_write()
+            if args.get('stop'):
+                _typing.pop(uid, None)
+            else:
+                _typing[uid] = now + TYPING_SECONDS
+            return {'ok': True, 'typing': typing_uids(), 'server_time': now}
         if action in ('join', 'set_profile'):
             alias = name(args.get('alias') or (me or {}).get('alias') or display_name or ('Miembro' if locale != 'en' else 'Member'))
             color = args.get('color', (me or {}).get('color', 'teal'))
@@ -131,13 +192,24 @@ def handle(address, args, locale='es', display_name=''):
                 color = color.lower()
             if (not isinstance(color, str) or (color not in COLORS and not re.fullmatch(r'#[0-9a-f]{6}', color))) or style not in AVATAR_STYLES:
                 fail('Estilo de perfil inválido.', 'Invalid profile style.')
+            status = (me or {}).get('status', '')
+            if 'status' in args:
+                raw = args.get('status')
+                if not isinstance(raw, str):
+                    fail('Estado inválido.', 'Invalid status.')
+                status = ' '.join(''.join(c for c in unicodedata.normalize('NFC', raw)
+                                           if not unicodedata.category(c).startswith('C')).split())
+                if len(status) > MAX_STATUS or '://' in status:
+                    fail('Usa un estado de hasta 60 caracteres, sin enlaces.',
+                         'Use a status of up to 60 characters, without links.')
             seed = args.get('avatar_seed', '')
             if seed and (not isinstance(seed, str) or not re.fullmatch('[0-9a-f]{24}', seed) or any(p['avatar'] == seed and p['uid'] != uid for p in members.values())):
                 fail('Ese avatar no está disponible.', 'That avatar is unavailable.')
             if not me:
                 me = {'uid': uid, 'alias': alias, 'color': color, 'avatar': '', 'joined_at': now, 'active': True}
                 members[uid] = me
-            me.update(alias=alias, color=color, avatar_style=style, active=True)
+            me.update(alias=alias, color=color, avatar_style=style, active=True,
+                      status=status, last_seen=now)
             if seed:
                 me['avatar'] = seed
             elif not me['avatar'] or args.get('new_avatar'):
@@ -147,6 +219,7 @@ def handle(address, args, locale='es', display_name=''):
                 me['avatar'] = avatar
             root['seq'] += 1; state.save()
         elif action == 'leave':
+            _typing.pop(uid, None)
             if me:
                 me['active'] = False; root['seq'] += 1; state.save()
         elif action == 'read':
@@ -187,7 +260,9 @@ def handle(address, args, locale='es', display_name=''):
                     fail('El mensaje al que respondes ya no está disponible.', 'The message you are replying to is no longer available.')
                 meta, stored = attachment(args['attachment']) if args.get('attachment') else (None, None)
                 root['seq'] += 1
-                message = {'id': secrets.token_hex(10), 'seq': root['seq'], 'uid': uid, 'text': text, 'at': now, 'nonce': nonce, 'reply_to': reply_to}
+                message = {'id': secrets.token_hex(10), 'seq': root['seq'], 'uid': uid, 'text': text, 'at': now, 'nonce': nonce, 'reply_to': reply_to,
+                           'mentions': clean_mentions(args.get('mentions'))}
+                _typing.pop(uid, None)
                 if poll: message['poll'] = poll
                 if meta: message['attachment'] = meta; media[meta['id']] = stored
                 messages.append(message); del messages[:-500]
@@ -253,23 +328,41 @@ def handle(address, args, locale='es', display_name=''):
                 text = str(args.get('text') or '').replace('\r\n', '\n').strip()
                 if len(text) > 2000 or (not text and not msg.get('attachment')): fail('Texto inválido.', 'Invalid text.')
                 msg.update(text=text, edited_at=now)
+                if 'mentions' in args:
+                    msg['mentions'] = clean_mentions(args.get('mentions'))
             elif action == 'pin':
                 if not staff: fail('Solo el equipo puede fijar mensajes.', 'Only staff can pin messages.')
-                root['pinned'] = '' if root.get('pinned') == msg['id'] else msg['id']
+                ids = pinned_ids()
+                if msg['id'] in ids:
+                    ids.remove(msg['id'])
+                elif len(ids) >= MAX_PINNED:
+                    fail(f'Ya hay {MAX_PINNED} mensajes fijados. Desfija uno primero.',
+                         f'There are already {MAX_PINNED} pinned messages. Unpin one first.')
+                else:
+                    ids.append(msg['id'])
+                root['pinned_ids'] = ids; root['pinned'] = ids[0] if ids else ''
             else:
                 if not (staff or msg['uid'] == uid): fail('No puedes borrar ese mensaje.', 'You cannot delete that message.')
                 messages.remove(msg)
                 if msg.get('attachment'): media.pop(msg['attachment']['id'], None)
-                if root.get('pinned') == msg['id']: root['pinned'] = ''
+                ids = [i for i in pinned_ids() if i != msg['id']]
+                root['pinned_ids'] = ids; root['pinned'] = ids[0] if ids else ''
             root['seq'] += 1; state.save()
         elif action not in ('sync', 'status', 'members'):
             fail('Acción no disponible.', 'Action unavailable.')
         subscribed = bool(me and me['active'])
         if action == 'sync' and subscribed and type(args.get('since_seq')) is int and args['since_seq'] == root['seq']:
-            return {'unchanged': True, 'seq': root['seq'], 'server_time': now}
+            return {'unchanged': True, 'seq': root['seq'], 'server_time': now,
+                    'typing': typing_uids(),
+                    'presence': [{'uid': p['uid'], 'last_seen': profile(p)['last_seen']}
+                                 for p in members.values() if p['active']]}
         result = {'joined': subscribed, 'me': profile(me) if me else None, 'default_name': display_name if '@' not in display_name else '', 'admin': admin, 'staff': staff,
                   'seq': root['seq'], 'colors': list(COLORS), 'avatar_styles': list(AVATAR_STYLES), 'reaction_options': list(REACTIONS),
-                  'pinned': root.get('pinned', '') if subscribed else '', 'server_time': now, 'attachment_limit': MAX_ATTACHMENT,
+                  'pinned': (pinned_ids()[0] if pinned_ids() else '') if subscribed else '',
+                  'pinned_ids': pinned_ids() if subscribed else [],
+                  'typing': typing_uids() if subscribed else [],
+                  'capabilities': dict(CAPABILITIES),
+                  'server_time': now, 'attachment_limit': MAX_ATTACHMENT,
                   'members': [profile(p) for p in members.values() if p['active']] if subscribed else [],
                   'messages': [public_message(m) for m in messages] if subscribed else []}
         if subscribed and staff:
