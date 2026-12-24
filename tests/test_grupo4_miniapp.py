@@ -171,7 +171,7 @@ def test_document_csp_covers_own_resources_only():
     # The client really has no eval/fetch/WebSocket/worker to break.
     code = "\n".join(read(rel) for rel in (
         "app.js", "core.js", "coder.js", "live.js", "filekit.js", "utilities.js",
-        "books.js", "notifications.js", "views/community.js", "views/help.js"))
+        "books.js", "notifications.js", "views/community.js", "views/help-catalog.js", "views/help.js"))
     for forbidden in ("eval(", "new Function", "fetch(", "XMLHttpRequest",
                       "WebSocket", "EventSource", "sendBeacon", "new Worker"):
         assert forbidden not in code, forbidden
@@ -201,7 +201,7 @@ def test_complete_local_wipe_keeps_only_prefs_and_bridge():
 
 LAZY_SCRIPTS = ("qr.js", "filekit-path.js", "vendor/noble/filekit-crypto.js",
                 "filekit.js", "utilities.js", "components/changelog.js",
-                "components/onboarding.js", "views/help.js")
+                "components/onboarding.js", "views/help-catalog.js", "views/help.js")
 
 
 def test_initial_parse_defers_unused_modules():
@@ -217,7 +217,7 @@ def test_initial_parse_defers_unused_modules():
         assert (APP / src).exists(), src  # still shipped for on-demand load
     app = read("app.js")
     # Every lazy module has a first-use loader.
-    for needle in ('installLazyView("help", ["views/help.js"]',
+    for needle in ('installLazyView("help", ["views/help-catalog.js", "views/help.js"]',
                    'installLazyView("changelog", ["components/changelog.js"]',
                    'ensureScript("components/onboarding.js")',
                    'ensureScript("utilities.js")', 'ensureScript("qr.js")',

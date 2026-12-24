@@ -101,15 +101,14 @@ class Translations(unittest.TestCase):
 
         app = (APP / "app.js").read_text()
         core = (APP / "core.js").read_text()
-        help_js = (APP / "views/help.js").read_text()
         coder = (APP / "coder.js").read_text()
         vendor = (APP / "vendor/noble/filekit-crypto.js").read_text()
         tabs = re.findall(r'\{ id: "(\w+)", icon:', app)
         engines = json.loads(re.search(r"const ENGINES = (\[[^\]]+\])", app).group(1))
         styles = re.findall(r'"(\w+)"', re.search(
             r"VISUAL_STYLES = Object\.freeze\(\[(.*?)\]\)", core, re.S).group(1))
-        helps = re.findall(r'\["(\w+)", "\w+"\]',
-                           re.search(r"HELP_TOPICS = (\[.*?\]);", help_js, re.S).group(1))
+        # Help topics come from the generated catalog (help_catalog.py),
+        # not from i18n keys; coverage lives in tests/test_help_catalog.py.
         kinds = set(re.findall(r'"(added|changed|removed)"', coder))
         quota = set(re.findall(r'quotaChip\("(\w+)"\)', app))
         # FileKit error codes thrown locally (server errors arrive already
@@ -119,7 +118,6 @@ class Translations(unittest.TestCase):
         required = {f"tab_{name}" for name in tabs}
         required |= {f"engine_{name}" for name in engines}
         required |= {f"style_{name}" for name in styles}
-        required |= {f"help_{name}_{part}" for name in helps for part in "tb"}
         required |= {f"status_{name}" for name in queue.STATUS_LABELS}
         required |= {f"op_{name}" for name in miniapp.OPS}
         required |= {f"role_{name}" for name in ai.ROLES}

@@ -75,7 +75,7 @@ installLazyView("live_web", ["live.js"], "web", "live_title");
 installLazyView("books", ["books.js"], "apps", "tile_books");
 installLazyView("community", ["views/community.js"], "home", "community_title", "", ["styles/community.css"]);
 installLazyView("feedback", ["views/community.js"], "settings", "feedback_title", "", ["styles/community.css"]);
-installLazyView("help", ["views/help.js"], "home", "help_title", "registerHelpView");
+installLazyView("help", ["views/help-catalog.js", "views/help.js"], "home", "help_title", "registerHelpView");
 installLazyView("changelog", ["components/changelog.js"], "home", "changelog_title", "registerChangelogView");
 
 // Onboarding/changelog load on first use only. The startup check runs from

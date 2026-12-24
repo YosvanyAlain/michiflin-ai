@@ -48,7 +48,7 @@ APP_FILES = (
     "app.css", "styles/wave7.css", "styles/community.css",
     "i18n/es.js", "i18n/en.js", "i18n/index.js",
     "core.js", "qr.js", "brands.js",
-    "components/changelog.js", "components/onboarding.js", "views/help.js", "views/community.js",
+    "components/changelog.js", "components/onboarding.js", "views/help-catalog.js", "views/help.js", "views/community.js",
     "app.js", "live.js", "coder.js",
     "utilities.js", "books.js", "notifications.js",
     "filekit-path.js", "filekit.js",

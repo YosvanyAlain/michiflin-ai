@@ -123,9 +123,10 @@ class CommandTests(Base):
         self.assertEqual(state.setting("video_height"), 720)
 
     def test_help_mentions_main_groups(self) -> None:
-        for page in range(1, 8):
+        total = len(commands.help_pages("es", owner=False))
+        for page in range(1, total + 1):
             commands.dispatch(1, f"/ayuda_{page}", "es")
-        text = "\n".join(item["text"] for item in self.sent.items[-7:])
+        text = "\n".join(item["text"] for item in self.sent.items[-total:])
         for word in ("/web", "/pdf", "/captura", "/video", "/audio", "/bajar", "/cola", "/ia", "/ajustes", "/salud"):
             self.assertIn(word, text)
 
@@ -1851,17 +1852,20 @@ class NavigationAndReactionTests(Base):
         self.assertFalse(admin.is_allowed(address))
 
     def test_help_pages_navigate(self) -> None:
+        import re
+        total = len(commands.help_pages("es", owner=False))
         commands.dispatch(5, "/ayuda", "es")
-        self.assertIn("1/7", self.sent.items[-1]["text"])
+        self.assertIn(f"1/{total}", self.sent.items[-1]["text"])
         self.assertIn("/siguiente", self.sent.items[-1]["text"])
         self.assertNotIn("/anterior", self.sent.items[-1]["text"])
         commands.dispatch(5, "/siguiente", "es")
-        self.assertIn("2/7", self.sent.items[-1]["text"])
+        self.assertIn(f"2/{total}", self.sent.items[-1]["text"])
         self.assertIn("/anterior", self.sent.items[-1]["text"])
-        commands.dispatch(5, "/ayuda_7", "es")
-        self.assertIn("7/7", self.sent.items[-1]["text"])
+        commands.dispatch(5, f"/ayuda_{total}", "es")
+        self.assertIn(f"{total}/{total}", self.sent.items[-1]["text"])
         commands.dispatch(5, "/siguiente", "es")
         self.assertIn("última página", self.sent.items[-1]["text"])
+        self.assertIsNotNone(re.search(r"/ayuda_2 ", commands.help_pages("es", owner=False)[0]))
 
     def test_search_pages_and_more_moves_forward(self) -> None:
         from michiflin import agent

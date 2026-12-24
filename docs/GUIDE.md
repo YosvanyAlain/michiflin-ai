@@ -14,6 +14,7 @@ This guide walks through the mini app and the chat features. For setup and confi
 - [Classic chat mode](#classic-chat-mode)
 - [Saving data](#saving-data)
 - [Privacy](#privacy)
+- [Help and local-model knowledge](#help-and-local-model-knowledge)
 
 > Screenshots and clips are rebuilt from the current renderer with a visibly labelled synthetic bridge. Clips use held frames, not real mail timings. [Capture method and limitations](media/README.md).
 
@@ -255,3 +256,23 @@ Compatibility metadata in `michiflin/compat/` supports isolated regression tests
 ### Lightweight download retention
 
 The owner deployment disables downloaded-media retention. Audio/video copies are excluded from new account snapshots; identity databases, keys, app instances, settings, notes and documents are retained. Completed download work directories and confirmed delivered audio/video blobs are released locally, never from the recipient's device. Pending sends retain their bytes until completion. A restored older queue is held for explicit review rather than automatically replayed.
+
+## Help and local-model knowledge
+
+Chat help (`/help`, Spanish `/ayuda`), the miniapp Help center and the local
+model's knowledge of Michiflin all come from one catalog,
+`michiflin/help_catalog.py`. Every chat command, bridge operation and miniapp
+view is documented there exactly once, in Spanish and English, with a role
+(member, administrator or owner): administration topics such as the Live
+browser never render for ordinary members. The miniapp ships a generated
+copy (`webxdc/views/help-catalog.js`); regenerate it with
+`python tools/build_help_catalog.py` after editing the catalog — the test
+suite fails on drift or on an undocumented command, operation or view.
+
+The catalog carries a version (`<bot version>+help.<digest>`, shown in the
+miniapp Help center). For questions about Michiflin itself, the local model
+receives only the best-matching catalog entries (bounded injection), must
+copy command names exactly, and answers "I don't know" with the exact help
+command for undocumented features instead of inventing them; an answer that
+invents a command is replaced by the documented entry. General questions
+receive no catalog injection.
