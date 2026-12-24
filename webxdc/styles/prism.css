@@ -270,7 +270,7 @@ button.chip, a.chip { min-height: 44px; }
   .view[data-view="live_web"] .live-workspace.live-session {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "screen" "status" "composer" "controls" "nav";
-    grid-template-rows: minmax(44px, 1fr) minmax(28px, auto) auto minmax(0, auto) minmax(36px, auto);
+    grid-template-rows: minmax(30px, 1fr) minmax(28px, auto) auto minmax(0, auto) minmax(36px, auto);
   }
   .view[data-view="live_web"] .live-workspace.live-session .live-navigation {
     flex-direction: row;
@@ -281,9 +281,11 @@ button.chip, a.chip { min-height: 44px; }
   .view[data-view="live_web"] .live-workspace.live-session .live-navigation .btn {
     width: auto; min-height: 36px;
   }
-  .view[data-view="live_web"] .live-workspace.live-session .live-compose-keys { display: none; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-compose-keys .btn { min-height: 28px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-compose-text .input { min-height: 36px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-composer { gap: 4px; padding: 4px; }
   .view[data-view="live_web"] .live-workspace.live-session .live-extra-controls > summary {
-    min-height: 36px; padding-block: 6px;
+    min-height: 32px; padding-block: 4px;
   }
   .view[data-view="live_web"] .live-workspace.live-session .live-work-status .note {
     font-size: 10.5px; padding: 2px 8px;
