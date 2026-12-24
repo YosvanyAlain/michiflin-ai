@@ -115,6 +115,9 @@ class Translations(unittest.TestCase):
         # localized); message() maps them through kit_err_<code>.
         throws = set(re.findall(r"""throw (?:new )?Error\(["']([A-Za-z][A-Za-z0-9_]*)["']\)""",
                                 self.code + vendor))
+        # Bot-state banner: app.js renders t("bot_status_" + linkState().code).
+        link = re.search(r"linkState\(maintenance.*?\n  \},", core, re.S).group(0)
+        bot_codes = set(re.findall(r'"(online|connecting|offline|maintenance)"', link))
         required = {f"tab_{name}" for name in tabs}
         required |= {f"engine_{name}" for name in engines}
         required |= {f"style_{name}" for name in styles}
@@ -123,6 +126,7 @@ class Translations(unittest.TestCase):
         required |= {f"role_{name}" for name in ai.ROLES}
         required |= {f"coder_{name}" for name in kinds}
         required |= {f"quota_{part}_{name}" for name in quota for part in ("left", "none")}
+        required |= {f"bot_status_{name}" for name in bot_codes}
         guarded = {f"act_{name}" for name in commands.COMMANDS}
         guarded |= {f"kit_err_{name}" for name in throws} | {"kit_err_QuotaExceededError"}
         return required, guarded
