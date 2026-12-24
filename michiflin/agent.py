@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from . import ai, answer, answer_inline, chat, config, documents, extras, images, links, local_ai, names, pager, progress, state, tools, web
+from . import ai, answer, answer_inline, chat, config, documents, extras, help_catalog, images, links, local_ai, names, pager, progress, state, tools, web
 from .util import compact, first_url, local_today, tr
 
 GREETINGS = re.compile(r"^(hola+|buenas( tardes| noches| d[ií]as)?|buenos d[ií]as|hey|hi|hello|ey|saludos|qu[eé] tal|klk)[\s!.,😀-🙏]*$", re.I)
@@ -431,6 +431,14 @@ def _handle(chat_id: int, text: str, locale: str, history: list[Any] | None = No
                         "To download and read them, open the mini-app under Books."))
         chat.text(chat_id, "\n".join(lines))
         return
+    # Questions about Michiflin itself belong to the versioned help catalog
+    # (injected into the local model, extractive without it), never to a web
+    # search that could invent features.  Explicit web searches and URLs
+    # keep their existing routes below.
+    if not first_url(stripped) and not SEARCH.match(stripped):
+        _knowledge, _is_help = help_catalog.knowledge_for(stripped, locale)
+        if _is_help:
+            return local_reply(chat_id, stripped, locale, history, research=False, scope=scope)
     if answer_inline.is_continue(stripped) or FOLLOW_MORE.match(stripped) or FOLLOW_SUMMARY.match(stripped):
         sender = (chat.sender() or "").strip().lower()
         prior_turns = local_ai.history(chat_id, sender, scope) if local_privacy else (history or [])

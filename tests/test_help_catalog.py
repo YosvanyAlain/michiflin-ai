@@ -218,3 +218,21 @@ def test_general_question_system_prompt_has_no_catalog():
                                    sender="member@example.org")
     assert result.status == "ok"
     assert hc.catalog_version() not in captured["payload"]["messages"][0]["content"]
+
+
+def test_agent_routes_michiflin_questions_to_catalog_not_web():
+    from michiflin import agent, ai, chat, tools
+    for message, expected in (
+        ("¿cómo descargo un video en Michiflin?", "/video"),
+        ("¿Michiflin puede reservar vuelos?", "No lo sé"),
+        ("¿qué hace el modelo local?", "solo local"),
+    ):
+        with mock.patch.object(chat, "sender", return_value="member@example.org"), \
+                mock.patch.object(ai, "complete", side_effect=AssertionError("provider used")), \
+                mock.patch.object(tools, "search", side_effect=AssertionError("web search used")):
+            chat.start_capture()
+            try:
+                agent.handle(777, message, "es")
+            finally:
+                captured = "\n".join(chat.stop_capture())
+        assert expected in captured, (message, captured)
