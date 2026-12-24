@@ -317,7 +317,7 @@ def _ack(chat_id: int, job: dict, locale: str) -> None:
     quality = f" · {job['quality']}{'p' if job['kind'] == 'video' else ' kbps'}" if job["kind"] != "file" else ""
     lines = [f"📥 #{job['id']} {job.get('name') or job['title'][:100]}",
              f"{job.get('label', '')}{quality} · {'≈' if job['kind'] != 'file' else ''}{human_size(size)}" + (f" · {parts} " + tr(locale, "partes", "parts") if parts > 1 else "")]
-    ahead = sum(1 for item in queue.jobs().values() if item["status"] in {"queued", "downloading", "packing"} and int(item["id"]) < int(job["id"]))
+    ahead = queue.own_ahead_count(job)
     if ahead:
         lines.append(tr(locale, f"{ahead} trabajo(s) antes en la cola.", f"{ahead} job(s) ahead in the queue."))
     if not state.setting("auto_send") and not job.get("send_requested"):

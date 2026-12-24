@@ -676,6 +676,25 @@ def cmd_model(chat_id: int, args: list[str], rest: str, locale: str) -> None:
                               f"📌 Preferred: {choice} (with automatic fallback). {undo} to undo."))
         return
     pin = state.setting("ai_pin")
+    if not admin.is_admin(chat.sender()):
+        # Normal users see availability and only their own allowance; shared
+        # provider usage, balances and cooldown clocks stay admin-only.
+        address = chat.sender()
+        lines = [tr(locale, "🤖 Modelos disponibles", "🤖 Available models"), ""]
+        for item in ai.providers():
+            mark = "⏸" if state.cooldown_until(item.key) else "●"
+            lines.append(f"{mark} {item.name}")
+        if not ai.providers():
+            lines.append(tr(locale, "⚠️ No hay proveedores de IA configurados.",
+                            "⚠️ No AI providers configured."))
+        used, limit = usage.attempts_used_today(address), usage.attempt_limit(address)
+        lines += ["", tr(locale, f"Tu uso de IA hoy: {used}/{limit} intentos",
+                         f"Your AI use today: {used}/{limit} attempts")]
+        mode = "📌 " + pin if pin else tr(locale, "rotación", "rotation")
+        lines += [tr(locale, f"Modo: {mode}", f"Mode: {mode}"),
+                  " · ".join([C(locale, "model", "auto")] + [C(locale, "model", key) for key in keys])]
+        chat.text(chat_id, "\n".join(lines))
+        return
     lines = [tr(locale, "🤖 Modelos de hoy (uso/límite gratis)", "🤖 Today's models (usage/free limit)"), ""]
     lines += ai.status_lines(locale)
     image_lines = images.status_lines()
@@ -784,6 +803,26 @@ def cmd_settings(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 
 @command("health")
 def cmd_health(chat_id: int, args: list[str], rest: str, locale: str) -> None:
+    if not admin.is_admin(chat.sender()):
+        # General state plus the caller's own queue and quota only: no disk,
+        # restart clock, tool inventory or shared search/AI counters.
+        address = chat.sender()
+        cap = int(state.setting("daily_cap_mb"))
+        sent = usage.sent_today(address) if address else 0
+        lines = [
+            f"🩺 Michiflin AI {__version__}",
+            tr(locale, "🟢 Sesión activa", "🟢 Session active"),
+            tr(locale, f"📥 Tu cola: {queue.own_active_count(address)} activa(s)",
+               f"📥 Your queue: {queue.own_active_count(address)} active"),
+            tr(locale, f"📤 Tu enviado 24 h: {_size0(sent)}",
+               f"📤 Your sent 24 h: {_size0(sent)}") + (f" / {cap} MB" if cap else ""),
+            tr(locale, "🤖 IA: disponible" if ai.short_status() != "—" else "🤖 IA: en pausa",
+               "🤖 AI: available" if ai.short_status() != "—" else "🤖 AI: paused"),
+            "",
+            " · ".join(C(locale, key) for key in ("model", "queue", "settings")),
+        ]
+        chat.text(chat_id, "\n".join(lines))
+        return
     elapsed = time.monotonic() - config.STARTED_AT
     remaining = max(0, config.SESSION_SECONDS - elapsed)
     disk = shutil.disk_usage(config.JOB_ROOT if config.JOB_ROOT.exists() else "/")
@@ -1069,10 +1108,20 @@ def cmd_procesar_enlace(chat_id: int, args: list[str], rest: str, locale: str) -
 @command("estado", "status")
 def cmd_estado(chat_id: int, args: list[str], rest: str, locale: str) -> None:
     address = chat.sender()
-    active = queue.active_count()
-    qbytes = queue.queue_bytes()
     notes = len(state.list_notes(address))
     links_q = len(state.list_links(address))
+    if not admin.is_admin(address):
+        own = queue.own_active_count(address)
+        ai_state = tr(locale, "IA disponible" if ai.short_status() != "—" else "IA en pausa",
+                      "AI available" if ai.short_status() != "—" else "AI paused")
+        parts = [tr(locale, "🟢 Sesión OK", "🟢 Session OK"),
+                 tr(locale, f"tu cola {own} activa", f"your queue {own} active"),
+                 tr(locale, f"notas {notes} · enlaces {links_q}",
+                    f"notes {notes} · links {links_q}"), ai_state]
+        chat.text(chat_id, " · ".join(parts))
+        return
+    active = queue.active_count()
+    qbytes = queue.queue_bytes()
     ai_state = ai.short_status() if hasattr(ai, "short_status") else "IA disponible"
 
     size = (" · " + human_size(qbytes)) if qbytes else ""

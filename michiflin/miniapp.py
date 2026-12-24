@@ -56,6 +56,8 @@ APP_FILES = (
     "vendor/noble/LICENSE-hashes.txt", "vendor/noble/NOTICE.txt",
 )
 CHUNK = 90_000
+MAX_REQUEST_BYTES = 600_000  # same ceiling as chunked code requests
+MAX_NOTE_CHARS = 4_000
 _pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="app")
 # Administrative controls cannot be starved by ordinary owner or guest work.
 _control_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="app-admin")
@@ -1100,6 +1102,14 @@ def _route(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
     if not authorized:
         return  # never burn anti-replay ledger entries for revoked instances
     args = request.get("args") if isinstance(request.get("args"), dict) else {}
+    try:
+        request_bytes = len(json.dumps(args, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    except (TypeError, ValueError):
+        request_bytes = MAX_REQUEST_BYTES + 1
+    if request_bytes > MAX_REQUEST_BYTES:
+        reply(None, tr(locale, "La petición es demasiado grande. Reduce el contenido e inténtalo de nuevo.",
+                       "The request is too large. Reduce the content and try again."))
+        return
     locale = request.get("lang") if isinstance(request.get("lang"), str) and request.get("lang") in {"es", "en"} else "es"
     # Idempotency: mutations may carry a per-intention nonce; reads ignore it.
     # Old clients send none and keep the rid-only protection. The digest binds
@@ -1348,6 +1358,14 @@ def handle(instance_id: int, entry: dict[str, Any], request: dict[str, Any]) -> 
                                            "Michiflin is under maintenance and available only to its owner."))
         return
     args = request.get("args") if isinstance(request.get("args"), dict) else {}
+    try:
+        request_bytes = len(json.dumps(args, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    except (TypeError, ValueError):
+        request_bytes = MAX_REQUEST_BYTES + 1
+    if request_bytes > MAX_REQUEST_BYTES:
+        reply(None, tr(locale, "La petición es demasiado grande. Reduce el contenido e inténtalo de nuevo.",
+                       "The request is too large. Reduce the content and try again."))
+        return
     # Maintenance does not rewrite manual pauses or grants. Status and the
     # owner's access/maintenance controls remain usable, but work is refused.
     owner_control = (config.is_owner_admin(address) and op == "admin"
@@ -2012,6 +2030,7 @@ def _next_reset() -> float:
 
 def models_view() -> dict[str, Any]:
     from . import personal_ai
+    full = admin.is_admin(chat.sender())
     providers = []
     registry = ai.providers()
     try:
@@ -2023,23 +2042,46 @@ def models_view() -> dict[str, Any]:
         models = []
         for model in item.models:
             remaining = state.remaining_for(model.key)
-            models.append({"key": model.key, "title": model.title(), "roles": sorted(model.roles), "used": state.usage_today(model.key),
-                           "daily": model.daily, "remaining": list(remaining) if remaining else None,
-                           "cooldown": state.cooldown_until(model.key), "reason": state.cooldown_reason(model.key),
+            shared = full or item.personal
+            models.append({"key": model.key, "title": model.title(), "roles": sorted(model.roles),
+                           "used": state.usage_today(model.key) if shared else 0,
+                           "daily": model.daily if shared else 0,
+                           "remaining": list(remaining) if remaining and shared else None,
+                           "cooldown": state.cooldown_until(model.key) if shared else 0,
+                           "reason": state.cooldown_reason(model.key) if shared else "",
                            "health": ai.model_status(model.key), "id": model.model, "accepts": ai.accepts(model), "manual": model.weight <= 0,
                            "local_available": ai.available(model), "personal": item.personal})
-        providers.append({"key": item.key, "name": item.name, "daily": item.daily or sum(model.daily for model in item.models),
-                          "used": personal_ai.attempts(item.key) if item.personal else sum(state.usage_today(model.key) for model in item.models),
-                          "personal": item.personal, "shared_limit": bool(item.daily), "cooldown": state.cooldown_until(item.key),
-                          "reason": state.cooldown_reason(item.key), "models": models})
-    sources = [{"key": source.key, "label": source.label, "daily": source.daily, "used": state.usage_today(source.key),
+        shared = full or item.personal
+        providers.append({"key": item.key, "name": item.name,
+                          "daily": (item.daily or sum(model.daily for model in item.models)) if shared else 0,
+                          "used": (personal_ai.attempts(item.key) if item.personal
+                                   else sum(state.usage_today(model.key) for model in item.models)) if shared else 0,
+                          "personal": item.personal, "shared_limit": bool(item.daily) and shared,
+                          "cooldown": state.cooldown_until(item.key) if shared else 0,
+                          "reason": state.cooldown_reason(item.key) if shared else "", "models": models})
+    sources = [{"key": source.key, "label": source.label,
+                "daily": source.daily if full or source.personal else 0,
+                "used": state.usage_today(source.key) if full or source.personal else 0,
                 # Personal image and chat requests share the provider's attempt budget.
                 "attempts": personal_ai.attempts(source.key.split(":", 1)[0]) if source.personal else None,
-                "personal": source.personal, "cooldown": state.cooldown_until(source.key), "reason": state.cooldown_reason(source.key)} for source in images.sources()]
+                "personal": source.personal,
+                "cooldown": state.cooldown_until(source.key) if full or source.personal else 0,
+                "reason": state.cooldown_reason(source.key) if full or source.personal else ""} for source in images.sources()]
     return {"now": time.time(), "reset": _next_reset(), "providers": providers, "images": sources, "pin": state.setting("ai_pin")}
 
 
 def health_view() -> dict[str, Any]:
+    if not admin.is_admin(chat.sender()):
+        # Own queue/quota and general availability only; internal figures
+        # (disk, restart clock, shared counters, tool inventory) stay admin.
+        return {
+            "version": __version__, "now": time.time(), "uptime": None, "restart": None,
+            "active": queue.own_active_count(chat.sender()), "queue_bytes": None, "disk_free": None,
+            "sent": usage.sent_today(chat.sender()) if chat.sender() else 0,
+            "cap_mb": int(state.setting("daily_cap_mb")),
+            "search": {"you": False, "used": 0, "daily": 0},
+            "tools": {},
+        }
     elapsed = time.monotonic() - config.STARTED_AT
     remaining = max(0.0, config.SESSION_SECONDS - elapsed)
     disk = shutil.disk_usage(config.JOB_ROOT if config.JOB_ROOT.exists() else "/")
@@ -3024,6 +3066,9 @@ def op_notas(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         text = str(args.get("text") or "").strip()
         if not text:
             raise AppError(tr(locale, "Escribe el texto de la nota.", "Write the note text."))
+        if len(text) > MAX_NOTE_CHARS:
+            raise AppError(tr(locale, f"La nota supera el máximo de {MAX_NOTE_CHARS} caracteres.",
+                              f"The note exceeds the {MAX_NOTE_CHARS}-character limit."))
         note_id = state.add_note(chat.sender(), text)
         return {"ok": True, "id": note_id}
     if do == "delete":
@@ -3067,8 +3112,9 @@ def op_enlaces(chat_id: int, args: dict[str, Any], locale: str) -> Any:
 def op_estado(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     """F1: one-line health summary for the app."""
     address = chat.sender()
-    active = queue.active_count()
-    qbytes = queue.queue_bytes()
+    full = admin.is_admin(address)
+    active = queue.active_count() if full else queue.own_active_count(address)
+    qbytes = queue.queue_bytes() if full else 0
     notes = len(state.list_notes(address))
     links_q = len(state.list_links(address))
 

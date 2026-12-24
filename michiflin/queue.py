@@ -2064,6 +2064,26 @@ def active_count() -> int:
         return sum(1 for job in jobs().values() if job["status"] in ACTIVE and access.job_allowed(job))
 
 
+def own_active_count(address: str) -> int:
+    """Active jobs belonging to one person; safe to show that person."""
+    address = (address or "").strip().lower()
+    if not address:
+        return 0
+    with state.lock:
+        return sum(1 for job in jobs().values()
+                   if job["status"] in ACTIVE and usage.job_owner(job) == address
+                   and access.job_allowed(job))
+
+
+def own_ahead_count(job: dict[str, Any]) -> int:
+    """Own earlier jobs still ahead; never reveals other people's queue."""
+    owner = usage.job_owner(job)
+    with state.lock:
+        return sum(1 for item in jobs().values()
+                   if item["status"] in {"queued", "downloading", "packing"}
+                   and int(item["id"]) < int(job["id"]) and usage.job_owner(item) == owner)
+
+
 def readiness_snapshot() -> dict[str, Any]:
     """Owner-only diagnostic callers: include dormant jobs hidden by access gates.
 

@@ -2420,7 +2420,7 @@ function modelState(model, provider) {
   if (model.local_available === false) return h("span", { class: "chip warn" }, t("model_locally_paused"));
   if (provider && provider.personal) return h("span", { class: "chip warn" }, t("personal_model_badge"));
   if (model.remaining) return h("span", { class: "chip" }, t("limit_left", { n: model.remaining[0], m: model.remaining[1] }));
-  return h("span", { class: "chip" }, t("uses_left", { n: Math.max(0, model.daily - model.used) }));
+  return model.daily > 0 ? h("span", { class: "chip" }, t("uses_left", { n: Math.max(0, model.daily - model.used) })) : h("span", { class: "chip ok" }, t("svc_ok"));
 }
 
 async function pinProvider(key) {
@@ -2565,9 +2565,9 @@ function modelSections(filterText = "") {
       h("div", { class: "provider-body stack" },
         h("div", { class: "row between wrap" }, h("small", { class: "muted" }, provider.personal ?
           (provider.daily ? t("personal_attempts_limit", { n: provider.used, m: provider.daily }) : t("personal_attempts", { n: provider.used })) :
-          t("local_used_of", { n: provider.used, m: provider.daily })),
+          provider.daily ? t("local_used_of", { n: provider.used, m: provider.daily }) : t("svc_ok")),
           provider.personal ? null : iconButton("pin", pinned ? t("unpin") : t("pin"), () => pinProvider(pinned ? "" : provider.key), pinned ? "on" : "")),
-        !provider.personal || provider.daily ? bar(provider.used, provider.daily) : null, categories)));
+        provider.daily ? bar(provider.used, provider.daily) : null, categories)));
   }
   return out;
 }
@@ -2956,7 +2956,7 @@ function spaceMeta(space) {
   const info = modelInfo(space);
   if (!info) return [h("span", { class: "chip warn" }, t("model_unknown"))];
   const { model, provider } = info;
-  const chips = [provider.personal ? null : h("span", { class: "chip" }, t("uses_left_of", { n: Math.max(0, model.daily - model.used), m: model.daily })), modelState(model, provider), quotaChip("ask")];
+  const chips = [provider.personal || !model.daily ? null : h("span", { class: "chip" }, t("uses_left_of", { n: Math.max(0, model.daily - model.used), m: model.daily })), modelState(model, provider), quotaChip("ask")];
   if (provider.cooldown > now() && provider.reason !== "auth") {
     chips.push(h("span", { class: "chip warn" }, provider.name, " · ", REASONS[provider.reason] ? t(REASONS[provider.reason]) + " · " : "", until(provider.cooldown, t("available"))));
   }
@@ -3315,7 +3315,7 @@ VIEWS.images = {
       const renderImageChoice = (source, providerLabel = "") => {
         const resting = source.cooldown > now();
         const sub = resting ? t("img_resting", { time: fmtTime(source.cooldown) }) :
-          (source.personal ? t("personal_model_badge") : t("local_used_of", { n: source.used, m: source.daily }));
+          (source.personal ? t("personal_model_badge") : source.daily ? t("local_used_of", { n: source.used, m: source.daily }) : t("svc_ok"));
         return h("button", { class: "model-choice", "aria-pressed": String(prefs.imageModel === source.key),
           onclick: () => (resting ? toast(t("img_resting", { time: fmtTime(source.cooldown) }), "bad") : pick(source.key)) },
           imageModelMark(source), h("span", { class: "grow" }, h("b", {}, source.label),
@@ -4999,19 +4999,19 @@ function healthCards(data) {
   const capped = data.cap_mb > 0;
   return [
     h("div", { class: "rate-grid" },
-      tile("clock", t("restart_in"), restartCountdown(Number(data.restart))),
-      tile("health", t("uptime"), fmtDuration(data.uptime)),
+      data.restart != null ? tile("clock", t("restart_in"), restartCountdown(Number(data.restart))) : null,
+      data.uptime != null ? tile("health", t("uptime"), fmtDuration(data.uptime)) : null,
       tile("downloads", t("active"), String(data.active)),
-      tile("file", t("queue_size"), fmtSize(data.queue_bytes)),
-      tile("downloads", t("disk_free"), fmtSize(data.disk_free), data.disk_free < 2 * 1024 ** 3 ? "warn" : ""),
+      data.queue_bytes != null ? tile("file", t("queue_size"), fmtSize(data.queue_bytes)) : null,
+      data.disk_free != null ? tile("downloads", t("disk_free"), fmtSize(data.disk_free), data.disk_free < 2 * 1024 ** 3 ? "warn" : "") : null,
       tile("send", t("sent_you"), capped ? `${fmtSize(data.sent)} / ${data.cap_mb} MB` : fmtSize(data.sent))),
     capped ? bar(data.sent, data.cap_mb * 1024 * 1024) : null,
-    section(t("services"), h("div", { class: "card list" },
+    data.tools && Object.keys(data.tools).length ? section(t("services"), h("div", { class: "card list" },
       ...[["ffmpeg", "ffmpeg"], ["7z", "7-Zip"], ["browser", t("svc_browser")], ["media", t("svc_media")]].map(([key, label]) =>
         h("div", { class: "list-row" }, icon(data.tools[key] ? "check" : "alert", data.tools[key] ? "ok" : "bad"), h("span", { class: "grow" }, label),
           h("small", { class: "muted" }, data.tools[key] ? t("svc_ok") : t("svc_missing")))),
       h("div", { class: "list-row" }, icon("search"), h("span", { class: "grow" }, t("svc_search")),
-        h("small", { class: "muted" }, data.search.you ? t("used_of", { n: data.search.used, m: data.search.daily }) : t("svc_free"))))),
+        h("small", { class: "muted" }, data.search.you ? t("used_of", { n: data.search.used, m: data.search.daily }) : t("svc_free"))))) : null,
     h("p", { class: "muted small" }, t("health_note")),
   ];
 }
