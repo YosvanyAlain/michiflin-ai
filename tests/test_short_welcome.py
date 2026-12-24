@@ -1,4 +1,10 @@
-"""Silent attachment delivery; explicit updates keep their notices (synthetic)."""
+"""Silent miniapp delivery in every normal mode (synthetic).
+
+Owner decision (2026-12-24): each new/updated copy arrives with no caption.
+Previous copies keep connecting until the announced cut-off, so a caption
+claiming they already stopped connecting would also be false. Only an
+explicit connection recovery or a maintenance advisory may add text.
+"""
 from unittest.mock import Mock
 
 import pytest
@@ -7,8 +13,9 @@ from michiflin import chat, config, miniapp, state
 
 
 @pytest.mark.parametrize('locale', ['es', 'en', ''])
-@pytest.mark.parametrize('updated', [False, True])
-def test_short_welcome_is_silent_and_opt_in_update_preserves_previous_app(monkeypatch, locale, updated):
+@pytest.mark.parametrize('mode', [{}, {'updated': True}, {'announce_release': True},
+                                  {'replace_previous': True}])
+def test_miniapp_delivery_is_silent(monkeypatch, locale, mode):
     monkeypatch.setattr(miniapp, '_verified_binding', lambda entry: True)
     monkeypatch.setattr(miniapp, 'build', lambda: '/synthetic/app.xdc')
     monkeypatch.setattr(miniapp, 'app_build', lambda: 'unchanged-build')
@@ -19,17 +26,7 @@ def test_short_welcome_is_silent_and_opt_in_update_preserves_previous_app(monkey
     monkeypatch.setattr(chat, 'send', send := Mock(return_value=101))
     monkeypatch.setattr(state, 'save', Mock())
     monkeypatch.setitem(state.data, 'apps', {})
-    assert miniapp.send_app(21, locale, updated=updated) == 101
-    text = send.call_args.args[1]
-    english = locale == 'en'
-    # Updates no longer retire the exact preceding package: users decide when
-    # to move. The caption must not falsely announce a blanket disconnection.
-    assert 'no longer connect' not in text and 'ya no se conectan' not in text
-    if updated:
-        assert ('previous app and its projects and history are kept' in text if english
-                else 'app anterior se conserva con sus proyectos e historial' in text)
-        assert ('separate storage' in text if english else 'almacenamiento independiente' in text)
-    else:
-        assert text == ""
+    assert miniapp.send_app(21, locale, **mode) == 101
+    assert send.call_args.args[1] == ""
     assert send.call_count == 1 and send.call_args.kwargs['viewtype'] == 'Webxdc'
-    assert state.data['apps']['101']['locale'] == ('en' if english else 'es')
+    assert state.data['apps']['101']['locale'] == ('en' if locale == 'en' else 'es')

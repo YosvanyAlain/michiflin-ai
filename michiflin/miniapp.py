@@ -252,34 +252,25 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
     recipient = address or chat.sender()
     if not _verified_binding({"chat": chat_id, "addr": recipient}):
         return 0
-    if replace_previous:
-        text = tr(locale,
-                  "Miniapp lista. Abre esta copia: las anteriores dejan de conectar con el bot. Aquí podrás consultar los datos guardados en el bot; los datos exclusivos de otras copias no se trasladan.",
-                  "Mini app ready. Open this copy: previous copies can no longer connect to the bot. You can access data saved by the bot here; data stored only in other copies is not transferred.")
-    elif announce_release:
-        text = tr(locale,
-                  "✨ Michiflin actualizado: nueva interfaz rediseñada, mejor rendimiento y correcciones. Abre esta miniapp. Las anteriores ya no conectan; sus datos locales se conservan y no se trasladan automáticamente.",
-                  "✨ Michiflin updated: redesigned interface, performance improvements, and bug fixes. Open this miniapp. Older ones no longer connect; local data is kept and is not moved automatically.")
-    elif updated:
-        text = tr(locale, "✨ Michiflin actualizado con nueva interfaz y correcciones. Abre esta miniapp cuando quieras: tu app anterior se conserva con sus proyectos e historial (cada copia usa almacenamiento independiente).",
-                  "✨ Michiflin updated with a redesigned interface and fixes. Open this miniapp when ready: your previous app and its projects and history are kept (each copy uses separate storage).")
-    else:
-        text = ""  # first delivery is the attachment only, with no welcome caption
+    # Owner decision (2026-12-24): a new/updated miniapp copy arrives silently,
+    # attachment only. Previous copies keep connecting until the announced
+    # cut-off, so no caption may claim otherwise. Only an explicit connection
+    # recovery (below) and a maintenance advisory add text.
+    parts: list[str] = []
     if recovery_revision:
         if not re.fullmatch(r"[0-9a-f]{40}", recovery_revision):
             return 0
-        text += "\n\n" + tr(locale,
+        parts.append(tr(locale,
             "Recuperación de conexión solicitada: abre esta miniapp desde ESTE mensaje. Las copias anteriores "
             "no se han borrado y sus datos no se trasladan automáticamente. Si esta tampoco responde, "
             "indícalo sin borrar el chat ni reinstalar Delta Chat.",
             "Requested connection recovery: open this mini app from THIS message. Previous copies were not "
             "deleted and their data is not moved automatically. If this one does not respond either, "
-            "report it without deleting the chat or reinstalling Delta Chat.")
-    # A first contact has not reported its device language yet. Use a short
-    # Spanish fallback, never the owner's preference or a duplicate translation.
+            "report it without deleting the chat or reinstalling Delta Chat."))
     advisory = maintenance.text(locale) if updated or recovery_revision or announce_release else ""
     if advisory:
-        text += "\n\n🛠️ " + advisory
+        parts.append("🛠️ " + advisory)
+    text = "\n\n".join(parts)
     send_args: dict[str, Any] = {"file": build(), "filename": "Michiflin AI.xdc", "viewtype": "Webxdc"}
     if config.BOT_VERIFIED_CONTACTS_ONLY or config.EMAIL_KEY_RECOVERY or config.INVITE_AUTO_ACCESS:
         def interrupted_or_changed() -> bool:
@@ -297,7 +288,10 @@ def send_app(chat_id: int, locale: str, updated: bool = False, address: str = ""
                                     "access_session": access.session_stamp(recipient)}
             if replace_previous:
                 _apps()[str(msg_id)]["requested_replacement"] = True
-                for key, previous in _apps().items():
+                # Previous copies keep connecting until the announced cut-off:
+                # only retire them once current-only/revoke is actually on.
+                retire_previous = config.MINIAPP_CURRENT_ONLY or config.REVOKE_LEGACY_MINIAPPS
+                for key, previous in _apps().items() if retire_previous else []:
                     if (key != str(msg_id) and isinstance(previous, dict)
                             and str(previous.get("addr") or "").strip().casefold() == str(recipient).strip().casefold()
                             and previous.get("epoch") == config.BOT_EPOCH):
@@ -1817,11 +1811,12 @@ ai.LISTENERS.append(_on_health)
 
 
 def deliver_update_broadcast(wait: float = 600, step: float = 10) -> bool:
-    """One short chat notice per release to authorized private chats that already have a miniapp.
+    """Disabled by owner decision (2026-12-24): updates announce nothing.
 
-    Does not attach a new .xdc (avoids mass-spam of large files). Users request
-    the package with /app. Requires MINIAPP_CURRENT_ONLY so old instances stop.
+    The dated cut-over notice to old copies is the only update message.
+    Kept as a no-op so existing callers/tests stay valid.
     """
+    return False
     if config.MAINTENANCE_MODE or state.maintenance_active():
         return False
     release = (config.MINIAPP_RELEASE or "").strip() or app_build()[:12]
@@ -3619,7 +3614,8 @@ def deliver_update_notice_broadcast(wait: float = 600, step: float = 10) -> bool
 
 
 def announce_optional_update(instance_id: int) -> None:
-    """Notify the existing instance only; never send a replacement miniapp."""
+    """Disabled by owner decision (2026-12-24): updates announce nothing."""
+    return
     if update_notice_view() is not None:
         return  # the dated cutover warning owns this release
     with _update_notice_lock:

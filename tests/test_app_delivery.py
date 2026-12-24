@@ -163,7 +163,10 @@ def test_app_command_replaces_current_and_retired(app_state, monkeypatch, curren
     commands.cmd_app(CHAT, [], "", "es")
     send.assert_called_once()
     assert set(state.data["apps"]) == {"100", "201"}
-    assert state.data["apps"]["100"]["superseded_by"] == 201
+    if current_only:
+        assert state.data["apps"]["100"]["superseded_by"] == 201
+    else:  # window open: previous copies keep connecting until the cut-off
+        assert "superseded_by" not in state.data["apps"]["100"]
 
 
 def test_revoked_binding_does_not_suppress_a_new_welcome(app_state, monkeypatch):
@@ -545,7 +548,7 @@ def test_explicit_device_recovery_sends_copy_even_when_server_retains_message(ap
     assert miniapp.request_app(CHAT, 'es', recover=True) == 201
     send.assert_called_once()
     assert send.call_args.kwargs['viewtype'] == 'Webxdc'
-    assert state.data['apps']['100'] == {**original, 'superseded_by': 201}
+    assert state.data['apps']['100'] == original  # window open: not retired
     assert set(state.data['apps']) == {'100', '201'}
 
 
@@ -601,9 +604,9 @@ def test_plain_app_recovers_unavailable_message_preserving_local_data(app_state,
     assert miniapp.request_app(CHAT, 'es') == 201
     assert send.call_args.kwargs['viewtype'] == 'Webxdc'
     assert 'actualizado' not in send.call_args.args[1]
-    assert state.data['apps']['100'] == {**original, 'superseded_by': 201}
+    assert state.data['apps']['100'] == original  # window open: not retired
     assert set(state.data['apps']) == {'100', '201'}
-    assert miniapp._instance(100) is None
+    assert miniapp._instance(100) is not None  # previous keeps connecting in window
     assert miniapp._instance(201) is not None
 
 
@@ -637,6 +640,10 @@ def test_superseded_copy_cannot_route_or_receive_even_without_release_fence(app_
     admitted = dict(app_state)
     monkeypatch.setattr(chat, 'send', mock.Mock(return_value=201))
     miniapp.request_app(CHAT, 'es')
+    if not strict:  # window open: previous copy still routes/receives
+        assert miniapp._release_allows(100, admitted)
+        assert miniapp._status_allowed(100)
+        return
     assert not miniapp._release_allows(100, admitted)
     assert not miniapp._status_allowed(100)
     monkeypatch.setattr(chat, 'send_update', update := mock.Mock())
@@ -675,5 +682,5 @@ def test_recovery_after_short_double_tap_gap_replaces_again(app_state, monkeypat
     state.data['apps']['201']['sent'] -= miniapp.APP_REQUEST_GAP + 1
     monkeypatch.setattr(chat, 'send', mock.Mock(return_value=202))
     assert miniapp.request_app(CHAT, 'es') == 202
-    assert miniapp._instance(100) is None and miniapp._instance(201) is None
+    assert miniapp._instance(100) is not None and miniapp._instance(201) is not None
     assert miniapp._instance(202) is not None
