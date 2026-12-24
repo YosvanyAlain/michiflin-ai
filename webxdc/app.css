@@ -3575,7 +3575,7 @@ html[data-boot-theme="dark"] .boot-track {
 }
 .home-countdown {
   padding: 12px 14px 11px;
-  gap: 7px;
+  gap: 5px;
 }
 .home-countdown-head {
   gap: 10px;

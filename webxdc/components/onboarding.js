@@ -32,7 +32,7 @@ var TOUR_STEPS = [
   {
     icon: "settings",
     tone: "shield",
-    es: ["Ajustes, Novedades y Feedback", "Tema, idioma, novedades y feedback. Miniapp nueva con /app: cada copia guarda sus datos."],
+    es: ["Ajustes, Novedades y Feedback", "Tema, idioma, novedades y feedback. Pide la miniapp nueva con /app: cada copia guarda sus datos."],
     en: ["Settings, What's new & Feedback", "Theme, language, news and feedback. New miniapp with /app: each copy keeps its own data."],
   },
 ];

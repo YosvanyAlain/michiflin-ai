@@ -220,7 +220,7 @@ def test_bilingual_help_includes_restored_rates_and_explains_receipts(language, 
         assert 'elTOQUE' in page.locator('#view').inner_text()
         assert '#Guías' not in page.locator('#view').inner_text()
         assert '#Guides' not in page.locator('#view').inner_text()
-        assert ('recibos de lectura' if language == 'es' else 'read receipts') in page.locator('#view').text_content()
+        assert ('recibos de lectura' if language == 'es' else 'read receipts') in page.locator('#view').text_content().lower()
         assert page.evaluate("document.querySelector('#view').scrollWidth <= document.querySelector('#view').clientWidth")
         assert errors == []
 

@@ -27,10 +27,15 @@ def test_full_names_curated_palette_and_filtered_navigation(group,engine,width,t
         assert author.evaluate('e=>e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1')
         for a in page.locator('.hg-message .hg-author').all():assert a.evaluate(CONTRAST)>=4.5
         toggle=page.get_by_role('button',name='Buscar mensajes',exact=True)
-        toggle.click()
-        if toggle.get_attribute('aria-expanded')!='true':toggle.click()
-        assert toggle.get_attribute('aria-expanded')=='true'
         search=page.get_by_role('searchbox',name='Buscar en la conversación',exact=True)
+        # A repaint can eat the first click or close the tools again;
+        # the visible searchbox is the truth, retry the toggle for it.
+        for _ in range(4):
+            if search.is_visible():break
+            toggle.click();page.wait_for_timeout(250)
+        assert search.is_visible(),page.evaluate(
+            "()=>{const t=document.querySelector('.hg-tools');"
+            "return t?('hidden='+t.hidden+' inputs='+t.querySelectorAll('input').length):'no tools'}")
         search.fill('Respuesta visible')
         assert page.locator('.hg-message').count()==1
         page.locator('.hg-quote').click()

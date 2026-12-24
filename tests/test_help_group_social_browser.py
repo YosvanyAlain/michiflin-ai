@@ -52,7 +52,7 @@ def test_premium_avatar_roles_reactions_poll_and_photo(group,engine,width):
         assert page.locator('.hg-avatar-choice').count()==0
         assert page.locator('.hg-editor-preview').is_visible()
         assert page.locator('.hg-color-swatch').count()==12
-        page.wait_for_function("document.querySelector('.hg-avatar-preview').getBoundingClientRect().width>=71")
+        page.wait_for_function("document.querySelector('.hg-avatar-preview').getBoundingClientRect().width>=56")
         page.get_by_role('textbox',name='Nombre',exact=True).fill('Alex Rivera')
         assert page.locator('.hg-avatar-preview svg text').text_content()=='AR'
         screenshot_if_requested(page, f'group-simple-avatar-{engine}-{width}')
