@@ -168,6 +168,7 @@ button.chip, a.chip { min-height: 44px; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 50px;
   grid-template-areas: "screen nav" "status status" "composer composer" "controls controls";
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
   gap: 6px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
@@ -175,10 +176,10 @@ button.chip, a.chip { min-height: 44px; }
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-navigation {
   grid-area: nav; display: flex; flex-direction: column; gap: 5px;
-  align-content: start; padding: 0; background: none; border: 0;
+  align-content: start; padding: 0; background: none; border: 0; min-height: 0;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-navigation .btn {
-  min-height: 44px; width: 50px; min-width: 0; padding: 0 2px;
+  flex: 1 1 0; min-height: 36px; width: 50px; min-width: 0; padding: 0 2px;
   border-radius: 13px; font-size: 14px; overflow: hidden;
   background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1);
 }
