@@ -168,7 +168,7 @@ button.chip, a.chip { min-height: 44px; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 50px;
   grid-template-areas: "screen nav" "status nav" "composer nav" "controls nav";
-  grid-template-rows: minmax(240px, 1fr) minmax(28px, auto) auto minmax(0, auto);
+  grid-template-rows: minmax(200px, 1fr) minmax(28px, auto) auto minmax(0, auto);
   gap: 6px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
@@ -187,7 +187,7 @@ button.chip, a.chip { min-height: 44px; }
   font-size: 11px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-work-status {
-  grid-area: status; max-height: 6em; min-height: 28px;
+  grid-area: status; max-height: 6.5em; min-height: 28px;
 }
 .view[data-view="live_web"] .live-workspace.live-session .live-work-status .note {
   padding: 3px 10px; font-size: 11px; line-height: 1.25; border-radius: 12px;
@@ -265,7 +265,17 @@ button.chip, a.chip { min-height: 44px; }
 .update-notice-action { min-height: 44px; padding: 0 10px; font-size: 13px; }
 .update-notice-dismiss { width: 44px; height: 44px; }
 @media (max-height: 560px) {
+  /* Short viewport / keyboard: the side rail cannot fit six 36px targets,
+     so navigation becomes one compact row under the controls. */
   .view[data-view="live_web"] .live-workspace.live-session {
-    grid-template-rows: minmax(120px, 1fr) minmax(28px, auto) auto minmax(0, auto);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "screen" "status" "composer" "controls" "nav";
+    grid-template-rows: minmax(80px, 1fr) minmax(28px, auto) auto minmax(0, auto) auto;
+  }
+  .view[data-view="live_web"] .live-workspace.live-session .live-navigation {
+    flex-direction: row;
+  }
+  .view[data-view="live_web"] .live-workspace.live-session .live-navigation .btn {
+    width: auto; min-height: 36px;
   }
 }
