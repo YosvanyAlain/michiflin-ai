@@ -1,9 +1,9 @@
 {
-  "name": "deployed-20261222-audit",
+  "name": "deployed-20261223-fases-medias",
   "source_revision": "e50fca5137631aa086078cbcffa058014889f4db",
-  "purpose": "2026-12-22 owner-authorized audit deployment: agent.py refreshed to the audited code (secret-looking text withheld from no-AI search); local_ai.py unchanged from the deployed freeze. Historical acceptance and maintenance profiles preserved; no new model, activation, inference profile or API quota change beyond the audited per-attempt charging.",
+  "purpose": "2026-12-23 owner-authorized medium-fixes deployment: agent.py refreshed for natural greeting/feedback/library intents; local_ai.py unchanged. No new model, activation, inference profile or API quota change.",
   "files": {
     "michiflin/local_ai.py": "6ae1eb01e56a6a0b79ddccbd0ec2b11231a3341a624d420fccd46a9e731a9db1",
-    "michiflin/agent.py": "6f49b56287eb215fdd0e605d563df974df3abc04655d302948eab81ddc8f0705"
+    "michiflin/agent.py": "19c7d3b6e739e480b5414ebc29de9493395a72c8c7680d5cc73f4283084b8c39"
   }
 }

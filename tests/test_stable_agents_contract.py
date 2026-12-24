@@ -16,7 +16,7 @@ PROFILE = json.loads((ROOT / 'docs/stable-agents-profile.json').read_text())
 MAINTENANCE = json.loads((ROOT / 'docs/stable-maintenance-profile.json').read_text())
 
 DEPLOYED_RAW = (ROOT / 'docs/deployed-agents-profile.json').read_bytes()
-DEPLOYED_PIN = 'c7747e7db847a93e809eb04b9c761b5c70feda9b0360e62af6aeca78992af354'
+DEPLOYED_PIN = 'e79121f27ee5bcf1ef22bed0959c7e6fd270550b748ef6553f77b260b2f7ac54'
 DEPLOYED = json.loads(DEPLOYED_RAW)
 
 
