@@ -2376,7 +2376,7 @@ function updateNoticeBanner() {
       !current && data.available ? h("button", { class: "btn primary small update-notice-action", type: "button",
           onclick: () => confirmBox(t("reinstall_title"), t("reinstall_body"), t("reinstall_go")).then(yes => {
             if (yes) bridge.call("reinstall").then(() => toast(t("reinstall_sent"), "ok")).catch(e => toast(e.message, "bad"));
-          }) }, t("reinstall")) : null,
+          }) }, t("update_notice_action")) : null,
       current || before ? h("button", { class: "icon-btn update-notice-dismiss", type: "button",
         "aria-label": t("close"), title: t("close"),
         onclick: () => { store.set("updateNotice.dismissed", { id: data.id, cutoff }); fill(slot); } }, icon("close")) : null));

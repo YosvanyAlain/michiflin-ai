@@ -71,7 +71,7 @@ def test_update_notice_strip_coexists_with_bell_without_duplicating():
         }""")
         strip = page.locator('.update-notice')
         strip.wait_for(state='visible')
-        assert 'dejará de conectar' in strip.inner_text()
+        assert 'Deja de conectar' in strip.inner_text()
         box = strip.bounding_box()
         assert box['height'] <= 72, box  # one compact row, no title/paragraph
         assert strip.locator('b, p').count() == 0
@@ -85,7 +85,7 @@ def test_update_notice_strip_coexists_with_bell_without_duplicating():
         page.wait_for_timeout(350)
         sheet_text = page.locator('#sheet').inner_text()
         assert 'Resultado listo' in sheet_text
-        assert 'dejará de conectar' not in sheet_text  # no duplicate in the bell
+        assert 'Deja de conectar' not in sheet_text  # no duplicate in the bell
         page.keyboard.press('Escape')
         page.wait_for_timeout(250)
         # Dismissing the strip leaves the bell count untouched.
