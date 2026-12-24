@@ -22,8 +22,12 @@ from defusedxml import ElementTree as ET
 from defusedxml.common import DefusedXmlException
 from . import book_search, net, tools
 
-SOURCES = {'gutenberg', 'openlibrary', 'archive', 'google', 'standard', 'wikisource', 'openalex', 'arxiv', 'web', 'all'}
-COMBINED_SOURCES = ('gutenberg', 'openlibrary', 'archive', 'google', 'standard', 'wikisource', 'openalex', 'arxiv')
+SOURCES = {'gutenberg', 'openlibrary', 'archive', 'google', 'standard', 'wikisource', 'openalex', 'arxiv', 'doab', 'semanticscholar', 'web', 'all'}
+# Ten catalogues with thousands to millions of records each: public-domain
+# shelves (Gutenberg, Standard Ebooks, Wikisource), the big public
+# collections (Open Library, Internet Archive, Google Books) and open-access
+# academic indexes (DOAB, Semantic Scholar, OpenAlex, arXiv).
+COMBINED_SOURCES = ('gutenberg', 'openlibrary', 'archive', 'doab', 'semanticscholar', 'google', 'standard', 'wikisource', 'openalex', 'arxiv')
 MAX_DOCUMENT = 8_000_000
 MAX_TEXT = 3_000_000
 WEB_PAGE_SIZE = 12
@@ -191,6 +195,16 @@ def _json(url: str, *, anonymous: bool = False) -> dict:
     return value
 
 
+def _json_list(url: str) -> list:
+    data, _ = _fetch(url, 3_000_000)
+    value = json.loads(data)
+    if isinstance(value, dict):  # tolerate wrapped variants of the same feed
+        value = value.get('items') or value.get('results') or []
+    if not isinstance(value, list):
+        raise BookError('catalogue_format')
+    return value
+
+
 _gutenberg_client = None
 
 
@@ -211,6 +225,35 @@ def _row(source: str, identifier: str, title: str, authors: list, url: str, **ex
     return {'id': source + ':' + str(identifier), 'source': source, 'title': str(title)[:300],
             'authors': [str(author)[:160] for author in authors[:8]], 'url': url,
             'cover_url': '', 'downloads': [], 'access': 'catalogue', **extra}
+
+
+def work_identity(book: dict) -> str:
+    """Same-work key across catalogues ('' when metadata is too thin).
+
+    The same classic arrives from Gutenberg, Archive, Open Library and
+    Standard Ebooks at once; showing it four times wasted the page. Title
+    terms keep volume numbers, so distinct volumes stay distinct."""
+    title_terms = book_search.terms(str(book.get('title') or ''))
+    authors = book.get('authors') if isinstance(book.get('authors'), list) else []
+    surname = ''
+    if authors:
+        author_terms = book_search.terms(str(authors[0]))
+        surname = author_terms[-1] if author_terms else ''
+    if len(title_terms) >= 2 or (title_terms and len(title_terms[0]) >= 5 and surname):
+        return 'work:' + ' '.join(title_terms) + '|' + surname
+    return ''
+
+
+def _clean_books(books: list) -> list:
+    """Drop internal ranking and cap descriptions: results travel by email
+    to low-quota mailboxes, so payload size is part of the design."""
+    cleaned = []
+    for book in books:
+        row = {key: value for key, value in book.items() if key != '_rank'}
+        if isinstance(row.get('description'), str):
+            row['description'] = row['description'][:700]
+        cleaned.append(row)
+    return cleaned
 
 
 def failure_code(exc: Exception) -> str:
@@ -373,15 +416,28 @@ def search(source: str, query: str, page: int = 1, language: str = '', *, refres
                 elif item.get('more') and current_page < 100:
                     next_pages[name] = current_page + 1
         books.sort(key=lambda book: -int(book.get('_rank', 0)))
-        seen, unique = set(), []
+        seen, unique = {}, []
         for book in books:
-            # Two catalogues can point to the exact same Archive edition.
-            # Deduplicate that edition, not distinct works or provider pages.
-            identity = ('archive', book['archive_id']) if book.get('archive_id') else ('row', book.get('id'))
-            if identity not in seen:
-                seen.add(identity)
-                unique.append(book)
-        result = {'books': unique, 'page': page, 'more': any(value is not None for value in next_pages.values()),
+            # Deduplicate the same Archive edition and the same work offered
+            # by several catalogues; keep the best-ranked record and merge
+            # the other copies' formats into it instead of repeating cards.
+            identities = [work_identity(book)]
+            if book.get('archive_id'):
+                identities.append('archive:' + str(book['archive_id']))
+            identities = [value for value in identities if value] or ['row:' + str(book.get('id'))]
+            kept = next((seen[value] for value in identities if value in seen), None)
+            if kept is None:
+                kept = {**book, 'downloads': list(book.get('downloads') or [])}
+                unique.append(kept)
+            else:
+                known = {(item.get('format'), item.get('url')) for item in kept['downloads']}
+                for item in book.get('downloads') or []:
+                    if (item.get('format'), item.get('url')) not in known and len(kept['downloads']) < 6:
+                        kept['downloads'].append(item)
+                        known.add((item.get('format'), item.get('url')))
+            for value in identities:
+                seen[value] = kept
+        result = {'books': _clean_books(unique), 'page': page, 'more': any(value is not None for value in next_pages.values()),
                   'source_pages': next_pages, 'unavailable': unavailable, 'source_errors': errors, 'warnings': warnings}
     else:
         if reason := _paused_reason(source):
@@ -395,7 +451,7 @@ def search(source: str, query: str, page: int = 1, language: str = '', *, refres
         books = [book for book in books if book.get('downloads')]
         books.sort(key=lambda book: -int(book.get('_rank', 0)))
         partial_page = 'metadata_incomplete' in diagnostics
-        result = {'books': books, 'page': page, 'more': bool(partial_page or (more and page < 100)),
+        result = {'books': _clean_books(books), 'page': page, 'more': bool(partial_page or (more and page < 100)),
                   'retry_page': page if partial_page else None, 'unavailable': [], 'source_errors': {},
                   'warnings': {source: sorted(set(diagnostics))} if diagnostics else {}}
     # An incomplete combined result must not keep a recovered source hidden
@@ -492,8 +548,8 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             diagnostics.append('metadata_incomplete')
         return books, page * 20 < int(data.get('numFound', data.get('num_found', 0)) or 0)
     if source == 'google':
-        data = _json('https://www.googleapis.com/books/v1/volumes?' + urlencode({'q': query or 'public domain', 'filter': 'free-ebooks', 'maxResults': 20, 'startIndex': (page - 1) * 20}))
-        for row in data.get('items', [])[:20]:
+        data = _json('https://www.googleapis.com/books/v1/volumes?' + urlencode({'q': query or 'public domain', 'filter': 'free-ebooks', 'maxResults': 40, 'startIndex': (page - 1) * 40}))
+        for row in data.get('items', [])[:40]:
             volume, access = row.get('volumeInfo', {}), row.get('accessInfo', {})
             identifier = str(row.get('id', ''))
             if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', identifier):
@@ -512,7 +568,7 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
                               'https://books.google.com/books?id=' + identifier, cover_url=cover,
                               downloads=downloads, access=str(access.get('accessViewStatus', 'catalogue')),
                               description=str(volume.get('description', ''))[:3000], _rank=rank))
-        return books, page * 20 < int(data.get('totalItems', 0))
+        return books, page * 40 < int(data.get('totalItems', 0))
     if source == 'archive':
         # Search relevant metadata, not full text with implicit ORs. The latter
         # returned CIA bulletins for "tutorial de python". Stable popularity
@@ -520,12 +576,12 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
         key_terms = book_search.primary(query) or ['literature']
         clauses = [f'(title:("{word}") OR creator:("{word}") OR subject:("{word}"))' for word in key_terms]
         expression = 'mediatype:texts AND ' + ' AND '.join(clauses)
-        params = [('q', expression), ('output', 'json'), ('rows', '20'), ('page', str(page)),
+        params = [('q', expression), ('output', 'json'), ('rows', '30'), ('page', str(page)),
                   ('sort[]', 'downloads desc'), ('sort[]', 'identifier asc'), ('fl[]', 'identifier'), ('fl[]', 'title'),
                   ('fl[]', 'creator'), ('fl[]', 'subject'), ('fl[]', 'language'), ('fl[]', 'licenseurl')]
         data = _json('https://archive.org/advancedsearch.php?' + urlencode(params))
         response = data.get('response', {})
-        for row in response.get('docs', [])[:20]:
+        for row in response.get('docs', [])[:30]:
             if not isinstance(row, dict):
                 continue
             identifier = str(row.get('identifier', ''))
@@ -552,12 +608,12 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
         resolved, timed_out = _resolve_bounded(resolve, books, max_workers=6)
         if timed_out or any(failed for _, failed in resolved):
             diagnostics.append('metadata_incomplete')
-        return [book for book, _ in resolved if book], page * 20 < int(response.get('numFound', 0) or 0)
+        return [book for book, _ in resolved if book], page * 30 < int(response.get('numFound', 0) or 0)
     if source == 'standard':
         # The old /opds/all feed redirects to a members-only feed. The public
         # website provides its own search; use it without credentials or
         # attempting to get around the feed restriction.
-        params = {'query': query, 'page': page, 'per-page': 12}
+        params = {'query': query, 'page': page, 'per-page': 24}
         html, _ = _fetch('https://standardebooks.org/ebooks?' + urlencode(params), 3_000_000)
         soup = BeautifulSoup(html, 'html.parser')
         listing = soup.select_one('ol.ebooks-list')
@@ -566,7 +622,7 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
                 return [], False
             raise BookError('catalogue_format')
         candidates = []
-        for node in listing.select(':scope > li')[:12]:
+        for node in listing.select(':scope > li')[:24]:
             path = str(node.get('about') or '')
             parts = path.split('/')
             if (len(parts) < 4 or parts[:2] != ['', 'ebooks'] or
@@ -612,18 +668,18 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
         next_link = next((link for link in nav.select('a') if link.get_text(' ', strip=True).casefold() == 'next'), None) if nav else None
         return [book for book, _ in resolved if book], bool(next_link and next_link.get('href') and next_link.get('aria-disabled') != 'true')
     if source == 'openalex':
-        flt = 'type:book,open_access.is_oa:true,has_fulltext:true'
+        flt = 'type:book|book-chapter,open_access.is_oa:true'
         if language in {'es', 'en', 'fr', 'pt'}:
             flt += f',language:{language}'
         params = {
             'search': query or 'literature',
             'filter': flt,
-            'per-page': 20,
+            'per-page': 25,
             'page': page,
             'select': 'id,title,authorships,publication_year,language,open_access,best_oa_location,primary_location,locations,abstract_inverted_index',
         }
         data = _json('https://api.openalex.org/works?' + urlencode(params))
-        for row in (data.get('results') or [])[:20]:
+        for row in (data.get('results') or [])[:25]:
             if not isinstance(row, dict):
                 continue
             oid = str(row.get('id', '')).rsplit('/', 1)[-1]
@@ -655,21 +711,21 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
                 description=desc, _rank=max(0, rank),
             ))
         total = int(((data.get('meta') or {}).get('count')) or 0)
-        return books, page * 20 < total
+        return books, page * 25 < total
     if source == 'arxiv':
         key_terms = book_search.primary(query)
         expr = ' AND '.join(f'all:{word}' for word in key_terms[:6]) if key_terms else 'all:introduction'
         params = {
             'search_query': expr,
-            'start': (page - 1) * 12,
-            'max_results': 12,
+            'start': (page - 1) * 20,
+            'max_results': 20,
             'sortBy': 'relevance',
             'sortOrder': 'descending',
         }
         raw_xml, _ = _fetch('https://export.arxiv.org/api/query?' + urlencode(params), 2_000_000)
         root = ET.fromstring(raw_xml)
         ns = {'a': 'http://www.w3.org/2005/Atom', 'o': 'http://a9.com/-/spec/opensearch/1.1/'}
-        for entry in root.findall('a:entry', ns)[:12]:
+        for entry in root.findall('a:entry', ns)[:20]:
             entry_id = str(entry.findtext('a:id', '', ns) or '').strip()
             aid = entry_id.rsplit('/abs/', 1)[-1].strip() if '/abs/' in entry_id else ''
             if not aid or not re.fullmatch(r'[A-Za-z0-9._/-]{3,60}', aid) or '..' in aid:
@@ -698,11 +754,11 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             ))
         total_node = root.findtext('o:totalResults', '0', ns)
         total = int(total_node) if str(total_node).isdigit() else 0
-        return books, page * 12 < total
+        return books, page * 20 < total
     if source == 'wikisource':
         language = 'en' if (language or locale) == 'en' else 'es'
         params = {'action': 'query', 'generator': 'search', 'gsrsearch': query or 'libro', 'gsrnamespace': 0,
-                  'gsrlimit': 12, 'gsroffset': (page - 1) * 12, 'prop': 'extracts', 'exintro': 1, 'explaintext': 1, 'format': 'json'}
+                  'gsrlimit': 20, 'gsroffset': (page - 1) * 20, 'prop': 'extracts', 'exintro': 1, 'explaintext': 1, 'format': 'json'}
         data = _json('https://' + language + '.wikisource.org/w/api.php?' + urlencode(params))
         rows = data.get('query', {}).get('pages', {})
         for row in rows.values():
@@ -710,14 +766,141 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             if type(identifier) is not int or identifier < 1:
                 continue
             title = str(row.get('title', ''))
+            if not title or '/' in title:
+                continue  # chapter subpage, not the whole work
             url = 'https://' + language + '.wikisource.org/wiki/' + quote(title.replace(' ', '_'))
             rank = book_search.relevance(query, title, extra=row.get('extract', ''))
             if rank < 0:
                 continue
+            # WS Export (Wikimedia) generates a real EPUB of the work,
+            # subpages included; an HTML reading page is not a book file.
+            epub = ('https://ws-export-app.wmcloud.org/?' + urlencode(
+                {'format': 'epub-3', 'lang': language, 'page': title.replace(' ', '_')}))
             books.append(_row(source, str(identifier), title, [], url, languages=[language],
-                downloads=[{'format': 'html', 'url': url}], access='public_reading_page', reading_scope='page',
-                description=str(row.get('extract', ''))[:3000] + '\nPágina de Wikisource; puede contener enlaces a otros capítulos.', _rank=rank))
+                downloads=[{'format': 'epub', 'url': epub}], access='open_access',
+                description=str(row.get('extract', ''))[:1500], _rank=rank))
         return books, bool(data.get('continue'))
+    if source == 'doab':
+        # DOAB indexes 100k+ peer-reviewed open-access books (many in
+        # Spanish) and exposes a keyless DSpace REST search. Metadata is
+        # CC0; a record only becomes a card with a confirmed public file.
+        params = {'query': query or 'literature', 'limit': 20,
+                  'offset': (page - 1) * 20, 'expand': 'metadata'}
+        items = _json_list('https://directory.doabooks.org/rest/search?' + urlencode(params))
+        candidates = []
+        for item in items[:20]:
+            if not isinstance(item, dict):
+                continue
+            metadata: dict[str, list[str]] = {}
+            for field in item.get('metadata') or []:
+                if isinstance(field, dict) and field.get('key') and field.get('value'):
+                    metadata.setdefault(str(field['key']), []).append(str(field['value']))
+            title = (metadata.get('dc.title') or [str(item.get('name') or '')])[0].strip()
+            handle = str(item.get('handle') or '').strip()
+            if not title or not re.fullmatch(r'[\w./-]{3,120}', handle):
+                continue
+            authors = (metadata.get('dc.contributor.author') or []) + \
+                (metadata.get('dc.contributor.editor') or [])
+            abstract = (metadata.get('dc.description.abstract') or [''])[0]
+            subjects = metadata.get('dc.subject') or []
+            rank = book_search.relevance(query, title, authors, subjects, extra=abstract)
+            if rank < 0:
+                continue
+            languages = [value.lower().split('-')[0] for value in
+                         metadata.get('dc.language.iso') or metadata.get('dc.language') or []]
+            rank += book_search.language_bonus(languages, locale)
+            year_text = (metadata.get('dc.date.issued') or [''])[0][:4]
+            downloads = []
+            for key, values in metadata.items():
+                if 'download' not in key and key not in {'dc.identifier.uri', 'oapen.identifier.uri'}:
+                    continue
+                for value in values:
+                    path = urlsplit(value).path.lower()
+                    fmt = 'pdf' if path.endswith('.pdf') else 'epub' if path.endswith('.epub') else ''
+                    if fmt and value.startswith('https://'):
+                        try:
+                            _public_url(value)
+                        except BookError:
+                            continue
+                        if value not in [d['url'] for d in downloads]:
+                            downloads.append({'format': fmt, 'url': value})
+            record = 'https://directory.doabooks.org/handle/' + quote(handle, safe='/')
+            candidates.append(_row(source, handle.replace('/', '_'), title, authors, record,
+                                   downloads=downloads[:4], access='open_access',
+                                   year=int(year_text) if year_text.isdigit() else None,
+                                   languages=languages, description=abstract[:1500],
+                                   _rank=max(0, rank)))
+
+        def resolve(book):
+            if book['downloads']:
+                return book, False
+            try:
+                html, _ = _fetch(book['url'], 3_000_000)
+                soup = BeautifulSoup(html, 'html.parser')
+                found = []
+                for link in soup.select('a[href]'):
+                    url = urljoin(book['url'], str(link.get('href') or ''))
+                    parsed = urlsplit(url)
+                    path = parsed.path.lower()
+                    fmt = 'pdf' if path.endswith('.pdf') else 'epub' if path.endswith('.epub') else ''
+                    if not fmt or parsed.scheme != 'https':
+                        continue
+                    try:
+                        _public_url(url)
+                    except BookError:
+                        continue
+                    if url not in [d['url'] for d in found]:
+                        found.append({'format': fmt, 'url': url})
+                return ({**book, 'downloads': found[:4]} if found else None), False
+            except Exception:
+                return None, True
+
+        resolved, timed_out = _resolve_bounded(resolve, candidates, max_workers=6)
+        if timed_out or any(failed for _, failed in resolved):
+            diagnostics.append('metadata_incomplete')
+        return [book for book, _ in resolved if book], len(items) >= 20
+    if source == 'semanticscholar':
+        # Semantic Scholar's keyless graph API, restricted to books and book
+        # sections with a public PDF: a huge enriched base without letting
+        # ordinary journal papers flood the library.
+        params = {'query': query or 'literature', 'offset': (page - 1) * 20, 'limit': 20,
+                  'fields': 'title,authors,year,abstract,url,openAccessPdf,publicationTypes,fieldsOfStudy,venue',
+                  'publicationTypes': 'Book,BookSection'}
+        data = _json('https://api.semanticscholar.org/graph/v1/paper/search?'
+                     + urlencode(params) + '&openAccessPdf')
+        for row in (data.get('data') or [])[:20]:
+            if not isinstance(row, dict):
+                continue
+            types = row.get('publicationTypes') or []
+            if types and not ({'Book', 'BookSection'} & set(types)):
+                continue
+            title = str(row.get('title') or '').strip()
+            pdf = row.get('openAccessPdf') if isinstance(row.get('openAccessPdf'), dict) else {}
+            pdf_url = str(pdf.get('url') or '')
+            identifier = str(row.get('paperId') or '')
+            if not title or not re.fullmatch(r'[A-Za-z0-9]{8,64}', identifier):
+                continue
+            try:
+                _public_url(pdf_url)
+            except BookError:
+                continue
+            authors = [str(a.get('name') or '').strip() for a in row.get('authors') or []
+                       if isinstance(a, dict) and str(a.get('name') or '').strip()]
+            abstract = str(row.get('abstract') or '')
+            subjects = [str(value) for value in row.get('fieldsOfStudy') or [] if value]
+            rank = book_search.relevance(query, title, authors, subjects,
+                                         extra=abstract + ' ' + str(row.get('venue') or ''))
+            if rank < 0:
+                continue
+            record = str(row.get('url') or '')
+            if not record.startswith('https://'):
+                record = 'https://www.semanticscholar.org/paper/' + identifier
+            books.append(_row(source, identifier, title, authors, record,
+                              downloads=[{'format': 'pdf', 'url': pdf_url}],
+                              access='open_access', year=row.get('year'),
+                              description=abstract[:1500], _rank=max(0, rank)))
+        total = int(data.get('total') or 0)
+        return books, page * 20 < total
     if source == 'web':
         web_language = 'en' if (language or locale) == 'en' else 'es'
         search_query = query + (' free ebook' if web_language == 'en' else ' libro gratis')

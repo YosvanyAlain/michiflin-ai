@@ -82,8 +82,21 @@ def relevance(query: str, title: object, authors: object = '', subjects: object 
     title, authors, subjects, extra = (field(value) for value in (title, authors, subjects, extra))
     essential = primary(query)
     combined = ' '.join((title, authors, subjects, extra))
-    if essential and not all(contains(combined, word) for word in essential):
-        return -1
+    matched = [word for word in essential if contains(combined, word)]
+    if len(essential) <= 2:
+        if len(matched) != len(essential):
+            return -1
+    else:
+        # A long topic ("historia contemporánea de Cuba") rarely appears
+        # word-for-word in catalogue metadata; requiring every term starved
+        # the library. Keep two thirds of the terms, with at least one in
+        # the title/author/subject fields, and penalise each missing term
+        # below so exact matches still rank first.
+        needed = -(-2 * len(essential) // 3)
+        anchored = any(contains(' '.join((title, authors, subjects)), word)
+                       for word in matched)
+        if len(matched) < needed or not anchored:
+            return -1
     words = terms(query)
     educational = {'tutorial', 'tutorials', 'guia', 'guide', 'curso', 'manual', 'learn', 'aprender', 'principiantes', 'introduction', 'introduccion'}
     teaching = ('tutorial', 'guide', 'guia', 'manual', 'curso', 'course', 'learn', 'aprender', 'programming',
@@ -99,4 +112,7 @@ def relevance(query: str, title: object, authors: object = '', subjects: object 
     for word in words:
         score += (20 if contains(title, word) else 0) + (15 if contains(authors, word) else 0)
         score += (5 if contains(subjects, word) else 0) + (1 if contains(extra, word) else 0)
+    score -= 8 * (len(essential) - len(matched))
+    if len(essential) > 1 and contains(title, ' '.join(essential)):
+        score += 15  # the exact phrase as a title beats scattered terms
     return score

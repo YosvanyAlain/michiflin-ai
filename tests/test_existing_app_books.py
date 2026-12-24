@@ -44,13 +44,13 @@ def test_legacy_combined_page_click_retries_failed_source_without_skipping(monke
     monkeypatch.setattr(books, '_search', fake)
     first = book_legacy.search(scope, 'all', 'fixture', 1)
     assert first['more'] and 'Google Books' in ' '.join(first['unavailable'])
-    assert ('wikisource', 1) not in calls  # its HTML cannot be labelled honestly by the old UI
+    assert ('wikisource', 1) in calls  # Wikisource now exports real EPUB
     second = book_legacy.search(scope, 'all', 'fixture', 2)
     assert calls.count(('google', 1)) == 2 and ('gutenberg', 2) in calls
     assert any(row['id'] == 'google:1' for row in second['books'])
     third = book_legacy.search(scope, 'all', 'fixture', 3)
     assert [row['id'] for row in third['books']] == ['google:2'] and not third['more']
-    expected_total = (len(books.COMBINED_SOURCES) - 1) * 2  # excludes wikisource (HTML)
+    expected_total = len(books.COMBINED_SOURCES) * 2
     assert len({row['id'] for result in (first, second, third) for row in result['books']}) == expected_total
 
 
@@ -124,8 +124,8 @@ def test_legacy_hides_unverified_links_and_html_instead_of_calling_them_complete
     monkeypatch.setattr(books, '_search', lambda *_args: ([allowed, unverified, html, auto], False))
     result = book_legacy.search('1' * 64, 'web', 'fixture', 1)
     assert [row['id'] for row in result['books']] == ['web:verified']
-    blocked = book_legacy.search('1' * 64, 'wikisource', 'fixture', 1)
-    assert not blocked['books'] and 'formato verificable' in blocked['unavailable'][0]
+    wikisource = book_legacy.search('1' * 64, 'wikisource', 'fixture', 1)
+    assert [row['id'] for row in wikisource['books']] == ['web:verified']
 
 
 
@@ -176,7 +176,7 @@ def test_slow_combined_source_does_not_block_others_or_launch_an_automatic_retry
         assert time.monotonic() - begin < 1.5 and started.is_set()
         assert first['more'] and first['source_pages']['google'] == 1
         assert first['source_errors']['google'] == 'network_timeout'
-        assert {book['source'] for book in first['books']} == {'gutenberg', 'openlibrary', 'archive', 'standard', 'openalex', 'arxiv'}
+        assert {book['source'] for book in first['books']} == {'gutenberg', 'openlibrary', 'archive', 'doab', 'semanticscholar', 'standard', 'openalex', 'arxiv', 'wikisource'}
         second = book_legacy.search(scope, 'all', 'slow-fixture', 2)
         assert second['more'] and not second['books']
         assert calls.count(('google', 1)) == 1  # the new click joins the already-started request

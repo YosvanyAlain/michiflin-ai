@@ -192,6 +192,13 @@ window.BookShelf = (() => {
       h("span", { class: "book-cover-rule" }),
       meta ? h("span", { class: "book-cover-meta" }, meta) : null);
   }
+  const SOURCE_LABELS = {
+    gutenberg: "Gutenberg", openlibrary: "Open Library", archive: "Archive",
+    doab: "DOAB", semanticscholar: "Semantic Scholar", google: "Google Books",
+    standard: "Standard Ebooks", wikisource: "Wikisource",
+    openalex: "OpenAlex", arxiv: "arXiv", web: "Web",
+  };
+  const sourceLabel = (source) => SOURCE_LABELS[source] || source || "";
   function mount(main) {
     const es = lang() !== "en",
       say = (a, b) => (es ? a : b);
@@ -215,6 +222,8 @@ window.BookShelf = (() => {
         ["gutenberg", "Project Gutenberg"],
         ["openlibrary", "Open Library"],
         ["archive", "Internet Archive"],
+        ["doab", "DOAB"],
+        ["semanticscholar", "Semantic Scholar"],
         ["openalex", "OpenAlex"],
         ["arxiv", "arXiv"],
         ["standard", "Standard Ebooks"],
@@ -360,7 +369,7 @@ window.BookShelf = (() => {
               h(
                 "p",
                 { class: "muted small" },
-                [book.source, book.year].filter(Boolean).join(" · "),
+                [sourceLabel(book.source), book.year].filter(Boolean).join(" · "),
               ),
             ]),
         },
@@ -372,7 +381,7 @@ window.BookShelf = (() => {
         h(
           "article",
           { class: "card book-card" },
-          coverArt(book, [book.source, book.year].filter(Boolean).join(" · ")),
+          coverArt(book, [sourceLabel(book.source), book.year].filter(Boolean).join(" · ")),
           h(
             "div",
             { class: "book-card-info" },

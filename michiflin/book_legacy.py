@@ -48,7 +48,8 @@ def _session_key(scope: str, source: str, query: str, language: str, locale: str
 def _notice(source: str, code: str, locale: str) -> str:
     names = {'gutenberg': 'Project Gutenberg', 'openlibrary': 'Open Library', 'archive': 'Internet Archive',
              'google': 'Google Books', 'standard': 'Standard Ebooks', 'wikisource': 'Wikisource',
-             'openalex': 'OpenAlex', 'arxiv': 'arXiv',
+             'openalex': 'OpenAlex', 'arxiv': 'arXiv', 'doab': 'DOAB',
+             'semanticscholar': 'Semantic Scholar',
              'web': 'Búsqueda web' if locale == 'es' else 'Web search'}
     reasons = {
         'source_rate_limited': ('límite temporal; espera antes de reintentar', 'temporary rate limit; wait before retrying'),
@@ -115,19 +116,16 @@ def search(scope: str, source: str, query: str, page: int = 1, language: str = '
         with session.lock:
             if page == 1:
                 session.last_page, session.next_page, session.seen = 0, 1, set()
-                # Wikisource returns HTML pages only; the old UI cannot label
-                # them honestly as partial or save them as complete books.
-                session.source_pages = {name: None if name == 'wikisource' else 1 for name in books.COMBINED_SOURCES}
+                # Wikisource now delivers a real EPUB (WS Export), so it
+                # joins the combined search like every other catalogue.
+                session.source_pages = {name: 1 for name in books.COMBINED_SOURCES}
                 session.last_result = None
             elif page == session.last_page and session.last_result is not None:
                 return copy.deepcopy(session.last_result)  # idempotent duplicate request
             elif page != session.last_page + 1:
                 return _restart(locale)  # never guess over a cached/skipped page
 
-            if source == 'wikisource':
-                raw = {'books': [], 'page': page, 'more': False, 'unavailable': [source],
-                       'source_errors': {source: 'unsupported'}, 'warnings': {}}
-            elif source == 'all':
+            if source == 'all':
                 raw = books.search('all', query, min(page, 100), language, refresh=page == 1,
                                    locale=locale, source_pages=session.source_pages)
                 session.source_pages = raw['source_pages']
@@ -169,6 +167,9 @@ def search(scope: str, source: str, query: str, page: int = 1, language: str = '
                 identities = ['row:' + book['id']]
                 if isinstance(book.get('archive_id'), str) and book['archive_id']:
                     identities.append('archive:' + book['archive_id'])
+                work = books.work_identity(book)
+                if work:
+                    identities.append(work)
                 tokens = {hashlib.sha256(value.encode()).digest() for value in identities}
                 if session.seen & tokens:
                     continue
@@ -183,7 +184,7 @@ def search(scope: str, source: str, query: str, page: int = 1, language: str = '
             for name, codes in raw.get('warnings', {}).items():
                 for code in codes:
                     notices.append(_notice(name, code, locale))
-            if source not in {'all', 'wikisource'} and raw.get('books') and not display and not session.seen:
+            if source != 'all' and raw.get('books') and not display and not session.seen:
                 notices.append(_notice(source, 'unsupported', locale))
             if limit:
                 notices.append('Límite de resultados alcanzado; concreta la búsqueda.' if locale == 'es'
