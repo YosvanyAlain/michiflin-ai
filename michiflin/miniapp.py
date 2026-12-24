@@ -1212,6 +1212,11 @@ def _status_allowed(instance_id: int) -> bool:
 
 def _send_status(instance_id: int, payload: Any, notify: dict[str, str] | None = None,
                  *, private_check: Any = None) -> bool:
+    # Stamp bot-originated updates so the client can tell a fresh answer
+    # from queued mail delivered on reopen (home banner state). Older
+    # clients ignore the extra field.
+    if isinstance(payload, dict) and payload.get("t") in {"res", "chunk", "ack", "push"}:
+        payload = {**payload, "at": int(time.time())}
     current_binding = _apps().get(str(instance_id))
     if isinstance(current_binding, dict) and current_binding.get("superseded_by"):
         return False
@@ -2196,6 +2201,8 @@ def op_hello(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         instance_id = 0
     if instance_id:
         announce_optional_update(instance_id)
+        announce_update_cutover(instance_id)
+    entry = _apps().get(str(instance_id)) if instance_id else None
     sender = chat.sender()
     primary_owner = bool(config.OWNER_ADDRESS and sender.strip().casefold() == config.OWNER_ADDRESS.strip().casefold())
     return {"version": __version__, "release": config.MINIAPP_RELEASE, "build": app_build()[:10],
@@ -2203,7 +2210,7 @@ def op_hello(chat_id: int, args: dict[str, Any], locale: str) -> Any:
             "primary_owner": primary_owner, "models": models_view(), "health": health_view(),
             "ui_guidance_dismissed": op_guidance(chat_id, {}, locale)["dismissed"],
             "settings": settings_view(locale), "jobs": jobs_view(chat_id, locale), "quota": usage.quota_view(chat.sender()),
-            "maintenance_notice": maintenance.get(), "rates_summary": tools.saved_rates_snapshot(), "weather_home": weather,
+            "maintenance_notice": maintenance.get(), "update_notice": update_notice_view(entry if isinstance(entry, dict) else None), "rates_summary": tools.saved_rates_snapshot(), "weather_home": weather,
             "rates_derived_allowed": config.ELTOQUE_DERIVED_CALCULATIONS,
             "delivery": delivery.capabilities(), "modes": {}, "feedback_summary": op_feedback(chat_id, {"do": "summary"}, locale)}
 
@@ -3409,8 +3416,205 @@ def op_feedback(chat_id: int, args: dict[str, Any], locale: str) -> Any:
     return result
 
 
+_UPDATE_TARGET_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\Z")
+
+
+def update_notice_view(entry: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Pre-cutover warning carried in the hello response (and push).
+
+    Configured with MINIAPP_UPDATE_TARGET_RELEASE + MINIAPP_UPDATE_CUTOFF
+    (Unix seconds). Newer clients render it as a dismissible home banner
+    until the cutoff; older clients ignore the field and are reached by the
+    push/chat degradation in announce_update_cutover /
+    deliver_update_notice_broadcast. ``available`` means /app already
+    delivers the target build; before that, /app is the action to take at
+    the cutoff. ``current_instance`` lets the new copy explain that older
+    copies stop connecting instead of warning about itself.
+    """
+    target = str(config.MINIAPP_UPDATE_TARGET_RELEASE or "").strip()
+    try:
+        cutoff = int(config.MINIAPP_UPDATE_CUTOFF or 0)
+    except (TypeError, ValueError):
+        cutoff = 0
+    if not _UPDATE_TARGET_RE.fullmatch(target) or cutoff <= 0:
+        return None
+    return {"id": target, "target_release": target, "cutoff": cutoff, "action": "/app",
+            "available": target == str(config.MINIAPP_RELEASE or "").strip(),
+            "current_instance": bool(isinstance(entry, dict) and entry.get("build") == app_build()),
+            "phase": "before" if time.time() < cutoff else "after"}
+
+
+def _update_notice_text(locale: str, view: dict[str, Any]) -> str:
+    when = datetime.fromtimestamp(view["cutoff"], config.LOCAL_ZONE).strftime("%d/%m/%Y %H:%M")
+    zone = config.TIMEZONE_NAME
+    if locale == "en":
+        action = ("Type /app in this private chat to install the new one"
+                  if view["available"] else "Type /app in this private chat from that date to install the new one")
+        return (f"Michiflin update: on {when} ({zone}) older miniapp copies will stop connecting. "
+                f"{action}; local data stays in each copy and is not moved automatically.")
+    action = ("Escribe /app en este chat privado para instalar la nueva"
+              if view["available"] else "Escribe /app en este chat privado a partir de esa fecha para instalar la nueva")
+    return (f"Actualización de Michiflin: el {when} ({zone}) las copias anteriores de la miniapp "
+            f"dejarán de conectar. {action}; los datos locales se conservan en cada copia "
+            "y no se trasladan automáticamente.")
+
+
+def _reserve_update_chat(target: str, address: str) -> bool:
+    """Durable once-per-release-per-user reservation for the chat fallback.
+
+    Reserved before sending, like the retired-instance notice: a crash or a
+    failed handoff after reservation does not retry and cannot spam.
+    """
+    key = hashlib.sha256(address.strip().casefold().encode()).hexdigest()[:16]
+    with state.lock:
+        records = state.data.setdefault("miniapp_update_notices", {})
+        if not isinstance(records, dict):
+            records = state.data["miniapp_update_notices"] = {}
+        sent = records.setdefault(target, {})
+        if not isinstance(sent, dict) or key in sent:
+            return False
+        sent[key] = time.time()
+        while len(records) > 4:  # keep only the newest target releases
+            records.pop(next(iter(records)))
+        try:
+            state.save()
+        except (OSError, ValueError, TypeError):
+            sent.pop(key, None)
+            return False
+    return True
+
+
+def _eligible_update_entry(entry: Any) -> bool:
+    if not isinstance(entry, dict) or entry.get("superseded_by"):
+        return False
+    epoch = entry.get("epoch")
+    if epoch and epoch != config.BOT_EPOCH:
+        return False
+    address = str(entry.get("addr") or "").strip().casefold()
+    return bool(address and access.bound_allowed(entry) and admin.is_allowed(address)
+                and _verified_binding(entry))
+
+
+def _push_update_notice(instance_id: int, entry: dict[str, Any], view: dict[str, Any]) -> bool:
+    """One in-app warning per instance and target release.
+
+    Current builds get the structured push the banner renders; older builds
+    only understand the generic notice push, so they get the same text the
+    chat fallback carries. A retired build may refuse the status update
+    entirely (MINIAPP_CURRENT_ONLY) — the chat message is then the path.
+    """
+    if entry.get("update_cutover_notice") == view["id"] or not _status_allowed(instance_id):
+        return False
+    if view["current_instance"]:
+        payload = {"t": "push", "kind": "update_notice", "data": view}
+    else:
+        payload = {"t": "push", "kind": "notice", "data": {"kind": "warn",
+                   "es": _update_notice_text("es", view), "en": _update_notice_text("en", view)}}
+    if not _send_status(instance_id, payload):
+        return False
+    with state.lock:
+        entry["update_cutover_notice"] = view["id"]
+        state._save_soon()
+    return True
+
+
+def _chat_update_notice(chat_id: int, address: str, locale: str, view: dict[str, Any]) -> bool:
+    if not chat_id or not _reserve_update_chat(view["id"], address):
+        return False
+    try:
+        return bool(chat.text(chat_id, _update_notice_text(locale, view)))
+    except Exception as exc:
+        log.warning("update notice chat failed: %s", exc.__class__.__name__)
+        return False
+
+
+def announce_update_cutover(instance_id: int) -> None:
+    """Warn an older instance that just said hello, before its cutoff.
+
+    In-app push first (generic notice on old clients), plus exactly one
+    chat message per user and target release in case the old copy cannot
+    show it or is never opened again. Current instances need neither: the
+    hello response carries the banner data.
+    """
+    with _update_notice_lock:
+        entry = _apps().get(str(instance_id))
+        view = update_notice_view(entry if isinstance(entry, dict) else None)
+        if view is None or view["current_instance"] or not _eligible_update_entry(entry):
+            return
+        _push_update_notice(instance_id, entry, view)
+        try:
+            chat_id = int(entry.get("chat") or 0)
+        except (TypeError, ValueError):
+            chat_id = 0
+        locale = "en" if str(entry.get("locale") or "").strip().lower() == "en" else "es"
+        _chat_update_notice(chat_id, str(entry.get("addr") or ""), locale, view)
+
+
+def deliver_update_notice_broadcast(wait: float = 600, step: float = 10) -> bool:
+    """Pre-cutover warning to every authorized user who has a miniapp.
+
+    Runs at startup while the cutoff is still ahead: users on the current
+    build get the structured push for the banner; users with only older
+    copies get an in-app notice attempt plus one chat message per release
+    (the reliable path when the old copy is already retired or never
+    opened). After the cutoff this stays silent — the retired-instance
+    notice and the update broadcast own that phase.
+    """
+    view = update_notice_view()
+    if view is None or view["phase"] != "before":
+        return False
+    if config.MAINTENANCE_MODE or state.maintenance_active():
+        return False
+    deadline = time.time() + wait
+    while not chat.ready():
+        if time.time() >= deadline:
+            return False
+        time.sleep(step)
+    with _update_notice_lock:
+        users: dict[str, dict[str, Any]] = {}
+        with state.lock:
+            entries = [(key, dict(entry)) for key, entry in _apps().items()
+                       if isinstance(entry, dict) and str(key).isdigit()]
+        for key, entry in entries:
+            if not _eligible_update_entry(entry):
+                continue
+            address = str(entry.get("addr") or "").strip().casefold()
+            current = entry.get("build") == app_build()
+            user = users.setdefault(address, {"chat": 0, "locale": "es", "current": None, "old": None})
+            slot = "current" if current else "old"
+            if user[slot] is None or int(key) > user[slot][0]:
+                user[slot] = (int(key), entry)
+            try:
+                user["chat"] = int(entry.get("chat") or 0) or user["chat"]
+            except (TypeError, ValueError):
+                pass
+            if str(entry.get("locale") or "").strip().lower() == "en":
+                user["locale"] = "en"
+        sent = 0
+        for address, user in users.items():
+            if user["current"] is not None:
+                instance_id, entry = user["current"]
+                live = _apps().get(str(instance_id))
+                if isinstance(live, dict) and _push_update_notice(
+                        instance_id, live, update_notice_view(live) or view):
+                    sent += 1
+                continue
+            if user["old"] is not None:
+                instance_id, _entry = user["old"]
+                live = _apps().get(str(instance_id))
+                if isinstance(live, dict):
+                    _push_update_notice(instance_id, live, update_notice_view(live) or view)
+            if _chat_update_notice(user["chat"], address, user["locale"], view):
+                sent += 1
+        if sent:
+            log.info("miniapp update notice sent to %s users for %s", sent, view["id"])
+        return sent > 0
+
+
 def announce_optional_update(instance_id: int) -> None:
     """Notify the existing instance only; never send a replacement miniapp."""
+    if update_notice_view() is not None:
+        return  # the dated cutover warning owns this release
     with _update_notice_lock:
         with state.lock:
             entry = _apps().get(str(instance_id))

@@ -977,7 +977,9 @@ const bridge = {
   watchers: new Set(),
   // In-memory only: end-to-end observations for this opening, never content.
   timings: { sync: null, request: null },
+  bootedAt: Date.now(),
   lastSentAt: 0,
+  lastRecvAt: 0,
   pending() {
     const pending = store.get("pending", {});
     const limit = Date.now() - STALE_MS;
@@ -1224,15 +1226,27 @@ const bridge = {
     }
     const payload = update.payload;
     if (!payload || typeof payload !== "object") return;
+    if (!replay) this.noteContact(payload);
     if (payload.t === "res") this.settle(payload, true);
     else if (payload.t === "chunk") this.piece(payload, update.serial);
     else if (payload.t === "ack") this.acked(payload.re);
     else if (payload.t === "push" && !replay && typeof payload.kind === "string" && Object.prototype.hasOwnProperty.call(this.pushes, payload.kind)) this.pushes[payload.kind](payload.data);
   },
+  // Proof of life: the server stamps updates with `at`, so queued mail
+  // keeps its age and replays never count. Unstamped servers only prove
+  // life by answering a request sent in this opening (settle/acked).
+  noteContact(payload) {
+    if (!["res", "chunk", "ack", "push"].includes(payload.t)) return;
+    const at = Number(payload.at);
+    if (!Number.isFinite(at) || at <= 0) return;
+    const stamped = Math.min(Date.now(), at * 1000);
+    if (stamped > this.lastRecvAt) this.lastRecvAt = stamped;
+  },
   acked(id) {
     const pending = this.pending();
     if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(pending, id)) return;
     if (!pending[id].ack) pending[id].ack = Date.now();
+    if (Number(pending[id].sent) >= this.bootedAt) this.lastRecvAt = Date.now();
     this.save(pending);
     this.changed();
   },
@@ -1304,7 +1318,8 @@ const bridge = {
     // Refresh the session but never repeat the uncertain work automatically.
     if (answer.code === "session_changed" && typeof hello === "function") setTimeout(() => hello(true), 0);
     if (data && typeof data === "object" && !Array.isArray(data) && "quota" in data && typeof onQuota === "function") onQuota(data.quota);
-    if (answer.ok) this.lastRecvAt = Date.now();
+    // Any answer to a request sent in this opening proves the bot is there.
+    if (received && meta && Number(meta.sent) >= this.bootedAt) this.lastRecvAt = Date.now();
     // A throwing view handler must not swallow the answer for the waiter.
     // In this opening the handler gets the full in-memory context; after a
     // reopen only the scrubbed persisted context exists.
@@ -1320,18 +1335,21 @@ const bridge = {
     }
     this.changed();
   },
-  // Freshness of the chat channel for the UI (not a network ping).
-  linkState() {
+  // Evidence only: online = contact within ONLINE_MS (or acked job in its
+  // expected silence); connecting = fresh unanswered probe; maintenance =
+  // server pause with fresh contact; else offline, never a cached claim.
+  linkState(maintenance = false) {
+    const ONLINE_MS = 5 * 60 * 1000, CONNECTING_MS = 60 * 1000;
     const nowMs = Date.now();
-    const pending = Object.keys(this.pending() || {}).length;
-    if (pending) return { code: "waiting", age: 0 };
-    if (!this.lastRecvAt && !this.lastSentAt) return { code: "unknown", age: 0 };
-    const anchor = this.lastRecvAt || this.lastSentAt || 0;
-    const age = nowMs - anchor;
-    if (this.lastRecvAt && age < 15 * 60 * 1000) return { code: "ok", age };
-    if (this.lastSentAt && nowMs - this.lastSentAt < 2 * 60 * 1000) return { code: "waiting", age };
-    if (age > 30 * 60 * 1000) return { code: "stale", age };
-    return { code: "idle", age };
+    const age = this.lastRecvAt ? Math.max(0, nowMs - this.lastRecvAt) : null;
+    const entries = Object.values(this.pending() || {});
+    const working = entries.some((meta) => meta && meta.ack && nowMs - Number(meta.ack) < ackWaitMs(meta));
+    if (working || (age !== null && age <= ONLINE_MS))
+      return { code: maintenance ? "maintenance" : "online", age };
+    const probe = Math.max(0, ...entries.filter(m => m && !m.ack).map(m => Number(m.sent) || 0));
+    if ((!this.lastRecvAt && !this.lastSentAt) || (probe > this.lastRecvAt && nowMs - probe <= CONNECTING_MS))
+      return { code: "connecting", age };
+    return { code: "offline", age };
   },
   changed() {
     this.watchers.forEach((watch) => watch());

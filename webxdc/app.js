@@ -13,7 +13,7 @@ const searchEngine = (value) => ENGINES.includes(value) ? value : "web";
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 
-const cache = Object.assign({ version: "", admin: false, models: null, health: null, settings: null, jobs: [], maintenance_notice: null, lang: "", at: 0 }, store.get("cache", {}));
+const cache = Object.assign({ version: "", admin: false, models: null, health: null, settings: null, jobs: [], maintenance_notice: null, update_notice: null, lang: "", at: 0 }, store.get("cache", {}));
 // Cached jobs are hints, not an authoritative queue; validate before chrome()
 // uses them. Keep the original stored record until a real snapshot replaces it.
 cache.jobs = Array.isArray(cache.jobs) ? cache.jobs.filter(job => job && typeof job === "object" && typeof job.status === "string") : [];
@@ -1543,7 +1543,7 @@ async function sync(force, quiet = false) {
     Object.assign(cache, { version: data.version, admin: data.admin,
       primary_owner: typeof data.primary_owner === "boolean" ? data.primary_owner : undefined,
       models: data.models, health: data.health, settings: data.settings, delivery: data.delivery || {},
-      maintenance_notice: data.maintenance_notice || null, modes: data.modes || null, lang: lang(), at: now() });
+      maintenance_notice: data.maintenance_notice || null, update_notice: data.update_notice || null, modes: data.modes || null, lang: lang(), at: now() });
     saveCache();
     rateDerivedApproved = data.rates_derived_allowed === true;
     if (data.rates_summary && data.rates_summary.rates) {
@@ -1589,6 +1589,8 @@ bridge.pushes.maintenance = (data) => {
   bus.emit("maintenance");
   if (data && data.active) notice(lang() === "en" ? data.en : data.es, "warn");
 };
+
+bridge.pushes.update_notice = (data) => { cache.update_notice = data || null; saveCache(); bus.emit("update_notice"); };
 
 bridge.pushes.job = upsertJob;
 
@@ -1637,10 +1639,10 @@ function tiles(extra = [], omit = []) {
 
 function homeCountdownBanner() {
   const active = cache.jobs.filter(job => !["done", "failed", "cancelled"].includes(job.status)).length;
-  const avatarWrap = h("span", { class: "home-avatar-wrap", "data-bot-status": "unknown" },
+  const avatarWrap = h("span", { class: "home-avatar-wrap", "data-bot-status": "connecting" },
     h("img", { class: "home-avatar", src: "avatar.png", alt: "Michiflin AI", width: "48", height: "48", decoding: "async" }),
     h("i", { class: "home-avatar-dot", "aria-hidden": "true" }));
-  const status = h("span", { class: "home-bot-status", "data-bot-status": "unknown", role: "status" }, t("bot_status_unknown"));
+  const status = h("span", { class: "home-bot-status", "data-bot-status": "connecting", role: "status" }, icon("refresh"), h("span", {}, t("bot_status_connecting")));
   const root = h("div", { class: "hero home-hero activity-hero home-countdown", role: "group", "aria-label": t("home_banner_countdown") },
     h("div", { class: "home-countdown-head" },
       avatarWrap,
@@ -1660,18 +1662,18 @@ function homeCountdownBanner() {
       h("span", { class: "home-countdown-updated" }, icon("refresh"), cache.at ? [t("updated"), " ", since(cache.at)] : t("countdown_no_update"))));
   const paintStatus = () => {
     if (!status.isConnected) return;
-    const state = (typeof bridge !== "undefined" && bridge.linkState) ? bridge.linkState() : { code: "unknown" };
-    const code = state.code || "unknown";
-    const labels = {
-      waiting: t("bot_status_waiting"),
-      ok: t("bot_status_ok"),
-      idle: t("bot_status_idle"),
-      stale: t("bot_status_stale"),
-      unknown: t("bot_status_unknown"),
-    };
-    status.dataset.botStatus = code;
-    avatarWrap.dataset.botStatus = code;
-    status.textContent = labels[code] || labels.unknown;
+    const notice = cache.maintenance_notice;
+    const maintenance = !!(notice && notice.active && (!Number(notice.expires) || Number(notice.expires) > now()));
+    const state = bridge.linkState(maintenance);
+    const code = ["online", "connecting", "offline", "maintenance"].includes(state.code) ? state.code : "connecting";
+    // Offline carries the age of the last proof of life; the rest stay short.
+    const label = t("bot_status_" + code) + (code === "offline" && state.age != null
+      ? ` · ${t("bot_status_last_contact", { when: fmtDuration(state.age / 1000) })}` : "");
+    if (status.dataset.botStatus === code && status.dataset.label === label) return;
+    status.dataset.botStatus = code; status.dataset.label = label;
+    avatarWrap.dataset.botStatus = code; root.dataset.botStatus = code;
+    fill(status, icon({ online: "check", connecting: "refresh", offline: "noLink", maintenance: "settings" }[code]),
+      h("span", {}, label));
   };
   root.paintStatus = paintStatus;
   paintStatus();
@@ -1754,12 +1756,17 @@ setInterval(() => {
     if (node.textContent !== label) node.textContent = label;
   });
   document.querySelectorAll(".home-countdown").forEach(paintCountdown);
+  if (document.querySelector(".home-countdown")) refreshStaleHealthOnHome();
 }, 1000);
 
 function refreshStaleHealthOnHome() {
   const clock = healthClock();
-  if (healthObservation && clock.mono - healthObservation.end.mono > 120000 &&
-      clock.mono - lastHomeHealthRefresh > 120000 && !syncing) {
+  // Re-probe before the online window lapses (4-min cap).
+  const contactStale = typeof bridge !== "undefined" && bridge.lastRecvAt &&
+    Date.now() - bridge.lastRecvAt > 240000;
+  if (document.visibilityState !== "hidden" && !syncing &&
+      clock.mono - lastHomeHealthRefresh > 240000 &&
+      (contactStale || (healthObservation && clock.mono - healthObservation.end.mono > 120000))) {
     lastHomeHealthRefresh = clock.mono;
     hello(true, true);
   }
@@ -2349,10 +2356,38 @@ function homeCarousel() {
   return root;
 }
 
+// Pre-cutover warning; dismissal lasts until the cutoff.
+function updateNoticeBanner() {
+  const slot = h("div", { class: "update-notice-slot" });
+  const draw = () => {
+    const data = cache.update_notice, cutoff = Number(data && data.cutoff);
+    if (!data || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(data.id || "") || !(cutoff > 0)) { fill(slot); return; }
+    const before = now() < cutoff, current = data.current_instance === true;
+    const dismissed = store.get("updateNotice.dismissed", null);
+    if (dismissed && dismissed.id === data.id && Number(dismissed.cutoff) === cutoff && (current || before)) { fill(slot); return; }
+    const body = t(current ? (before ? "update_notice_current" : "update_notice_current_after")
+      : !before ? "update_notice_old_after" : data.available ? "update_notice_old" : "update_notice_old_future",
+      { when: fmtTime(cutoff) });
+    fill(slot, h("section", { class: "card update-notice", role: "status", "aria-label": t("update_notice_title") },
+      h("span", { class: "update-notice-icon" }, icon(current ? "check" : "refresh")),
+      h("div", { class: "grow" }, h("b", {}, t("update_notice_title")), h("p", {}, body),
+        !current && data.available ? h("button", { class: "btn primary small update-notice-action", type: "button",
+          onclick: () => confirmBox(t("reinstall_title"), t("reinstall_body"), t("reinstall_go")).then(yes => {
+            if (yes) bridge.call("reinstall").then(() => toast(t("reinstall_sent"), "ok")).catch(e => toast(e.message, "bad"));
+          }) }, icon("downloads"), " ", t("reinstall")) : null),
+      current || before ? h("button", { class: "icon-btn update-notice-dismiss", type: "button",
+        "aria-label": t("close"), title: t("close"),
+        onclick: () => { store.set("updateNotice.dismissed", { id: data.id, cutoff }); fill(slot); } }, icon("close")) : null));
+  };
+  bus.on("hello", draw); bus.on("update_notice", draw); draw();
+  return slot;
+}
+
 VIEWS.home = {
   title: () => "Michiflin AI",
   render(main) {
     add(main,
+      updateNoticeBanner(),
       homeCarousel(),
       h("button", { class: "card link-card home-community-compact", onclick: () => go("community") },
         icon("chatDots"), h("b", { class: "grow" }, t("community_title")), icon("next")),
@@ -4850,7 +4885,7 @@ async function wipeAllLocal() {
   latestTranslationId = ""; latestWeatherId = "";
   for (const key of Object.keys(cache)) delete cache[key];
   Object.assign(cache, { version: "", admin: false, models: null, health: null,
-    settings: null, jobs: [], maintenance_notice: null, lang: "", at: 0, quota: null });
+    settings: null, jobs: [], maintenance_notice: null, update_notice: null, lang: "", at: 0, quota: null });
   const booksDeleted = await deleteBookLibrary();
   bus.emit("notices");
   render();
@@ -5025,9 +5060,11 @@ VIEWS.health = {
     const draw = () => fill(box, ...(cache.health ? healthCards(cache.health) : [loading()]));
     const drawSummary = () => fetchView(summary, "estado", {}, (data) => {
       const liveText = (data && (data[lang()] || data.es || data.en)) || "";
-      const fallback = cache.health
-        ? `${t("bot_status_ok")} · ${cache.health.maintenance ? (lang() === "en" ? "Maintenance mode" : "Modo mantenimiento") : (lang() === "en" ? "Ready" : "Listo")}`
-        : t("bot_status_unknown");
+      // No live estado text: fall back to the same evidence-based state as
+      // the home banner, never to a cached "up to date".
+      const notice = cache.maintenance_notice;
+      const maintenance = !!(notice && notice.active && (!Number(notice.expires) || Number(notice.expires) > now()));
+      const fallback = t("bot_status_" + bridge.linkState(maintenance).code);
       fill(summary,
         h("div", { class: "card status-brief" }, h("span", { class: "mode-icon status-color" }, icon("status")),
           h("div", { class: "grow" }, h("b", {}, t("estado_title")), h("p", { role: "status" }, liveText || fallback))));

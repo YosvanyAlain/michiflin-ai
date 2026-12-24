@@ -1242,6 +1242,7 @@ def on_start(bot: Any, args: Any) -> None:
     if not maintenance.silent():
         threading.Thread(target=miniapp.deliver_owner_notice, name="owner-notice", daemon=True).start()
     threading.Thread(target=miniapp.deliver_update_broadcast, name="update-broadcast", daemon=True).start()
+    threading.Thread(target=miniapp.deliver_update_notice_broadcast, name="update-notice-broadcast", daemon=True).start()
     threading.Thread(target=miniapp.deliver_maintenance_broadcast, name="maintenance-broadcast", daemon=True).start()
     threading.Thread(target=miniapp.sweep_forever, name="app-sweep", daemon=True).start()
     log.info("Michiflin AI ready: %s providers", len(ai.providers()))

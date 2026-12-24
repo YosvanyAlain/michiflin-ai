@@ -203,6 +203,11 @@ AUTO_LEAVE_GROUPS = env("AUTO_LEAVE_GROUPS", "1").lower() in {"1", "true", "yes"
 OWNER_ALLOW_RELAY_ROTATION = env("OWNER_ALLOW_RELAY_ROTATION", "0").lower() in {"1", "true", "yes", "on"}
 # Separate package generation: revokes old miniapps without changing account/job epochs.
 MINIAPP_RELEASE = env("MINIAPP_RELEASE")
+# Pre-cutover update warning: target release label + Unix cutoff when older
+# copies stop connecting. Both must be set; empty/0 disables the warning.
+# See docs/notificaciones.md for the deploy sequence.
+MINIAPP_UPDATE_TARGET_RELEASE = env("MINIAPP_UPDATE_TARGET_RELEASE")
+MINIAPP_UPDATE_CUTOFF = env_int("MINIAPP_UPDATE_CUTOFF", 0)
 # Optional fail-closed guard for a new identity. Configure the owner's public
 # primary OpenPGP fingerprint independently before enabling it.
 BOT_VERIFIED_CONTACTS_ONLY = env("BOT_VERIFIED_CONTACTS_ONLY", "0").lower() in {"1", "true", "yes", "on"}
