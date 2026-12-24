@@ -1733,7 +1733,7 @@ button.notice { width: 100%; border: 0; background: transparent; color: inherit;
 .home-carousel { width: 100%; max-width: 740px; margin-inline: auto; }
 .home-banner-slot > :is(.hero, .rate-banner, .weather-banner) { min-height: 148px; max-height: none; padding: 14px 16px; gap: 10px; box-sizing: border-box; }
 .home-hero { grid-template-columns: minmax(0, 1fr) 52px; gap: 10px; }
-.home-countdown { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 5px;
+.home-countdown { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px;
   width: 100%; border: 0; text-align: left; font-variant-numeric: tabular-nums; transition: background .3s; }
 .home-countdown[data-urgency="normal"] { background: linear-gradient(125deg, #0a5754, #08796a 65%, #229988); }
 .home-countdown[data-urgency="soon"] { background: linear-gradient(125deg, #4a2a05, #6e4408 65%, #8a570d); }

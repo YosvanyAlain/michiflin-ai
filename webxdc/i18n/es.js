@@ -752,7 +752,7 @@ var I18N_ES = {
     auto_meta: "Elige el modelo según tu pregunta",
     image_sent_chat: "Imagen enviada al chat de DeltaChat.",
     image_delivery_unconfirmed: "No se confirmó el envío de la imagen al chat.",
-    images_chat_only: "Las imágenes generadas se envían directamente al chat de DeltaChat.",
+    images_chat_only: "Se envían al chat de Delta Chat.",
     images_hint: "Se envían al chat de Delta Chat.",
     no_quota: "Herramientas / IA local",
     models: "Modelos",

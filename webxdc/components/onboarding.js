@@ -8,14 +8,14 @@ var TOUR_STEPS = [
   {
     icon: "apps",
     tone: "info",
-    es: ["Bienvenido a Michiflin AI", "Tu asistente privado en Delta Chat. La campana muestra avisos sin leer."],
-    en: ["Welcome to Michiflin AI", "Your private assistant in Delta Chat. The bell marks unread notices."],
+    es: ["Bienvenido a Michiflin AI", "Tu asistente privado en Delta Chat; consultas al bot y a los servicios elegidos. La campana muestra avisos sin leer."],
+    en: ["Welcome to Michiflin AI", "Your private assistant in Delta Chat; requests go to the bot and selected services. The bell marks unread notices."],
   },
   {
     icon: "ai",
     tone: "ai",
-    es: ["IA y Agente autónomo", "Modelos gratuitos, cuotas en vivo y un Agente que combina herramientas."],
-    en: ["AI & Autonomous Agent", "Free models, live quotas and an Agent that combines tools."],
+    es: ["IA y Agente autónomo", "Modelos gratuitos, cuotas en vivo y un Agente que combina búsqueda, clima de tu ciudad y tasas."],
+    en: ["AI & Autonomous Agent", "Free models, live quotas and an Agent that combines search, your city weather and rates."],
   },
   {
     icon: "web",
@@ -26,14 +26,14 @@ var TOUR_STEPS = [
   {
     icon: "book",
     tone: "book",
-    es: ["Biblioteca, Grupo de Ayuda y Utilidades", "Libros libres, utilidades sin conexión y el Grupo de Ayuda."],
-    en: ["Library, Help Group & Utilities", "Open books, offline utilities and the Help Group."],
+    es: ["Biblioteca, Grupo de Ayuda y Utilidades", "Libros libres para abrir con otra aplicación, utilidades sin conexión y el Grupo de Ayuda."],
+    en: ["Library, Help Group & Utilities", "Open books for an external reader, offline utilities and the Help Group."],
   },
   {
     icon: "settings",
     tone: "shield",
-    es: ["Ajustes, Novedades y Feedback", "Tema, idioma, novedades y feedback. Cada copia guarda sus datos por separado."],
-    en: ["Settings, What's new & Feedback", "Theme, language, news and feedback. Each copy keeps its own data."],
+    es: ["Ajustes, Novedades y Feedback", "Tema, idioma, novedades y feedback. Miniapp nueva con /app: cada copia guarda sus datos."],
+    en: ["Settings, What's new & Feedback", "Theme, language, news and feedback. New miniapp with /app: each copy keeps its own data."],
   },
 ];
 

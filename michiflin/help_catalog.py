@@ -101,7 +101,7 @@ ENTRIES: tuple[Entry, ...] = (
     _e("help-nav", "start", "Ayuda y paginación", "Help and paging",
        "{cmd:help} muestra esta ayuda por secciones ({cmd:help}_N salta a una sección). {cmd:next} y {cmd:back} pasan de página en la ayuda y en cualquier lista de resultados.",
        "{cmd:help} shows this help by section ({cmd:help}_N jumps to a section). {cmd:next} and {cmd:back} turn pages in help and in any result list.",
-       commands=("help", "next", "back"), views=("help",), route="help",
+       commands=("help", "next", "back"), views=("help",),
        use={"help": (" [N]", " [N]")},
        kw="ayuda help siguiente anterior página paginación next back page"),
     _e("sync-update", "start", "Sincronización y actualización de la app", "App sync and updates",
