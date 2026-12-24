@@ -58,8 +58,14 @@ def test_full_names_curated_palette_and_filtered_navigation(group,engine,width,t
         search.click();page.keyboard.type('Respuesta visible')
         page.wait_for_function("document.querySelectorAll('.hg-message').length===1")
         page.locator('.hg-pin-target').click()
-        assert search.input_value()==''
+        # Jumping to the pinned message also closes and clears the search;
+        # input_value() on the hidden searchbox would wait forever.
+        assert not search.is_visible()
         assert page.locator('.hg-message').count()==2
+        for _ in range(4):
+            if search.is_visible():break
+            toggle.click();page.wait_for_timeout(250)
+        assert search.is_visible() and search.input_value()==''
         page.get_by_role('button',name='Mi perfil',exact=True).click()
         # Curated palette plus the member's current custom colour.
         assert page.locator('.hg-color-swatch').count()==13
