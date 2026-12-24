@@ -303,7 +303,7 @@ window.BookShelf = (() => {
       seen.add(book.id);
       const formats = h(
         "select",
-        { "aria-label": say("Formato de descarga", "Download format") },
+        { class: "input book-format", "aria-label": say("Formato de descarga", "Download format") },
         ...downloads.map((x, i) =>
           h("option", { value: String(i) }, x.format.toUpperCase()),
         ),
@@ -447,10 +447,7 @@ window.BookShelf = (() => {
         if (Array.isArray(data.unavailable) && data.unavailable.length)
           status.textContent +=
             " " +
-            say(
-              "Algunos catálogos no respondieron.",
-              "Some catalogues were unavailable.",
-            );
+            data.unavailable.join(" · ");
       } catch (error) {
         if (shelf.isConnected && ticket === revision) {
           status.textContent =
@@ -496,11 +493,11 @@ window.BookShelf = (() => {
                 h(
                   "p",
                   { class: "muted small" },
-                  (book.authors || []).join(", "),
+                  (Array.isArray(book.authors) ? book.authors : [book.authors].filter(Boolean)).join(", "),
                 ),
                 h(
                   "div",
-                  { class: "row wrap" },
+                  { class: "book-actions" },
                   h(
                     "button",
                     {
@@ -553,7 +550,7 @@ window.BookShelf = (() => {
         },
       },
       query,
-      h("div", { class: "row wrap" }, catalogue, languages),
+      h("div", { class: "book-filters" }, catalogue, languages),
       search,
     );
     fill(
