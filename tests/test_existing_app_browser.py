@@ -50,7 +50,7 @@ def test_existing_ui_paginates_without_losing_a_failed_source(monkeypatch, engin
         page.get_by_role('searchbox').fill('fixture')
         page.locator('form button[type=submit]').click()
         page.get_by_role('heading', name='gutenberg 1', exact=True).wait_for()
-        assert page.get_by_role('status').filter(has_text='Algunos catálogos').count()==1
+        assert page.get_by_role('status').filter(has_text='resultados').filter(has_text='google').count()==1
         more = page.get_by_role('button', name='Más libros', exact=True)
         more.click()
         page.get_by_role('heading', name='google 1', exact=True).wait_for()

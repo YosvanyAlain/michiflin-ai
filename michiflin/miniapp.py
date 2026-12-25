@@ -136,6 +136,9 @@ def compatible_build(entry: dict[str, Any]) -> bool:
     community = app_compat.community_v19_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
     if community and value == community:
         return True
+    prism = app_compat.prism_v20_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
+    if prism and value == prism:
+        return True
     previous = app_compat.previous_build(config.BOT_EPOCH, str(APP_DIR), APP_FILES)
     return bool(previous and value == previous)
 

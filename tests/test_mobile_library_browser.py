@@ -160,7 +160,7 @@ def test_book_grid_cards_fit_mobile_and_desktop(width, height):
             }).map(e => e.textContent.trim().slice(0, 30)),
             short: controls.filter(e => e.getBoundingClientRect().height < 44)
               .map(e => e.getAttribute('aria-label') || e.textContent.trim().slice(0, 30)),
-            status: document.querySelector('[role=status]')?.textContent || '',
+            status: [...document.querySelectorAll('#view [role=status]')].map(e => e.textContent).join(' '),
           };
         }''')
         assert audit['overflow'] is False

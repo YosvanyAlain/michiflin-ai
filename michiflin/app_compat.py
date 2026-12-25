@@ -207,3 +207,18 @@ def community_v19_build(epoch: str, app_dir: str, files: tuple[str, ...]) -> str
                           "styles/wave7.css", "views/help-catalog.js",
                           "views/help.js"},
                          "international-v19")
+
+
+def prism_v20_build(epoch: str, app_dir: str, files: tuple[str, ...]) -> str:
+    """Exact international-v20 Prism package shipped 2026-12-24.
+
+    Admitted only while MINIAPP_CURRENT_ONLY is off (the announced
+    update-notice window); closing the window retires it with the rest.
+    icon.png carries the packaged icon-compact bytes, as shipped.
+    """
+    source = Path(__file__).resolve().parent / "compat" / "prism-v20"
+    return _pinned_build(epoch, app_dir, files, source,
+                         {"books.js", "components/changelog.js", "core.js",
+                          "icon.png", "styles/prism.css",
+                          "views/help-catalog.js"},
+                         "international-v20")

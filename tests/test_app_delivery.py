@@ -324,6 +324,16 @@ def test_community_v19_admitted_only_during_update_window(app_state, monkeypatch
     assert not miniapp.compatible_build(entry)
 
 
+def test_prism_v20_admitted_only_during_update_window(app_state, monkeypatch):
+    build = app_compat.prism_v20_build(config.BOT_EPOCH, str(miniapp.APP_DIR), miniapp.APP_FILES)
+    assert build and build != miniapp.app_build()
+    entry = {"build": build, "epoch": config.BOT_EPOCH}
+    monkeypatch.setattr(config, "MINIAPP_CURRENT_ONLY", False)
+    assert miniapp.compatible_build(entry)
+    monkeypatch.setattr(config, "MINIAPP_CURRENT_ONLY", True)
+    assert not miniapp.compatible_build(entry)
+
+
 def test_removed_baseline_fails_closed_even_with_tampered_snapshot(app_state, tmp_path):
     import shutil
     old=tmp_path/'stable-v19'

@@ -1,0 +1,293 @@
+/* ==========================================================================
+   Prism redesign layer (2026-12-24) — Creator Studio finish for Michiflin.
+   Loaded after app.css + wave7.css; community.css loads lazily after this,
+   so community rules below carry view-scoped specificity.
+   Compact density (Yosvany): nothing oversized, but real air, hierarchy,
+   colour presence and consistent components. Offline, no remote assets.
+   ========================================================================== */
+
+/* ---- Tokens: rhythm + presence ------------------------------------------ */
+:root {
+  --gap: 12px;
+  --pad: 15px;
+  --r-lg: 18px;
+  --r-md: 14px;
+  --hero: linear-gradient(135deg, #053f3a 0%, #07796a 52%, #087d6c 78%, #0d5f63 100%);
+  --glow-a: rgba(20, 184, 166, .16);
+  --glow-b: rgba(124, 77, 255, .10);
+}
+:root[data-theme="dark"] {
+  --hero: linear-gradient(135deg, #04332f 0%, #065f54 55%, #0a7263 100%);
+  --glow-a: rgba(45, 212, 191, .12);
+  --glow-b: rgba(167, 139, 250, .10);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --hero: linear-gradient(135deg, #04332f 0%, #065f54 55%, #0a7263 100%);
+    --glow-a: rgba(45, 212, 191, .12);
+    --glow-b: rgba(167, 139, 250, .10);
+  }
+}
+
+body { font-size: 15px; line-height: 1.5; letter-spacing: -.003em; }
+h2, h3, h4 { letter-spacing: -.015em; }
+small, .small { font-size: 12.5px; line-height: 1.45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+/* Ambient aurora behind content: two soft, static radial washes (cheap). */
+.view {
+  gap: 14px;
+  padding: 14px 14px 30px;
+  background:
+    radial-gradient(420px 240px at 110% -40px, var(--glow-a), transparent 65%),
+    radial-gradient(380px 220px at -20% 120px, var(--glow-b), transparent 65%);
+  background-attachment: local;
+}
+
+/* ---- Chrome: glass top bar + tab bar ------------------------------------ */
+.top {
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: saturate(1.5) blur(14px);
+  -webkit-backdrop-filter: saturate(1.5) blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+.top h1 { font-size: 17.5px; font-weight: 720; letter-spacing: -.02em; }
+.tabs {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: saturate(1.5) blur(14px);
+  -webkit-backdrop-filter: saturate(1.5) blur(14px);
+  padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
+}
+.tab { font-size: 11.5px; font-weight: 650; min-height: 52px; justify-content: center; }
+.tab .ic { width: 23px; height: 23px; padding: 3px 15px; }
+.tab.on { color: var(--accent-strong); }
+.tab.on .ic { background: var(--accent-soft); }
+
+/* ---- Components ---------------------------------------------------------- */
+.card {
+  border-radius: var(--r-lg);
+  padding: var(--pad);
+  box-shadow: var(--shadow-1);
+}
+.card.list, .card.settings { padding: 2px 15px; }
+.section-title {
+  font-size: 12px; font-weight: 750; letter-spacing: .08em;
+  margin: 4px 2px 10px; color: var(--muted);
+}
+.stack { gap: 12px; }
+.list-row { padding: 11px 2px; min-height: 50px; gap: 12px; }
+.list-row b { font-size: 14.5px; font-weight: 650; letter-spacing: -.01em; }
+
+.btn { min-height: 44px; border-radius: 13px; font-size: 14px; font-weight: 650; padding: 0 15px; }
+.btn.small { min-height: 44px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
+.btn.primary {
+  background: linear-gradient(135deg, var(--accent-fill), var(--accent));
+  box-shadow: 0 4px 14px -6px var(--accent);
+}
+.btn.round { width: 44px; height: 44px; min-height: 44px; }
+.icon-btn { width: 44px; height: 44px; border-radius: 13px; }
+.icon-btn.tiny { width: 44px; height: 44px; }
+.chip { min-height: 38px; font-size: 13px; padding: 5px 12px; }
+button.chip, a.chip { min-height: 44px; }
+.tag { font-size: 11.5px; padding: 2px 8px; border-radius: 7px; font-weight: 600; }
+.badge { font-size: 11.5px; }
+
+.input { border-radius: 13px; padding: 11px 13px; background: var(--surface); border-color: var(--line-strong); }
+.card .input, .sheet-panel .input { background: var(--surface-2); border-color: var(--line); }
+.search-field {
+  border-radius: 16px; padding: 5px 5px 5px 14px;
+  border-color: var(--line-strong); box-shadow: var(--shadow-1);
+}
+.search-field .btn.primary { min-height: 44px; border-radius: 12px; }
+.segmented { border-radius: 13px; padding: 3px; }
+.segmented button { border-radius: 10px; font-size: 13.5px; min-height: 44px; }
+.segmented button.on { box-shadow: var(--shadow-1); font-weight: 700; }
+.note { border-radius: var(--r-md); padding: 10px 12px; font-size: 13px; }
+.empty { padding: 30px 14px; }
+.empty .ic.big, .empty > .ic {
+  width: 54px; height: 54px; padding: 13px; box-sizing: border-box;
+  border-radius: 18px; background: var(--accent-soft); color: var(--accent);
+  opacity: 1;
+}
+.empty p { font-size: 14px; }
+
+/* ---- Home ---------------------------------------------------------------- */
+.hero, .home-banner-slot > :is(.hero, .rate-banner, .weather-banner) {
+  border-radius: 22px;
+  box-shadow: 0 14px 34px -16px rgba(4, 60, 54, .55);
+}
+.home-hero h2 { font-size: clamp(24px, 6vw, 32px); }
+.tiles { gap: 10px; }
+.tile {
+  border-radius: 18px; padding: 13px 5px 11px; gap: 8px;
+  font-size: 13px; font-weight: 650; min-height: 92px;
+  box-shadow: var(--shadow-1);
+}
+.tile-icon {
+  width: 44px; height: 44px; border-radius: 14px;
+  background: linear-gradient(145deg,
+    color-mix(in srgb, var(--tint, var(--accent)) 22%, transparent),
+    color-mix(in srgb, var(--tint, var(--accent)) 9%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.tile-icon .ic { width: 22px; height: 22px; }
+.link-card, .space-card { gap: 13px; }
+.space-icon { width: 44px; height: 44px; border-radius: 14px; }
+
+/* ---- Agent / chat -------------------------------------------------------- */
+.messages { gap: 9px; }
+.bubble { border-radius: 19px; padding: 10px 14px; font-size: 15px; line-height: 1.52; }
+.bubble.me {
+  background: linear-gradient(135deg, var(--accent-fill), var(--accent));
+  border-bottom-right-radius: 7px;
+  box-shadow: 0 6px 16px -8px var(--accent);
+}
+.bubble.bot { border-bottom-left-radius: 7px; box-shadow: var(--shadow-1); }
+.composer { border-radius: 18px; }
+
+/* ---- Web + results ------------------------------------------------------- */
+.result { border-radius: var(--r-lg); }
+.result-main { padding: 13px 15px 6px; min-height: 44px; }
+.result-main small {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 700; color: var(--accent-strong);
+  background: var(--accent-soft); padding: 2px 9px; border-radius: 99px;
+}
+.result-main b { font-size: 16.5px; line-height: 1.32; letter-spacing: -.012em; margin: 7px 0 4px; color: var(--text); }
+.result-main p { font-size: 14px; line-height: 1.5; }
+.result-tools { padding: 2px 10px 8px; }
+.reader-head { padding: 15px 16px; }
+.page-head h2 { font-size: 22px; letter-spacing: -.02em; }
+.reader-surface { padding: 16px; }
+.results-switch { gap: 8px; }
+
+/* Live: page in the centre, compact controls on a side rail. Selectors
+   outrank the .live-session rules in app.css on purpose. */
+.view[data-view="live_web"] { padding: 8px 8px 10px; gap: 6px; }
+.view[data-view="live_web"] .live-workspace.live-session {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 50px;
+  grid-template-areas: "screen nav" "status nav" "composer nav" "controls nav";
+  grid-template-rows: minmax(200px, 1fr) minmax(28px, auto) auto minmax(0, auto);
+  gap: 6px;
+}
+.view[data-view="live_web"] .live-workspace.live-session .live-screen-box {
+  grid-area: screen; border-radius: 14px; min-height: 0; position: relative;
+}
+.view[data-view="live_web"] .live-workspace.live-session .live-navigation {
+  grid-area: nav; display: flex; flex-direction: column; gap: 5px;
+  align-content: start; padding: 0; background: none; border: 0; min-height: 0;
+}
+.view[data-view="live_web"] .live-workspace.live-session .live-navigation .btn {
+  flex: 1 1 0; min-height: 36px; width: 50px; min-width: 0; padding: 0 2px;
+  border-radius: 13px; font-size: 14px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1);
+}
+.view[data-view="live_web"] .live-workspace.live-session .live-navigation .btn:nth-child(4) {
+  font-size: 11px;
+}
+.view[data-view="live_web"] .live-workspace.live-session .live-work-status {
+  grid-area: status; max-height: 6.5em; min-height: 28px;
+}
+.view[data-view="live_web"] .live-workspace.live-session .live-work-status .note {
+  padding: 3px 10px; font-size: 11px; line-height: 1.25; border-radius: 12px;
+}
+.live-workspace > .composer, .live-workspace > form { grid-area: composer; }
+.live-extra-controls { grid-area: controls; min-height: 0; overflow-y: auto; }
+
+/* ---- Books --------------------------------------------------------------- */
+.book-shelf { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 11px; }
+.book-card { border-radius: var(--r-lg); padding: 11px; gap: 7px; }
+.book-cover { border-radius: 12px; box-shadow: var(--shadow-1); }
+.book-title { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.book-actions .btn { min-height: 44px; }
+
+/* ---- Help + changelog ---------------------------------------------------- */
+.help-list { gap: 10px; }
+.help-section { font-size: 15px; font-weight: 720; letter-spacing: -.01em; margin-top: 16px; }
+.cl-release { border-radius: var(--r-lg); }
+.cl-title { font-size: 16.5px; font-weight: 720; }
+.cl-list li { font-size: 14px; line-height: 1.5; }
+.cl-badge { font-size: 11px; }
+
+/* ---- Settings / profile / appearance ------------------------------------- */
+.setting { padding: 10px 0; gap: 12px; }
+.utility-tile, .settings-tile { border-radius: 16px; padding: 12px; gap: 5px; }
+.utility-tile b, .settings-tile b { font-size: 13.5px; }
+.utility-tile small, .settings-tile small { font-size: 11.5px; line-height: 1.35; }
+/* Colour palette: compact by default (small swatches, one glance). */
+.look-grid { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 7px; }
+.look-grid > button, .accent-row > button { border-radius: 13px; min-height: 44px; padding: 6px; gap: 5px; font-size: 12px; }
+.look-preview { height: 32px; border-radius: 8px; padding: 5px; }
+.accent-row { gap: 7px; }
+.accent-row > button { padding: 6px 11px 6px 7px; }
+
+/* ---- Community (view-scoped: community.css loads after this file) -------- */
+.view[data-view="community"] .hg-heading > b,
+.view[data-view="feedback"] .hg-heading > b { font-size: 15px; letter-spacing: -.01em; }
+.view[data-view="community"] .hg-heading > small,
+.view[data-view="feedback"] .hg-heading > small { font-size: 12px; }
+.view[data-view="community"] .fb-inbox-head b { font-size: 15.5px; }
+.view[data-view="community"] .hg-bubble,
+.view[data-view="feedback"] .hg-bubble { border-radius: 17px; font-size: 14.5px; line-height: 1.5; }
+.view[data-view="community"] .fb-card,
+.view[data-view="feedback"] .fb-card { border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
+.view[data-view="community"] .hg-compose,
+.view[data-view="feedback"] .hg-compose { border-radius: 18px; }
+.view[data-view="community"] .comm-text,
+.view[data-view="feedback"] .comm-text { font-size: 14.5px; line-height: 1.52; }
+
+/* ---- Sheets, toasts, misc ------------------------------------------------ */
+.sheet-panel { border-radius: 22px 22px 0 0; }
+.toast { border-radius: 14px; font-size: 14px; }
+.rate b { font-size: 21px; letter-spacing: -.02em; }
+.stat b { font-size: 17.5px; }
+.job-icon { border-radius: 13px; }
+.status { font-size: 12px; padding: 3px 10px; }
+.num { border-radius: 9px; font-size: 12.5px; }
+.code { border-radius: 13px; font-size: 12.5px; }
+
+/* Compact phones: keep air, drop nothing essential. */
+@media (max-width: 360px) {
+  .view { padding: 12px 11px 26px; gap: 12px; }
+  .tile { min-height: 86px; font-size: 12.5px; }
+  .tile-icon { width: 40px; height: 40px; border-radius: 12px; }
+  .view[data-view="live_web"] .live-workspace.live-session { grid-template-columns: minmax(0, 1fr) 46px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-navigation .btn { width: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view { background-attachment: scroll; }
+}
+
+/* Aviso previo de actualización: una fila compacta, sin chocar con la campana. */
+.update-notice { padding: 4px 4px 4px 10px; gap: 6px; border-radius: 14px; }
+.update-notice-text { font-size: 12.5px; line-height: 1.3; }
+.update-notice-action { min-height: 44px; padding: 0 10px; font-size: 13px; }
+.update-notice-dismiss { width: 44px; height: 44px; }
+@media (max-height: 560px) {
+  /* Short viewport / keyboard: the side rail cannot fit six 36px targets,
+     so navigation becomes one compact row under the controls. */
+  .view[data-view="live_web"] .live-workspace.live-session {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "screen" "status" "composer" "controls" "nav";
+    grid-template-rows: minmax(44px, 1fr); row-gap: 4px minmax(28px, auto) auto minmax(0, auto) minmax(36px, auto);
+  }
+  .view[data-view="live_web"] .live-workspace.live-session .live-navigation {
+    flex-direction: row;
+  }
+  .view[data-view="live_web"] .live-workspace.live-session .live-navigation {
+    min-height: 36px;
+  }
+  .view[data-view="live_web"] .live-workspace.live-session .live-navigation .btn {
+    width: auto; min-height: 36px;
+  }
+  .view[data-view="live_web"] .live-workspace.live-session .live-compose-keys .btn { min-height: 24px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-compose-text .input { min-height: 32px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-composer { gap: 4px; padding: 4px; }
+  .view[data-view="live_web"] .live-workspace.live-session .live-extra-controls > summary {
+    min-height: 28px; padding-block: 3px;
+  }
+  .view[data-view="live_web"] .live-workspace.live-session .live-work-status .note {
+    font-size: 10px; padding: 1px 8px;
+  }
+}

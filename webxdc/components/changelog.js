@@ -6,6 +6,7 @@
 /* APP_VERSION / APP_MINIAPP_* / shortMiniappVersion live in core.js. */
 
 var APP_CHANGELOG = [
+{"scope":"miniapp","version":"6.2.16","miniapp":"v21","date":"2026-12-25","audience":"public","headline":{"es":"Biblioteca corregida y pasada visual completa","en":"Library fixed and full visual pass"},"items":[{"kind":"fixed","audience":"public","es":"Biblioteca: tarjetas verticales legibles en móvil y escritorio, sin recortes.","en":"Library: readable vertical cards on mobile and desktop, no clipping."},{"kind":"improved","audience":"public","es":"Pasada visual completa de todas las vistas en móvil y escritorio, claro y oscuro.","en":"Full visual pass over every view on mobile and desktop, light and dark."}]},
 {"scope":"miniapp","version":"6.2.15","miniapp":"v20","date":"2026-12-24","audience":"public","headline":{"es":"Rediseño visual y comunidad profesional","en":"Visual redesign and professional community"},"items":[{"kind":"new","audience":"public","es":"Nuevo acabado visual en toda la miniapp: más aire, jerarquía clara, tarjetas consistentes y color con presencia, en claro y oscuro.","en":"New visual finish across the miniapp: more air, clear hierarchy, consistent cards and richer colour, in light and dark."},{"kind":"new","audience":"public","es":"Comunidad como red social: entras con tu nombre de Delta Chat, presencia, menciones, mensajes fijados y editor de perfil con vista previa.","en":"Community as a social network: join with your Delta Chat name, presence, mentions, pinned messages and a profile editor with live preview."},{"kind":"improved","audience":"public","es":"Ayuda completa desde una sola fuente, banner con el estado real del bot y aviso previo compacto de actualización.","en":"Complete help from a single source, a banner with the bot's real status and a compact update notice."},{"kind":"improved","audience":"public","es":"Libros con más fuentes y vista en cuadrícula; Web con resultados legibles y Live con la página en grande y controles compactos a un lado.","en":"Books with more sources and grid view; Web with readable results and Live with a large page view and compact side controls."},{"kind":"fixed","audience":"public","es":"La campana de notificaciones se limpia al ver la respuesta y al abrir el aviso.","en":"The notification bell clears when you see the reply and when you open the notice."}]},
 {"scope":"bot","version":"6.2.14","miniapp":"v19","date":"2026-12-23","audience":"public","headline":{"es":"Auditoría completa y correcciones","en":"Full audit and fixes"},"items":[{"kind":"fixed","audience":"public","es":"Admisión de cuentas nuevas reparada: nadie verificado se queda sin respuesta.","en":"New-account admission fixed: no verified contact is left unanswered."},{"kind":"improved","audience":"public","es":"Privacidad por rol en estado y cuotas, límites claros en la miniapp y errores de libros distinguibles y reintentables.","en":"Role-based privacy for status and quotas, clear miniapp limits and distinguishable, retryable book errors."},{"kind":"improved","audience":"public","es":"Copias de seguridad podadas y estado más ligero y rápido.","en":"Backups pruned; lighter, faster state."}]},
 {"scope":"bot","version":"6.2.14","miniapp":"v19","date":"2026-12-03","audience":"public","headline":{"es":"Mantenimiento de ayuda y navegación","en":"Help and navigation maintenance"},"items":[{"kind":"fixed","audience":"public","es":"Ayuda reorganizada con enlaces verificados, explicación actualizada del Grupo de Ayuda y de las herramientas sin conexión.","en":"Reorganized help with verified links and updated explanations of Help Group and offline tools."},{"kind":"improved","audience":"public","es":"Nombres más coherentes, recorrido accesible y controles de presentación ajustados al perfil de cada usuario.","en":"More consistent names, accessible onboarding and presentation controls matched to each user role."},{"kind":"improved","audience":"public","es":"El reinicio administrativo usa el cierre ordenado para terminar tareas y guardar el estado.","en":"Administrative restart uses orderly shutdown to finish work and save state."}]},
@@ -364,6 +365,31 @@ var APP_CHANGELOG = [
   }
 ];
 var MINIAPP_CHANGELOG = [
+  {
+    "scope": "miniapp",
+    "version": "v21",
+    "date": "2026-12-25",
+    "audience": "public",
+    "headline": {
+      "es": "Biblioteca corregida y pasada visual completa",
+      "en": "Library fixed and full visual pass"
+    },
+    "items": [
+      {
+        "kind": "fixed",
+        "audience": "public",
+        "es": "Biblioteca: tarjetas verticales legibles en móvil y escritorio, sin recortes.",
+        "en": "Library: readable vertical cards on mobile and desktop, no clipping."
+      },
+      {
+        "kind": "improved",
+        "audience": "public",
+        "es": "Pasada visual completa de todas las vistas en móvil y escritorio, claro y oscuro.",
+        "en": "Full visual pass over every view on mobile and desktop, light and dark."
+      }
+    ],
+    "bot": "6.2.16"
+  },
   {
     "scope": "miniapp",
     "version": "v19",

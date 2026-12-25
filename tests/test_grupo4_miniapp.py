@@ -226,7 +226,7 @@ def test_initial_parse_defers_unused_modules():
     # Returning users parse neither onboarding nor changelog at startup.
     assert "if (!tourPending && !changelogPending) return;" in app
     # Version constants moved to always-loaded core.
-    assert 'var APP_VERSION = "6.2.15";' in read("core.js")
+    assert 'var APP_VERSION = "6.2.16";' in read("core.js")
     assert "var APP_VERSION" not in read("components/changelog.js")
     # Initial parse budget: shell + one dictionary + the stylesheets the
     # document actually loads. community.css is deferred with its view
