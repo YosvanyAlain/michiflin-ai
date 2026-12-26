@@ -23,7 +23,7 @@ def hold_inflight(state_file: Path) -> tuple[bool, int]:
         raise ValueError("existing state is required")
     data = json.loads(state_file.read_text(encoding="utf-8"))
     if (not isinstance(data, dict) or data.get("version") != 5
-            or not isinstance(data.get("jobs"), dict) or not isinstance(data.get("flags"), dict)):
+            or not isinstance(data.get("jobs", {}), dict) or not isinstance(data.get("flags"), dict)):
         raise ValueError("invalid existing state")
     if FLAG in data["flags"]:
         marker = data["flags"][FLAG]
@@ -35,7 +35,7 @@ def hold_inflight(state_file: Path) -> tuple[bool, int]:
     if not 1_000_000_000 < boundary < 4_000_000_000:
         raise ValueError("invalid system clock")
     count = 0
-    for job in data["jobs"].values():
+    for job in data.get("jobs", {}).values():
         if not isinstance(job, dict):
             raise ValueError("invalid job metadata")
         # Do not delete old status messages or expire historical job records.
