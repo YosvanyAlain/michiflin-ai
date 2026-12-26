@@ -553,6 +553,10 @@ def _start_cursor(bot: Any, accid: int) -> None:
     """First run with the cursor: history older than a few minutes counts as handled."""
     try:
         bot.rpc.set_config(accid, "mdns_enabled", "1")
+        # A candidate prepared behind a local proxy must not carry that
+        # loopback proxy into production, where it refuses every connection.
+        bot.rpc.set_config(accid, "proxy_enabled", "0")
+        bot.rpc.set_config(accid, "proxy_url", "")
     except Exception as exc:
         log.warning("read-receipt setting postponed: %s", exc.__class__.__name__)
     if state.flag("intake_cursor_v1"):
