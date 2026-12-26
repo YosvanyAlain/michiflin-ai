@@ -238,7 +238,10 @@ class GutenbergClient:
     def sync(self) -> None:
         if self._age() < CATALOG_MAX_AGE:
             return
-        if not self._lock.acquire(timeout=1):
+        # Join an in-flight sync (startup warm-up) instead of reporting a
+        # rate limit: the feed download is the slow part, and the waiter
+        # gets the finished catalogue.
+        if not self._lock.acquire(timeout=30):
             raise AppError("source_rate_limited", retryable=True)
         try:
             if self._age() < CATALOG_MAX_AGE:

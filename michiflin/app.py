@@ -1218,6 +1218,8 @@ def on_start(bot: Any, args: Any) -> None:
     ai.build_registry()
     threading.Thread(target=_background_after_maintenance, args=(ai.discover,), name="discover", daemon=True).start()
     threading.Thread(target=_background_after_maintenance, args=(ai.health_check,), name="ai-health", daemon=True).start()
+    from . import book_library
+    threading.Thread(target=_background_after_maintenance, args=(book_library.warm_up,), name="books-warmup", daemon=True).start()
     threading.Thread(target=lambda: log.info("coder sandbox: %s", "isolated" if coder.isolation() else "off, files only"),
                      name="coder-probe", daemon=True).start()
     if browser.available():

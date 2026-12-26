@@ -43,7 +43,8 @@ def test_legacy_combined_page_click_retries_failed_source_without_skipping(monke
         return [_book(source, number)], number == 1
     monkeypatch.setattr(books, '_search', fake)
     first = book_legacy.search(scope, 'all', 'fixture', 1)
-    assert first['more'] and 'Google Books' in ' '.join(first['unavailable'])
+    assert first['more'] and first['books'] and first['unavailable'] == []  # detail stays technical
+    assert first['source_errors']['google'] == 'network_timeout'
     assert ('wikisource', 1) in calls  # Wikisource now exports real EPUB
     second = book_legacy.search(scope, 'all', 'fixture', 2)
     assert calls.count(('google', 1)) == 2 and ('gutenberg', 2) in calls
@@ -67,7 +68,8 @@ def test_legacy_partial_single_source_holds_page_and_suppresses_duplicate_cards(
     second = book_legacy.search(scope, 'archive', 'fixture', 2)
     third = book_legacy.search(scope, 'archive', 'fixture', 3)
     assert calls == [1, 1, 2]
-    assert first['more'] and 'fichas' in ' '.join(first['unavailable'])
+    assert first['more'] and first['unavailable'] == []
+    assert first['warnings']['archive'] == ['metadata_incomplete']
     assert not second['books'] and second['more']
     assert [row['id'] for row in third['books']] == ['archive:2']
 
@@ -80,6 +82,7 @@ def test_legacy_direct_source_rate_limit_keeps_page_and_never_retries_automatica
     first = book_legacy.search(scope, 'google', 'fixture', 1)
     second = book_legacy.search(scope, 'google', 'fixture', 2)
     assert first['more'] and second['more'] and 'límite temporal' in ' '.join(first['unavailable'])
+    assert 'Google Books' not in ' '.join(first['unavailable'])
     assert fetch.call_count == 1  # explicit More still respects the provider pause
 
 
@@ -273,3 +276,55 @@ def test_file_family_requires_same_directory_host_and_unambiguous_variant():
     assert not books.same_file_family('https://example.org/one/title.txt', 'https://example.org/two/title.epub')
     assert not books.same_file_family('https://example.org/title.txt', 'https://other.example/title.epub')
     assert not books.same_file_family('https://example.org/title.txt?edition=1', 'https://example.org/title.epub?edition=2')
+
+
+def test_combined_results_never_dump_technical_source_errors(monkeypatch):
+    # Regression (2026-12-26): 24 results arrived with six technical source
+    # errors appended. A good page stands on its own; detail stays in
+    # source_errors/warnings for logs and admin.
+    def fake(source, query, number, language, diagnostics, locale):
+        if source in {'gutenberg', 'doab', 'semanticscholar', 'google'}:
+            raise requests.Timeout()
+        if source in {'openlibrary', 'archive'}:
+            diagnostics.append('metadata_incomplete')
+        return [_book(source, number * 10 + index) for index in range(4)], False
+    monkeypatch.setattr(books, '_search', fake)
+    result = book_legacy.search('9' * 64, 'all', 'fixture', 1)
+    assert len(result['books']) >= 6
+    assert result['unavailable'] == []
+    assert set(result['source_errors']) == {'gutenberg', 'doab', 'semanticscholar', 'google'}
+
+
+def test_few_results_get_one_brief_notice_and_none_get_clear_error(monkeypatch):
+    def fake(source, query, number, language, diagnostics, locale):
+        if source == 'wikisource':
+            return [_book(source, 1)], False
+        raise requests.Timeout()
+    monkeypatch.setattr(books, '_search', fake)
+    few = book_legacy.search('8' * 64, 'all', 'fixture', 1)
+    assert few['unavailable'] == ['Algunas fuentes no respondieron; puedes cargar más.']
+    monkeypatch.setattr(books, '_search', mock.Mock(side_effect=requests.Timeout()))
+    none = book_legacy.search('7' * 64, 'all', 'fixture', 1)
+    assert none['books'] == [] and 'Ninguna fuente respondió' in none['unavailable'][0]
+
+
+def test_catalogue_api_retry_is_bounded_and_identifies_client(monkeypatch):
+    calls = []
+    def flaky(url, maximum=0, guard_archive=False, anonymous=False, headers=None):
+        calls.append(headers)
+        if len(calls) == 1:
+            response = requests.Response(); response.status_code = 429
+            raise requests.HTTPError(response=response)
+        return b'{"ok": true}', 'application/json'
+    monkeypatch.setattr(books, '_fetch', flaky)
+    monkeypatch.setattr(books.time, 'sleep', lambda _seconds: None)
+    assert books._json('https://example.org/api') == {'ok': True}
+    assert len(calls) == 2 and 'MichiflinAI' in calls[0]['User-Agent']
+    # A long Retry-After is honoured, not waited out or retried.
+    def limited(url, maximum=0, guard_archive=False, anonymous=False, headers=None):
+        response = requests.Response(); response.status_code = 429
+        response.headers['Retry-After'] = '600'
+        raise requests.HTTPError(response=response)
+    monkeypatch.setattr(books, '_fetch', limited)
+    with pytest.raises(requests.HTTPError):
+        books._json('https://example.org/api')

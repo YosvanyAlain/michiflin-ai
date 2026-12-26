@@ -36,7 +36,22 @@ _cache: dict[str, tuple[float, object]] = {}
 _source_pause: dict[str, float] = {}
 _source_pause_reason: dict[str, str] = {}
 _cache_lock = threading.Lock()
-_archive_gate = threading.BoundedSemaphore(6)
+_archive_gate = threading.BoundedSemaphore(4)
+# Catalogue APIs get an honest client identity, not browser navigation
+# headers: several (DOAB behind its WAF, Open Library, Archive) throttle or
+# refuse spoofed browser traffic from shared egress, and ask API clients to
+# identify themselves.
+API_HEADERS = {'User-Agent': 'MichiflinAI/6.2 (+https://github.com/YosvanyAlain/michiflin-ai)',
+               'Accept': 'application/json'}
+_warm_lock = threading.Lock()
+# Shared-egress catalogue APIs are rate-limited per IP/project; spacing
+# search starts globally (not per user) keeps bursts under their limits.
+_api_gate_lock = threading.Lock()
+_api_last_start: dict[str, float] = {}
+_API_SPACING = {'openlibrary.org': 0.4, 'archive.org': 0.4,
+                'api.semanticscholar.org': 0.4, 'www.googleapis.com': 0.4,
+                'directory.doabooks.org': 0.4}
+_warmed = False
 _gutenberg_lock = threading.Lock()
 
 # A stalled catalogue must not hold every other provider's results until the
@@ -140,7 +155,7 @@ def _public_url(url: str) -> None:
 
 
 def _fetch(url: str, maximum: int = MAX_DOCUMENT, guard_archive: bool = False,
-           anonymous: bool = False) -> tuple[bytes, str]:
+           anonymous: bool = False, headers: dict | None = None) -> tuple[bytes, str]:
     # For a reading copy, validate each redirect too. In particular, an
     # arbitrary web link may redirect to an Archive loan's OCR or EPUB file.
     # Do not let that route bypass the same public-item check as catalogue UI.
@@ -155,6 +170,8 @@ def _fetch(url: str, maximum: int = MAX_DOCUMENT, guard_archive: bool = False,
         options = {'follow_redirects': False} if guard_archive else {}
         if anonymous:
             options['anonymous'] = True
+        if headers:
+            options['headers'] = headers
         response = net.request('GET', current, stream=True, timeout=(10, 20), **options)
         try:
             target = response.headers.get('Location') if guard_archive and response.status_code in {301, 302, 303, 307, 308} else None
@@ -187,8 +204,44 @@ def _fetch(url: str, maximum: int = MAX_DOCUMENT, guard_archive: bool = False,
     raise BookError('redirects')
 
 
+def _fetch_api(url: str, *, anonymous: bool = False) -> bytes:
+    """One bounded retry for transient catalogue failures.
+
+    A 429/503 with a short or absent Retry-After and a single timeout are
+    worth one retry after a short pause; a long Retry-After is honoured by
+    the source pause instead of being waited out inside the search.
+    """
+    host = (urlsplit(url).hostname or '').lower()
+    spacing = _API_SPACING.get(host, 0)
+    if spacing and '/metadata/' not in urlsplit(url).path:
+        with _api_gate_lock:
+            wait_for = _api_last_start.get(host, 0) + spacing - time.monotonic()
+            if wait_for > 0:
+                time.sleep(wait_for)
+            _api_last_start[host] = time.monotonic()
+    for attempt in (0, 1):
+        try:
+            data, _ = _fetch(url, 3_000_000, anonymous=anonymous, headers=API_HEADERS)
+            return data
+        except Exception as exc:
+            if attempt:
+                raise
+            response = getattr(exc, 'response', None)
+            status = getattr(response, 'status_code', 0) if response is not None else 0
+            if status in {429, 503}:
+                retry = str(response.headers.get('Retry-After', '')).strip()
+                if retry.isdigit() and int(retry) > 3:
+                    raise
+                time.sleep(1.2)
+            elif isinstance(exc, requests.Timeout):
+                time.sleep(0.6)
+            else:
+                raise
+    raise BookError('source_unavailable')  # pragma: no cover
+
+
 def _json(url: str, *, anonymous: bool = False) -> dict:
-    data, _ = (_fetch(url, 3_000_000, anonymous=True) if anonymous else _fetch(url, 3_000_000))
+    data = _fetch_api(url, anonymous=anonymous)
     value = json.loads(data)
     if not isinstance(value, dict):
         raise BookError('catalogue_format')
@@ -196,7 +249,7 @@ def _json(url: str, *, anonymous: bool = False) -> dict:
 
 
 def _json_list(url: str) -> list:
-    data, _ = _fetch(url, 3_000_000)
+    data = _fetch_api(url)
     value = json.loads(data)
     if isinstance(value, dict):  # tolerate wrapped variants of the same feed
         value = value.get('items') or value.get('results') or []
@@ -219,6 +272,24 @@ def _gutenberg(query: str, page: int, language: str) -> dict:
                 _gutenberg_client = GutenbergClient(Path(config.TEMP_ROOT) / 'public-book-catalog')
     return _gutenberg_client.get('https://gutendex.com/books/', {'search': query, 'page': page,
         'copyright': 'false', **({'languages': language} if language else {})})
+
+
+def warm_up() -> None:
+    """Download/index the Gutenberg catalogue before the first search.
+
+    The feed fetch alone can take longer than the combined-search wait, so
+    the first library search after every restart used to report Gutenberg
+    as timed out even though the catalogue arrived seconds later.
+    """
+    global _warmed
+    with _warm_lock:
+        if _warmed:
+            return
+        _warmed = True
+    try:
+        _gutenberg('', 1, '')
+    except Exception:
+        pass  # the first real search retries through the normal path
 
 
 def _row(source: str, identifier: str, title: str, authors: list, url: str, **extra) -> dict:
@@ -381,7 +452,7 @@ def search(source: str, query: str, page: int = 1, language: str = '', *, refres
     cache_key = json.dumps([source, query, page, language, locale, source_pages], sort_keys=True)
     with _cache_lock:
         hit = _cache.get(cache_key)
-    if not refresh and hit and time.monotonic() - hit[0] < 600:
+    if not refresh and hit and time.monotonic() - hit[0] < (hit[2] if len(hit) > 2 else 600):
         return hit[1]
     if source == 'all':
         books, unavailable, errors, warnings = [], [], {}, {}
@@ -454,11 +525,22 @@ def search(source: str, query: str, page: int = 1, language: str = '', *, refres
         result = {'books': _clean_books(books), 'page': page, 'more': bool(partial_page or (more and page < 100)),
                   'retry_page': page if partial_page else None, 'unavailable': [], 'source_errors': {},
                   'warnings': {source: sorted(set(diagnostics))} if diagnostics else {}}
-    # An incomplete combined result must not keep a recovered source hidden
-    # for ten minutes. Explicit refresh still respects provider rate limits.
-    if not result['unavailable'] and not result['warnings']:
+    # Cache a usable page even when some records could not be checked:
+    # re-resolving dozens of Archive metadata calls on every click is what
+    # earns the rate limits. A partial page gets a short TTL so a recovered
+    # source is not hidden for long; explicit refresh bypasses the cache
+    # and still respects provider pauses. Combined failures are not cached.
+    # metadata_incomplete pages are retried on the next click by design, so
+    # they are never cached; other warnings (unchecked editions) may be.
+    if source != 'all' and 'metadata_incomplete' not in result['warnings'].get(source, []) and (result['books'] or not result['warnings']):
+        ttl = 180 if result['warnings'] else 600
         with _cache_lock:
-            _cache[cache_key] = (time.monotonic(), result)
+            _cache[cache_key] = (time.monotonic(), result, ttl)
+            while len(_cache) > 64:
+                _cache.pop(next(iter(_cache)))
+    elif source == 'all' and not result['unavailable'] and not result['warnings']:
+        with _cache_lock:
+            _cache[cache_key] = (time.monotonic(), result, 600)
             while len(_cache) > 64:
                 _cache.pop(next(iter(_cache)))
     return result
@@ -520,7 +602,7 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             item = _row(source, key, row.get('title', ''), authors, 'https://openlibrary.org/works/' + key,
                         cover_url=f'https://covers.openlibrary.org/b/id/{cover}-M.jpg' if type(cover) is int else '',
                         access='public_metadata_check', year=row.get('first_publish_year'), _rank=rank)
-            candidates.append((item, identifiers[:4], len(identifiers) > 4))
+            candidates.append((item, identifiers[:2], len(identifiers) > 2))
 
         def resolve(candidate):
             item, identifiers, more_editions = candidate
@@ -536,7 +618,8 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
                         break
             return None, failed, more_editions and not failed
 
-        resolved, timed_out = _resolve_bounded(resolve, candidates, max_workers=6)
+        candidates.sort(key=lambda candidate: -candidate[0]['_rank'])
+        resolved, timed_out = _resolve_bounded(resolve, candidates[:12], max_workers=4)
         for item, failed, unchecked in resolved:
             if item:
                 books.append(item)
@@ -548,7 +631,7 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             diagnostics.append('metadata_incomplete')
         return books, page * 20 < int(data.get('numFound', data.get('num_found', 0)) or 0)
     if source == 'google':
-        data = _json('https://www.googleapis.com/books/v1/volumes?' + urlencode({'q': query or 'public domain', 'filter': 'free-ebooks', 'maxResults': 40, 'startIndex': (page - 1) * 40}))
+        data = _json('https://www.googleapis.com/books/v1/volumes?' + urlencode({'q': query or 'public domain', 'filter': 'free-ebooks', 'projection': 'lite', 'maxResults': 40, 'startIndex': (page - 1) * 40}))
         for row in data.get('items', [])[:40]:
             volume, access = row.get('volumeInfo', {}), row.get('accessInfo', {})
             identifier = str(row.get('id', ''))
@@ -605,7 +688,8 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
                 return ({**book, 'downloads': downloads} if downloads else None), False
             except Exception:
                 return None, True
-        resolved, timed_out = _resolve_bounded(resolve, books, max_workers=6)
+        books.sort(key=lambda book: -book['_rank'])
+        resolved, timed_out = _resolve_bounded(resolve, books[:18], max_workers=4)
         if timed_out or any(failed for _, failed in resolved):
             diagnostics.append('metadata_incomplete')
         return [book for book, _ in resolved if book], page * 30 < int(response.get('numFound', 0) or 0)
@@ -784,8 +868,8 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
         # DOAB indexes 100k+ peer-reviewed open-access books (many in
         # Spanish) and exposes a keyless DSpace REST search. Metadata is
         # CC0; a record only becomes a card with a confirmed public file.
-        params = {'query': query or 'literature', 'limit': 20,
-                  'offset': (page - 1) * 20, 'expand': 'metadata'}
+        params = {'query': query or 'literature', 'limit': 12,
+                  'offset': (page - 1) * 12, 'expand': 'metadata'}
         items = _json_list('https://directory.doabooks.org/rest/search?' + urlencode(params))
         candidates = []
         for item in items[:20]:
@@ -855,10 +939,10 @@ def _search(source: str, query: str, page: int, language: str, diagnostics: list
             except Exception:
                 return None, True
 
-        resolved, timed_out = _resolve_bounded(resolve, candidates, max_workers=6)
+        resolved, timed_out = _resolve_bounded(resolve, candidates, max_workers=3)
         if timed_out or any(failed for _, failed in resolved):
             diagnostics.append('metadata_incomplete')
-        return [book for book, _ in resolved if book], len(items) >= 20
+        return [book for book, _ in resolved if book], len(items) >= 12
     if source == 'semanticscholar':
         # Semantic Scholar's keyless graph API, restricted to books and book
         # sections with a public PDF: a huge enriched base without letting

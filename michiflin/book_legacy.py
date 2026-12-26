@@ -179,11 +179,33 @@ def search(scope: str, source: str, query: str, page: int = 1, language: str = '
                 session.seen.update(tokens)
                 display.append(book)
 
-            notices = [_notice(name, raw.get('source_errors', {}).get(name, 'source_unavailable'), locale)
-                       for name in raw.get('unavailable', [])]
-            for name, codes in raw.get('warnings', {}).items():
-                for code in codes:
-                    notices.append(_notice(name, code, locale))
+            # Technical per-source detail stays in source_errors/warnings
+            # (logs/admin); the person searching only needs to know whether
+            # the page in front of them is usable. With a good page of
+            # results, failed catalogues are not their problem to read.
+            failed = list(raw.get('unavailable', []))
+            notices = []
+            if display:
+                if failed and len(display) < 6:
+                    notices.append('Algunas fuentes no respondieron; puedes cargar más.'
+                                   if locale == 'es' else
+                                   'Some sources did not respond; you can load more.')
+            elif failed:
+                codes = [raw.get('source_errors', {}).get(name, 'source_unavailable') for name in failed]
+                if all(code in {'source_rate_limited', 'source_temporarily_unavailable'} for code in codes):
+                    notices.append('Las fuentes están en su límite temporal. Espera un poco y reintenta.'
+                                   if locale == 'es' else
+                                   'The sources are rate-limited right now. Wait a little and retry.')
+                elif source != 'all':
+                    notices.append(_notice(source, codes[0], locale))
+                elif len(failed) >= len(books.COMBINED_SOURCES):
+                    notices.append('Ninguna fuente respondió. Reintenta en un momento.'
+                                   if locale == 'es' else
+                                   'No source responded. Retry in a moment.')
+                else:
+                    notices.append('Sin resultados por ahora; algunas fuentes no respondieron. Reintenta o concreta la búsqueda.'
+                                   if locale == 'es' else
+                                   'No results for now; some sources did not respond. Retry or narrow the search.')
             if source != 'all' and raw.get('books') and not display and not session.seen:
                 notices.append(_notice(source, 'unsupported', locale))
             if limit:
