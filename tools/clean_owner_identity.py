@@ -163,8 +163,13 @@ def seed(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -> s
     # the original seed, even when a later operator retries the same command.
     _require(not seal, "clean_identity_already_sealed")
     marker = prepare(candidate, metadata, owner, epoch)
-    existing = sorted((x for x in state_backup._assets(token, repo, release["id"]) if state_backup._managed(x)),
+    def _existing():
+        import backup_generations
+        items = (backup_generations.restoration_assets(token, repo, release)
+                 if backup_generations.enabled() else state_backup._assets(token, repo, release["id"]))
+        return sorted((x for x in items if state_backup._managed(x)),
                       key=lambda x: (state_backup._created(x), x["id"]), reverse=True)
+    existing = _existing()
     if not existing:
         old_dir = os.environ.get("CONFIG_DIR")
         try:
@@ -175,8 +180,7 @@ def seed(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -> s
                 os.environ.pop("CONFIG_DIR", None)
             else:
                 os.environ["CONFIG_DIR"] = old_dir
-        existing = sorted((x for x in state_backup._assets(token, repo, release["id"]) if state_backup._managed(x)),
-                          key=lambda x: (state_backup._created(x), x["id"]), reverse=True)
+        existing = _existing()
     _require(existing, "clean_seed_upload_missing")
     # Verify the downloaded encrypted bytes by extraction and live account/key
     # checks *before* the new namespace becomes eligible for restoration.
