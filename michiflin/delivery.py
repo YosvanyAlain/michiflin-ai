@@ -40,9 +40,12 @@ def configure(handler: Callable[..., dict[str, Any]] | None, maximum: int = 0) -
         _handler, _limit = handler, maximum if handler is not None else 0
 
 
+MAX_LINK_BYTES = 4 * 1024 ** 3  # sane ceiling even if an adapter reports ~unlimited
+
+
 def capabilities() -> dict[str, Any]:
     with _lock:
-        return {'link': _handler is not None, 'max_bytes': _limit}
+        return {'link': _handler is not None, 'max_bytes': min(_limit, MAX_LINK_BYTES)}
 
 
 def current() -> str:
@@ -68,7 +71,7 @@ def transfer(source: BinaryIO, *, size: int, sha256: str, cancelled: Callable[[]
         handler, maximum = _handler, _limit
     if handler is None:
         raise DeliveryError('delivery_unavailable')
-    if type(size) is not int or not 0 < size <= maximum or not isinstance(sha256, str) or not re.fullmatch('[0-9a-f]{64}', sha256):
+    if type(size) is not int or not 0 < size <= min(maximum, MAX_LINK_BYTES) or not isinstance(sha256, str) or not re.fullmatch('[0-9a-f]{64}', sha256):
         raise DeliveryError('delivery_limit')
     if cancelled():
         raise DeliveryError('delivery_interrupted')

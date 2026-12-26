@@ -23,4 +23,4 @@ def test_unknown_media_size_has_destination_limit_before_download(adapter_enviro
     with mock.patch.object(media,'download',side_effect=download):queue._prepare(job)
     assert limits==[250] and handler.call_count==1
     assert media.download_maximum()==config.MAX_FILE_BYTES
-    assert job['hold'] and job['delivery_phase']=='rejected'
+    assert job['delivery_phase']=='rejected' and job['delivery_capacity_attempts']==1 and job['not_before']>0

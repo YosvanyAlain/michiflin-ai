@@ -2997,6 +2997,8 @@ def op_queue(chat_id: int, args: dict[str, Any], locale: str) -> Any:
         message = queue.hold(job_id, True, locale)
     elif action == "resume":
         message = queue.hold(job_id, False, locale)
+    elif action == "chat":
+        message = queue.convert_to_chat(job_id, locale)
     elif action == "cancel":
         message = queue.cancel(job_id, locale)
     elif action == "retry":

@@ -804,12 +804,21 @@ def _prepare_link(job: dict[str, Any], source: Path, size: int, digest: str, int
         _status(job, tr(job.get("locale", "es"), "Enlace listo", "Link ready"), timer=False)
         _status_done(job)  # close notice/reaction; the source is retained
     except delivery_adapter.RejectedDelivery as exc:
-        # A definite rejection is not an ambiguous handoff. Retain the source,
-        # but do not retry until the person explicitly resumes this job.
+        # A definite rejection is not an ambiguous handoff: no PUT succeeded,
+        # so a bounded automatic retry is safe for capacity (507) only.
         if job.get("status") != "cancelled":
-            update(job, delivery_phase="rejected", delivery_stage="rejected", delivery_progress=0,
-                   result_link="", status="queued", hold=True, error=str(exc))
-            _status(job, _error_text(str(exc), job.get("locale", "es")), timer=False)
+            attempts = int(job.get("delivery_capacity_attempts") or 0)
+            delays = (600, 1800, 3600)
+            if str(exc) == "delivery_capacity" and attempts < len(delays):
+                update(job, delivery_phase="rejected", delivery_stage="rejected", delivery_progress=0,
+                       result_link="", status="queued", hold=False, error=str(exc),
+                       delivery_capacity_attempts=attempts + 1,
+                       not_before=time.time() + delays[attempts])
+                _status(job, _error_text(str(exc), job.get("locale", "es")), timer=False)
+            else:
+                update(job, delivery_phase="rejected", delivery_stage="rejected", delivery_progress=0,
+                       result_link="", status="queued", hold=True, error=str(exc))
+                _status(job, _error_text(str(exc), job.get("locale", "es")), timer=False)
     except Exception:
         # Never log provider errors or URLs, and never silently fall back to mail.
         if job.get("status") == "cancelled":
@@ -1080,7 +1089,8 @@ def _next_queued() -> dict[str, Any] | None:
             if job["status"] in {"downloading", "packing"} and access.job_allowed(job):
                 owner = usage.job_owner(job)
                 busy[owner] = busy.get(owner, 0) + 1
-        pending = [job for job in jobs().values() if job["status"] == "queued" and not job.get("hold") and not _blocked(job)]
+        pending = [job for job in jobs().values() if job["status"] == "queued" and not job.get("hold")
+                   and float(job.get("not_before") or 0) <= time.time() and not _blocked(job)]
         if not pending:
             _prepare_turns.clear()
             return None
@@ -1184,8 +1194,8 @@ def _interrupted_preparation(job: dict[str, Any]) -> None:
 
 def _error_text(code: str, locale: str) -> str:
     if code == "delivery_capacity":
-        return tr(locale, "El servicio de subida no tiene espacio disponible (507). La subida fue rechazada y el archivo se conservó. Puedes reanudarlo manualmente cuando vuelva a haber capacidad.",
-                  "The upload service has no storage capacity (507). The upload was rejected and the file was retained. You can resume manually when capacity is available.")
+        return tr(locale, "El almacén de enlaces está lleno (507): no se subió nada y tu archivo se conservó. Reintentaré solo unas veces; si sigue lleno, reanúdalo desde Descargas o pídelo por el chat con /seguir_ID chat y te lo envío en partes.",
+                  "The link storage is full (507): nothing was uploaded and your file was retained. I will retry a few times on my own; if it stays full, resume it from Downloads or ask for it in chat with /resume_ID chat and I will send it in parts.")
     if code == "delivery_preflight":
         return tr(locale, "No se pudo preparar la conexión con el servicio. La subida no comenzó y el archivo se conservó. Puedes reanudarlo manualmente.",
                   "The service connection could not be prepared. The upload did not start and the file was retained. You can resume manually.")
@@ -1974,12 +1984,28 @@ def hold(job_id: str, value: bool, locale: str) -> str:
                           "⚠️ The verified limit still blocks this part. Cancel the job and requeue it with smaller parts.")
         status = "sending" if job["status"] == "ready" else job["status"]
         update(job, hold=False, profile_blocked=False, status=status, not_before=0, send_requested=True,
-               **_clear_dead_letter(job))
+               delivery_capacity_attempts=0, **_clear_dead_letter(job))
         _wake.set()
         return tr(locale, f"▶️ #{job['id']} continúa.", f"▶️ #{job['id']} resumed.")
     update(job, hold=True)
     _status(job, tr(locale, f"⏸️ Pausado · /seguir_{job['id']}", f"⏸️ Paused · /resume_{job['id']}"), timer=False)
     return tr(locale, f"⏸️ #{job['id']} pausado.", f"⏸️ #{job['id']} paused.")
+
+
+def convert_to_chat(job_id: str, locale: str) -> str:
+    """Definite link rejection -> deliver the retained source in chat parts."""
+    job = get(job_id)
+    if not job or job["status"] in FINAL:
+        return tr(locale, "⚠️ Trabajo no encontrado o terminado.", "⚠️ Job not found or finished.")
+    if job.get("delivery_method") != "link" or job.get("delivery_phase") != "rejected":
+        return tr(locale, "⚠️ Solo se pasa al chat una subida a enlace rechazada; el archivo se conserva.",
+                  "⚠️ Only a rejected link upload can move to chat delivery; the file is retained.")
+    update(job, delivery_method="chat", delivery_phase="", delivery_stage="", delivery_progress=0,
+           result_link="", status="queued", hold=False, error="", not_before=0,
+           delivery_capacity_attempts=0, send_requested=True, **_clear_dead_letter(job))
+    _wake.set()
+    return tr(locale, f"📦 #{job['id']}: te lo envío por el chat en partes.",
+              f"📦 #{job['id']}: sending it in chat, in parts.")
 
 
 def cancel(job_id: str, locale: str) -> str:
