@@ -22,3 +22,18 @@ Removal of old backups or a force update of private backup history is a separate
 6. Archive the owner's recoverable data independently of the old identity before any separately authorized retirement of old account backups.
 
 Rollback to an old account, if a usable copy exists, is a separate deliberate decision that would reactivate the old identity; it must never happen automatically or bypass the seal.
+
+## Second rotation (2026-12-26, owner-authorized)
+
+A second clean generation (`owner-clean-v2`, seal
+`michiflin-owner-clean-ready-v2`, marker `.owner-clean-origin-v2.json`,
+secret `CLEAN2_BACKUP_PASSPHRASE`, selection variable
+`CLEAN_IDENTITY_GENERATION=2` with the new epoch in `CLEAN_IDENTITY_EPOCH`)
+starts from genuinely empty state on a fresh account. The candidate is
+paired only with the QA admin verifier; the owner fingerprint is pinned in
+the marker and the owner joins after the cutover by private invitation.
+Access is closed: `OWNER_ONLY=1`, SecureJoin admission filtered by the
+closed `INVITED_GUEST_ADDRESSES` list, no update-notice window, no legacy
+miniapp builds. Previous users are not notified. V1 assets remain inert as
+rollback until the owner verifies the new identity and separately
+authorizes deleting old snapshots.

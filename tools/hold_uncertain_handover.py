@@ -67,7 +67,7 @@ def hold_inflight(state_file: Path) -> tuple[bool, int]:
 
 
 def main() -> None:
-    if (os.getenv("STATE_BACKUP_NAMESPACE") != "owner-clean-v1"
+    if (os.getenv("STATE_BACKUP_NAMESPACE") not in {"owner-clean-v1", "owner-clean-v2"}
             or os.getenv("STATE_BACKUP_REQUIRED") != "1"
             or os.getenv("STATE_BACKUP_RETAIN_ALL") != "1"
             or os.getenv("STATE_BACKUP_FENCE_REQUIRED") != "1"

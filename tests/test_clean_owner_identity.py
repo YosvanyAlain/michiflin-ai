@@ -208,14 +208,15 @@ def test_clean_workflow_access_fails_closed_and_keeps_the_clean_storage():
     """
     workflow = (clean.Path(__file__).resolve().parents[1] / ".github/workflows/michiflin.yml").read_text()
     # Owner-controlled access, defaulting to closed when the variable is absent.
-    assert 'OWNER_ONLY: "0"' in workflow
+    assert 'OWNER_ONLY: "1"' in workflow
     assert 'INVITE_AUTO_ACCESS: "1"' in workflow
+    assert 'INVITED_GUEST_ADDRESSES: ${{ secrets.INVITED_GUEST_ADDRESSES }}' in workflow
     assert 'REVOKE_LEGACY_MINIAPPS: "1"' in workflow
     # The epoch must no longer decide access at all.
     assert "CLEAN_IDENTITY_EPOCH != '' && '1'" not in workflow
     # Storage and keys stay bound to the clean epoch.
-    assert "secrets[vars.CLEAN_IDENTITY_EPOCH != '' && 'CLEAN_BACKUP_PASSPHRASE' || 'STATE_BACKUP_PASSPHRASE']" in workflow
-    assert "STATE_BACKUP_NAMESPACE: ${{ vars.CLEAN_IDENTITY_EPOCH != '' && 'owner-clean-v1' || 'github-native-v1' }}" in workflow
+    assert "CLEAN2_BACKUP_PASSPHRASE" in workflow
+    assert "'owner-clean-v2'" in workflow
 
 
 def test_address_only_or_blocked_contacts_cannot_be_inherited(tmp_path, monkeypatch):

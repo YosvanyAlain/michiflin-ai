@@ -175,6 +175,18 @@ if OWNER_BACKUP_ADDRESS and not OWNER_ADDRESS:
 if OWNER_EXTRA_ADDRESSES and not OWNER_ADDRESS:
     raise RuntimeError("OWNER_EXTRA_ADDRESSES requires OWNER_ADDRESS; refusing to start")
 MAILBOX_PROFILES_JSON = env("MAILBOX_PROFILES_JSON")
+# Closed guest list (2026-12-26 rotation): when non-empty, SecureJoin
+# admission is filtered to exactly these ordinary guests; the invitation
+# link alone admits nobody else, even if access is opened at runtime.
+INVITED_GUEST_ADDRESSES = {item.lower() for item in env_list("INVITED_GUEST_ADDRESSES")}
+if INVITED_GUEST_ADDRESSES and not OWNER_ADDRESS:
+    raise RuntimeError("INVITED_GUEST_ADDRESSES requires OWNER_ADDRESS; refusing to start")
+if INVITED_GUEST_ADDRESSES & {a.casefold() for a in ADMIN_ADDRESSES}:
+    raise RuntimeError("INVITED_GUEST_ADDRESSES overlaps administrators; refusing to start")
+
+
+def is_invited_guest(address: str) -> bool:
+    return str(address or "").strip().casefold() in INVITED_GUEST_ADDRESSES
 
 
 def is_owner_admin(address: str) -> bool:

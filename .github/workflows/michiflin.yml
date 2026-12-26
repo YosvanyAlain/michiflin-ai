@@ -59,20 +59,21 @@ jobs:
       OWNER_BACKUP_ADDRESS: ${{ secrets.OWNER_BACKUP_ADDRESS }}
       # Optional comma-separated additional admin addresses (e.g. temporary QA admin).
       OWNER_EXTRA_ADDRESSES: ${{ secrets.OWNER_EXTRA_ADDRESSES }},${{ vars.OWNER_QA_ADMIN_ADDRESS }}
-      EMAIL_KEY_RECOVERY: ${{ vars.EMAIL_KEY_RECOVERY || '0' }}
-      # Owner-authorized public contact link, never a public shared miniapp.
-      # Everyone joins their own encrypted private chat; admin powers stay private.
-      OWNER_ONLY: "0"
+      EMAIL_KEY_RECOVERY: "0"
+      # Closed identity (2026-12-26 rotation): owner-only, SecureJoin
+      # admission filtered to the closed guest list; link alone admits nobody.
+      OWNER_ONLY: "1"
       INVITE_AUTO_ACCESS: "1"
+      INVITED_GUEST_ADDRESSES: ${{ secrets.INVITED_GUEST_ADDRESSES }}
       REVOKE_LEGACY_MINIAPPS: "1"
       # Default current-only; set the repository variable to 0 only during a
       # pre-cutover update-notice window (docs/notificaciones.md).
-      MINIAPP_CURRENT_ONLY: ${{ vars.MINIAPP_CURRENT_ONLY || '1' }}
+      MINIAPP_CURRENT_ONLY: "1"
       MINIAPP_RELEASE: "international-v21"
-      MINIAPP_UPDATE_TARGET_RELEASE: ${{ vars.MINIAPP_UPDATE_TARGET_RELEASE || '' }}
-      MINIAPP_UPDATE_CUTOFF: ${{ vars.MINIAPP_UPDATE_CUTOFF || '0' }}
+      MINIAPP_UPDATE_TARGET_RELEASE: ""
+      MINIAPP_UPDATE_CUTOFF: "0"
       PUBLIC_ACCESS_RELEASE: "private-invites-20261119-v1"
-      PURGE_NON_OWNER_ONCE: ${{ vars.PURGE_NON_OWNER_ONCE }}
+      PURGE_NON_OWNER_ONCE: "0"
       # Optional one-shot request is bound to a single exact revision.
       OWNER_DOCUMENT_DELIVERY_REVISION: ${{ vars.OWNER_DOCUMENT_DELIVERY_REVISION }}
       # Explicit owner-authorized recovery; only the one exact deployment may send.
@@ -96,19 +97,19 @@ jobs:
       # The previous root SHA is the stable fallback for existing app instances.
       BOT_EPOCH: ${{ secrets.BOT_EPOCH || 'ba553fe52541ffaaaa85e1b382200cc60fa9b89b' }}
       # Enable only together with a verified fresh-identity cutover; do not strand legacy instances early.
-      BOT_EPOCH_STRICT: ${{ vars.BOT_EPOCH_STRICT || '0' }}
+      BOT_EPOCH_STRICT: "1"
       # Off for the existing account; a new identity must pin the owner's verified public key.
-      BOT_VERIFIED_CONTACTS_ONLY: ${{ vars.BOT_VERIFIED_CONTACTS_ONLY || '0' }}
+      BOT_VERIFIED_CONTACTS_ONLY: "1"
       OWNER_PGP_FINGERPRINT: ${{ secrets.OWNER_PGP_FINGERPRINT }}
-      MAINTENANCE_MODE: ${{ vars.MAINTENANCE_MODE || '0' }}
+      MAINTENANCE_MODE: "0"
       # Generic bilingual reply to a rejected SecureJoin guest; same text
       # for every refusal reason, so the access mode never leaks.
-      INVITE_GENERIC_REPLY: "1"
+      INVITE_GENERIC_REPLY: "0"
       MAINTENANCE_TEST_ADDRESS: ${{ secrets.MAINTENANCE_TEST_ADDRESS }}
-      MAINTENANCE_TEST_UNTIL: ${{ vars.MAINTENANCE_TEST_UNTIL || '0' }}
-      MAINTENANCE_BROADCAST_ID: ${{ vars.MAINTENANCE_BROADCAST_ID || '' }}
-      MAINTENANCE_BROADCAST_ES: ${{ vars.MAINTENANCE_BROADCAST_ES || '' }}
-      MAINTENANCE_BROADCAST_EN: ${{ vars.MAINTENANCE_BROADCAST_EN || '' }}
+      MAINTENANCE_TEST_UNTIL: "0"
+      MAINTENANCE_BROADCAST_ID: ""
+      MAINTENANCE_BROADCAST_ES: ""
+      MAINTENANCE_BROADCAST_EN: ""
       # The fresh identity never inherits a previous contact allow-list,
       # mailbox profile list or proactive notice.
       MAILBOX_PROFILES_JSON: ${{ vars.CLEAN_IDENTITY_EPOCH == '' && secrets.MAILBOX_PROFILES_JSON || '' }}
@@ -195,13 +196,13 @@ jobs:
       # Normal deployment retains the old native namespace. The new identity
       # switches only after its distinct clean seed has been verified and sealed.
       MICHIFLIN_CLEAN_EPOCH: ${{ vars.CLEAN_IDENTITY_EPOCH }}
-      STATE_BACKUP_NAMESPACE: ${{ vars.CLEAN_IDENTITY_EPOCH != '' && 'owner-clean-v1' || 'github-native-v1' }}
+      STATE_BACKUP_NAMESPACE: ${{ vars.CLEAN_IDENTITY_GENERATION == '2' && 'owner-clean-v2' || (vars.CLEAN_IDENTITY_EPOCH != '' && 'owner-clean-v1' || 'github-native-v1') }}
       MICHIFLIN_CLEAN_REPLAY_FENCE_REQUIRED: ${{ vars.CLEAN_IDENTITY_EPOCH == '' && '0' || '1' }}
       MICHIFLIN_NATIVE_READY_REQUIRED: ${{ vars.CLEAN_IDENTITY_EPOCH != '' && '0' || '1' }}
       MICHIFLIN_NATIVE_FENCE_REQUIRED: ${{ vars.CLEAN_IDENTITY_EPOCH != '' && '0' || '1' }}
       # A clean account has no old queues or maintenance notice to resume.
       MICHIFLIN_GITHUB_RESUME_ONCE: ${{ vars.CLEAN_IDENTITY_EPOCH != '' && '0' || '1' }}
-      STATE_BACKUP_PASSPHRASE: ${{ secrets[vars.CLEAN_IDENTITY_EPOCH != '' && 'CLEAN_BACKUP_PASSPHRASE' || 'STATE_BACKUP_PASSPHRASE'] }}
+      STATE_BACKUP_PASSPHRASE: ${{ secrets[vars.CLEAN_IDENTITY_GENERATION == '2' && 'CLEAN2_BACKUP_PASSPHRASE' || (vars.CLEAN_IDENTITY_EPOCH != '' && 'CLEAN_BACKUP_PASSPHRASE' || 'STATE_BACKUP_PASSPHRASE')] }}
       CHATMAIL_RELAY: nine.testrun.org
       RUNNING_SHA: ${{ github.sha }}
       UPDATE_CHECK_TOKEN: ${{ github.token }}
@@ -216,6 +217,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -269,6 +271,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -325,6 +328,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -380,6 +384,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -435,6 +440,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -497,6 +503,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -556,6 +563,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -614,6 +622,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -668,6 +677,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -737,6 +747,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -808,6 +819,7 @@ jobs:
           CANDIDATE_BUNDLE_ASSET_ID: ""
           CANDIDATE_BUNDLE_KEY: ""
           BOT_EPOCH: ""
+          INVITED_GUEST_ADDRESSES: ""
           OWNER_PGP_FINGERPRINT: ""
           MAINTENANCE_TEST_ADDRESS: ""
           MAILBOX_PROFILES_JSON: ""
@@ -900,20 +912,22 @@ jobs:
         run: python tools/cutover_identity_once.py activate
 
       - name: Verify the separately paired clean identity
-        if: env.STATE_BACKUP_NAMESPACE == 'owner-clean-v1'
+        if: startsWith(env.STATE_BACKUP_NAMESPACE, 'owner-clean-')
         run: python tools/clean_owner_identity.py activate
 
       - name: Hold uncertain in-flight deliveries once
-        if: env.STATE_BACKUP_NAMESPACE == 'owner-clean-v1'
+        if: startsWith(env.STATE_BACKUP_NAMESPACE, 'owner-clean-')
         run: python tools/hold_uncertain_handover.py
 
       - name: Initialize account
         run: |
           if [ ! -d "$CONFIG_DIR" ]; then
-            if [ "$STATE_BACKUP_NAMESPACE" = "owner-clean-v1" ]; then
-              echo "Verified clean state is missing; refusing to create an orphan account."
-              exit 1
-            fi
+            case "$STATE_BACKUP_NAMESPACE" in
+              owner-clean-*)
+                echo "Verified clean state is missing; refusing to create an orphan account."
+                exit 1
+                ;;
+            esac
             python bot.py --config-dir "$CONFIG_DIR" init "DCACCOUNT:${CHATMAIL_RELAY}"
           fi
 

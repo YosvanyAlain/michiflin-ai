@@ -175,7 +175,7 @@ def test_link_visitor_auto_admission_has_separate_key_bound_private_grant(releas
 
 def test_launch_enables_private_link_access_and_revokes_all_legacy_packages():
     text = Path('.github/workflows/michiflin.yml').read_text()
-    assert 'OWNER_ONLY: "0"' in text
+    assert 'OWNER_ONLY: "1"' in text
     assert 'INVITE_AUTO_ACCESS: "1"' in text
     assert 'REVOKE_LEGACY_MINIAPPS: "1"' in text
     assert 'MINIAPP_RELEASE: "' in text

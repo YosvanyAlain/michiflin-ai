@@ -72,6 +72,33 @@ CLEAN_OWNER_ORIGIN = ".owner-clean-origin-v1.json"
 CLEAN_OWNER_ASSET_PREFIX = "michiflin-owner-clean-state-"
 CLEAN_OWNER_PENDING_PREFIX = "michiflin-owner-clean-pending-"
 CLEAN_OWNER_ASSET_PATTERN = re.compile(r"^michiflin-owner-clean-(?:state|pending)-\d{8}T\d{6}Z(?:-s\d{12})?-[0-9a-f]{16}\.bin$")
+# Second clean generation (2026-12-26 rotation): isolated namespace, seal and
+# marker so v1 assets stay inert as rollback and are never selected by v2.
+CLEAN2_OWNER_NAMESPACE = "owner-clean-v2"
+CLEAN2_OWNER_READY_TAG = "michiflin-owner-clean-ready-v2"
+CLEAN2_OWNER_ORIGIN = ".owner-clean-origin-v2.json"
+CLEAN2_OWNER_ASSET_PREFIX = "michiflin-owner-clean2-state-"
+CLEAN2_OWNER_PENDING_PREFIX = "michiflin-owner-clean2-pending-"
+CLEAN2_OWNER_ASSET_PATTERN = re.compile(r"^michiflin-owner-clean2-(?:state|pending)-\d{8}T\d{6}Z(?:-s\d{12})?-[0-9a-f]{16}\.bin$")
+CLEAN_NAMESPACES = {CLEAN_OWNER_NAMESPACE, CLEAN2_OWNER_NAMESPACE}
+
+
+def _namespace() -> str:
+    return os.getenv("STATE_BACKUP_NAMESPACE", "").strip()
+
+
+def _is_clean_namespace(namespace: str | None = None) -> bool:
+    return (namespace if namespace is not None else _namespace()) in CLEAN_NAMESPACES
+
+
+def _clean_ready_tag(namespace: str | None = None) -> str:
+    ns = namespace if namespace is not None else _namespace()
+    return CLEAN2_OWNER_READY_TAG if ns == CLEAN2_OWNER_NAMESPACE else CLEAN_OWNER_READY_TAG
+
+
+def _clean_origin_name(namespace: str | None = None) -> str:
+    ns = namespace if namespace is not None else _namespace()
+    return CLEAN2_OWNER_ORIGIN if ns == CLEAN2_OWNER_NAMESPACE else CLEAN_OWNER_ORIGIN
 # The owner's bounded policy retains no more than 14 automated snapshots:
 # 6 recent, plus representatives from 5 different days and 3 different weeks.
 KEEP_RECENT = 6
@@ -103,6 +130,8 @@ def _backup_names() -> tuple[str, str, re.Pattern[str]]:
         return GITHUB_NATIVE_ASSET_PREFIX, GITHUB_NATIVE_PENDING_PREFIX, GITHUB_NATIVE_ASSET_PATTERN
     if namespace == CLEAN_OWNER_NAMESPACE:
         return CLEAN_OWNER_ASSET_PREFIX, CLEAN_OWNER_PENDING_PREFIX, CLEAN_OWNER_ASSET_PATTERN
+    if namespace == CLEAN2_OWNER_NAMESPACE:
+        return CLEAN2_OWNER_ASSET_PREFIX, CLEAN2_OWNER_PENDING_PREFIX, CLEAN2_OWNER_ASSET_PATTERN
     raise ValueError("unknown backup namespace; previous snapshots were kept")
 
 
@@ -504,7 +533,7 @@ def retention_ids(items: list[dict]) -> set[int]:
     """
     ordered = sorted((x for x in items if _managed(x)), key=lambda x: (_created(x), x["id"]), reverse=True)
     keep = {x["id"] for x in ordered[:KEEP_RECENT]}
-    if ordered and os.getenv("STATE_BACKUP_NAMESPACE", "").strip() == CLEAN_OWNER_NAMESPACE:
+    if ordered and _is_clean_namespace():
         keep.add(ordered[-1]["id"])
     days: set[object] = set()
     weeks: set[tuple[int, int]] = set()
@@ -731,7 +760,7 @@ def _prune(token: str, repo: str, release_id: int, newly_verified: int, passphra
         try:
             plaintext = decrypt_backup(_download_asset(token, repo, item["id"]), passphrase)
             _verify_plaintext(plaintext)
-            if os.getenv("STATE_BACKUP_NAMESPACE", "").strip() == CLEAN_OWNER_NAMESPACE:
+            if _is_clean_namespace():
                 # Another epoch must never count as a recoverable clean copy.
                 _verify_clean_origin(plaintext)
             prior_verified = item["id"]
@@ -771,7 +800,7 @@ def _save_release(token: str, repo: str, passphrase: str, *, rotate: bool = True
     _assert_private(token, repo)
     sequence = _next_sequence() if sequence_enabled() else None
     plaintext = archive(config_dir(), sequence=sequence)
-    if os.getenv("STATE_BACKUP_NAMESPACE", "").strip() == CLEAN_OWNER_NAMESPACE:
+    if _is_clean_namespace():
         # A wrong/old account can never be uploaded into the clean namespace.
         _verify_clean_origin(plaintext)
     salt = os.urandom(SALT_BYTES)
@@ -878,7 +907,14 @@ def _clean_origin_valid(value: object) -> bool:
         return False
     owner_fp = str(value.get("owner_fingerprint") or "")
     bot_fp = str(value.get("bot_fingerprint") or "")
-    return (value.get("version") == 1 and value.get("confirmed") is True
+    expected_version = 2 if _namespace() == CLEAN2_OWNER_NAMESPACE else 1
+    if expected_version == 2:
+        verifier_fp = str(value.get("verifier_fingerprint") or "")
+        if not (isinstance(value.get("verifier_address"), str) and bool(value["verifier_address"].strip())
+                and re.fullmatch(r"[A-F0-9]{40,64}", verifier_fp)
+                and type(value.get("verifier_chat")) is int and value["verifier_chat"] > 9):
+            return False
+    return (value.get("version") == expected_version and value.get("confirmed") is True
             and value.get("fresh_account") is True and value.get("epoch") == epoch
             and re.fullmatch(r"[A-F0-9]{40,64}", owner_fp) is not None
             and re.fullmatch(r"[A-F0-9]{40,64}", bot_fp) is not None and owner_fp != bot_fp
@@ -891,7 +927,7 @@ def _verify_clean_origin(plaintext: bytes) -> None:
     """Require a marker bound to the independently confirmed new identity."""
     with tarfile.open(fileobj=io.BytesIO(plaintext), mode="r:gz") as tar:
         try:
-            member = tar.getmember("michiflin/" + CLEAN_OWNER_ORIGIN)
+            member = tar.getmember("michiflin/" + _clean_origin_name())
         except KeyError:
             raise ValueError("clean owner origin marker is missing") from None
         if not member.isfile() or member.size > 4096:
@@ -949,7 +985,7 @@ def save(*, rotate: bool = True) -> None:
         rotate = False
     with _save_lock():
         if storage == "legacy-git":
-            if os.getenv("STATE_BACKUP_NAMESPACE", "").strip() == CLEAN_OWNER_NAMESPACE:
+            if _is_clean_namespace():
                 raise RuntimeError("clean owner state cannot use legacy Git storage")
             _save_legacy()
         elif storage == "releases":
@@ -975,9 +1011,9 @@ def restore() -> None:
         if os.getenv("STATE_BACKUP_FENCE_REQUIRED", "0").strip() == "1":
             if os.getenv("STATE_BACKUP_STORAGE", "releases").strip() != "releases" or _release(settings[0], settings[1]) is None:
                 raise RuntimeError("the required state-backup writer fence is unavailable")
-        if namespace == CLEAN_OWNER_NAMESPACE:
+        if _is_clean_namespace(namespace):
             try:
-                origin = json.loads((target / CLEAN_OWNER_ORIGIN).read_text(encoding="utf-8"))
+                origin = json.loads((target / _clean_origin_name(namespace)).read_text(encoding="utf-8"))
             except (OSError, TypeError, ValueError):
                 raise RuntimeError("existing state lacks verified clean-owner provenance") from None
             if not _clean_origin_valid(origin):
@@ -993,7 +1029,7 @@ def restore() -> None:
         return
     storage = os.getenv("STATE_BACKUP_STORAGE", "releases").strip()
     if storage == "legacy-git":
-        if namespace in {GITHUB_NATIVE_NAMESPACE, CLEAN_OWNER_NAMESPACE}:
+        if namespace in {GITHUB_NATIVE_NAMESPACE} | CLEAN_NAMESPACES:
             raise RuntimeError("isolated backups cannot restore legacy Git or imported states")
         _restore_legacy()
         return
@@ -1007,8 +1043,8 @@ def restore() -> None:
         anchor = _get_ref(token, repo, RELEASE_TAG)
         if not native or not anchor or native != anchor:
             raise RuntimeError("native GitHub backup is not sealed; refusing all fallback")
-    if namespace == CLEAN_OWNER_NAMESPACE:
-        clean = _get_ref(token, repo, CLEAN_OWNER_READY_TAG)
+    if _is_clean_namespace(namespace):
+        clean = _get_ref(token, repo, _clean_ready_tag(namespace))
         anchor = _get_ref(token, repo, RELEASE_TAG)
         if not clean or not anchor or clean != anchor or release is None:
             raise RuntimeError("clean owner backup is not sealed; refusing all fallback")
@@ -1044,10 +1080,10 @@ def restore() -> None:
                 _verify_plaintext(plaintext)
                 if namespace == GITHUB_NATIVE_NAMESPACE:
                     _verify_native_origin(plaintext)
-                elif namespace == CLEAN_OWNER_NAMESPACE:
+                elif _is_clean_namespace(namespace):
                     _verify_clean_origin(plaintext)
             except (ValueError, tarfile.TarError, sqlite3.Error, OSError):
-                if namespace == CLEAN_OWNER_NAMESPACE:
+                if _is_clean_namespace(namespace):
                     # An older clean snapshot can replay completed jobs or reset
                     # budgets. Preserve it for explicit recovery, never select
                     # it automatically after a newer snapshot became invalid.
@@ -1065,7 +1101,7 @@ def restore() -> None:
                 "operator-approved recovery to that sequence")
         if snapshots or ready:
             raise RuntimeError("no verified release snapshot could be restored; old copies were kept")
-    if ready or namespace in {GITHUB_NATIVE_NAMESPACE, CLEAN_OWNER_NAMESPACE}:
+    if ready or namespace in {GITHUB_NATIVE_NAMESPACE} | CLEAN_NAMESPACES:
         raise RuntimeError("verified release backup is missing; refusing stale Git fallback")
     # Bootstrap only: once the ready marker exists, the old Git snapshot cannot
     # silently overwrite newer work if release assets are missing.

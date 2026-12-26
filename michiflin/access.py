@@ -251,8 +251,10 @@ def service_allowed(address: str) -> bool:
         return True
     with _lock:
         _refresh_locked()
-        if ((config.MAINTENANCE_MODE and not config.maintenance_test_allowed(address))
-                or (_owner_only if _controlled else config.OWNER_ONLY)):
+        if (config.MAINTENANCE_MODE and not config.maintenance_test_allowed(address)):
+            return False
+        if ((_owner_only if _controlled else config.OWNER_ONLY)
+                and not config.is_invited_guest(address)):
             return False
         if not config.INVITE_AUTO_ACCESS:
             return address in _guests if _controlled else True  # legacy gate remains separate
@@ -263,7 +265,8 @@ def service_allowed(address: str) -> bool:
     with _lock:
         _refresh_locked()
         return bool(allowed and (not config.MAINTENANCE_MODE or config.maintenance_test_allowed(address))
-                    and not (_owner_only if _controlled else config.OWNER_ONLY))
+                    and (not (_owner_only if _controlled else config.OWNER_ONLY)
+                         or config.is_invited_guest(address)))
 
 
 def revision(address: str) -> int:

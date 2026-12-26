@@ -241,6 +241,8 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
         return _reject("bad_address")
     if config.is_owner_admin(address):
         return _reject("owner_admin")
+    if config.INVITED_GUEST_ADDRESSES and not config.is_invited_guest(address):
+        return _reject("not_invited")
     if (getattr(contact, "is_verified", None) is not True or getattr(contact, "verifier_id", None) != 1
             or getattr(contact, "is_key_contact", None) is not True or getattr(contact, "e2ee_avail", None) is not True):
         return _reject("contact_unverified")
@@ -260,7 +262,8 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
     # Decide before any side effect: a refused guest's chat is not accepted.
     with _transition:
         mode = access.snapshot()
-        if mode["private_mode"] and not (config.maintenance_test_allowed(address) and not mode["owner_only"]):
+        if (mode["private_mode"] and not config.is_invited_guest(address)
+                and not (config.maintenance_test_allowed(address) and not mode["owner_only"])):
             return _reject("private_mode")
         with state.lock:
             previous = _records().get(address)
@@ -274,7 +277,8 @@ def admit_from_securejoin(rpc: Any, account: int, contact_id: int) -> bool:
             return _reject("contact_request_stuck")
     with _transition:
         mode = access.snapshot()
-        if mode["private_mode"] and not (config.maintenance_test_allowed(address) and not mode["owner_only"]):
+        if (mode["private_mode"] and not config.is_invited_guest(address)
+                and not (config.maintenance_test_allowed(address) and not mode["owner_only"])):
             return _reject("private_mode")
         with state.lock:
             records = _records()

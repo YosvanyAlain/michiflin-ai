@@ -33,14 +33,44 @@ def _require(value: Any, reason: str) -> None:
         raise CleanIdentityError(reason)
 
 
+def _is_v2() -> bool:
+    return state_backup._namespace() == state_backup.CLEAN2_OWNER_NAMESPACE
+
+
+def _verifier_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Adapt v2 verifier pairing to the shared candidate validator."""
+    if not _is_v2():
+        return metadata
+    return {"verified": metadata.get("verified"), "owner_address": metadata.get("verifier_address"),
+            "owner_fingerprint": metadata.get("verifier_fingerprint"),
+            "bot_fingerprint": metadata.get("bot_fingerprint"),
+            "chat_id": metadata.get("verifier_chat")}
+
+
+def _paired_address(metadata: dict[str, Any], owner: str) -> str:
+    if _is_v2():
+        return str(metadata.get("verifier_address") or "").strip().casefold()
+    return str(owner or "").strip().casefold()
+
+
 def make_marker(metadata: dict[str, Any], owner: str, epoch: str) -> dict[str, Any]:
     observed = str(metadata.get("owner_address") or "").strip().casefold()
     expected = str(owner or "").strip().casefold()
-    marker = {"version": 1, "confirmed": True, "fresh_account": True, "epoch": epoch,
-              "owner_address": expected,
-              "owner_fingerprint": identity_guard.normalize_fingerprint(metadata.get("owner_fingerprint", "")),
-              "bot_fingerprint": identity_guard.normalize_fingerprint(metadata.get("bot_fingerprint", "")),
-              "owner_chat": metadata.get("chat_id")}
+    if _is_v2():
+        marker = {"version": 2, "confirmed": True, "fresh_account": True, "epoch": epoch,
+                  "owner_address": expected,
+                  "owner_fingerprint": identity_guard.normalize_fingerprint(metadata.get("owner_fingerprint", "")),
+                  "bot_fingerprint": identity_guard.normalize_fingerprint(metadata.get("bot_fingerprint", "")),
+                  "owner_chat": metadata.get("verifier_chat"),
+                  "verifier_address": str(metadata.get("verifier_address") or "").strip().casefold(),
+                  "verifier_fingerprint": identity_guard.normalize_fingerprint(metadata.get("verifier_fingerprint", "")),
+                  "verifier_chat": metadata.get("verifier_chat")}
+    else:
+        marker = {"version": 1, "confirmed": True, "fresh_account": True, "epoch": epoch,
+                  "owner_address": expected,
+                  "owner_fingerprint": identity_guard.normalize_fingerprint(metadata.get("owner_fingerprint", "")),
+                  "bot_fingerprint": identity_guard.normalize_fingerprint(metadata.get("bot_fingerprint", "")),
+                  "owner_chat": metadata.get("chat_id")}
     _require(metadata.get("verified") is True and expected and observed == expected, "owner_not_verified")
     _require(state_backup._clean_origin_valid(marker), "clean_marker_invalid")
     return marker
@@ -74,8 +104,9 @@ def prepare(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -
     _require(re.fullmatch(r"[0-9a-f]{48}", epoch) is not None, "bad_epoch")
     _require(os.getenv("MICHIFLIN_CLEAN_EPOCH", "") == epoch, "epoch_environment_mismatch")
     marker = make_marker(metadata, owner, epoch)
-    verified.validate_candidate(candidate, metadata, owner, require_probe=True)
-    _no_other_contacts(candidate, owner)
+    paired = _paired_address(metadata, owner)
+    verified.validate_candidate(candidate, _verifier_metadata(metadata), paired, require_probe=True)
+    _no_other_contacts(candidate, paired)
     # This new account has no old tasks. Do not replay any messages accumulated
     # during pairing, including the explicit verification probe. Do not send an
     # unsolicited read receipt; the conversation remains in the new account.
@@ -84,7 +115,7 @@ def prepare(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -
         pending = rpc.get_next_msgs(account)
         if pending:
             rpc.set_config(account, "last_msg_id", str(max(int(item) for item in pending)))
-    verified._write_json(candidate / state_backup.CLEAN_OWNER_ORIGIN, marker)
+    verified._write_json(candidate / state_backup._clean_origin_name(), marker)
     verified._write_json(candidate / "michiflin-state.json", {"version": 5, "flags": {}})
     plaintext = state_backup.archive(candidate)
     state_backup._verify_plaintext(plaintext)
@@ -93,14 +124,21 @@ def prepare(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -
 
 
 def _validate_recovered(path: Path, marker: dict[str, Any], owner: str, *, require_probe: bool) -> None:
-    recovered = json.loads((path / state_backup.CLEAN_OWNER_ORIGIN).read_text(encoding="utf-8"))
+    recovered = json.loads((path / state_backup._clean_origin_name()).read_text(encoding="utf-8"))
     _require(recovered == marker and state_backup._clean_origin_valid(recovered), "recovered_marker_mismatch")
-    metadata = {"verified": True, "owner_address": marker["owner_address"],
-                "owner_fingerprint": marker["owner_fingerprint"], "bot_fingerprint": marker["bot_fingerprint"],
-                "chat_id": marker["owner_chat"]}
-    verified.validate_candidate(path, metadata, owner, require_probe=require_probe,
+    if _is_v2():
+        metadata = {"verified": True, "owner_address": marker["verifier_address"],
+                    "owner_fingerprint": marker["verifier_fingerprint"], "bot_fingerprint": marker["bot_fingerprint"],
+                    "chat_id": marker["verifier_chat"]}
+        paired = marker["verifier_address"]
+    else:
+        metadata = {"verified": True, "owner_address": marker["owner_address"],
+                    "owner_fingerprint": marker["owner_fingerprint"], "bot_fingerprint": marker["bot_fingerprint"],
+                    "chat_id": marker["owner_chat"]}
+        paired = owner
+    verified.validate_candidate(path, metadata, paired, require_probe=require_probe,
                                 allow_owner_rotation=False)
-    _no_other_contacts(path, owner)
+    _no_other_contacts(path, paired)
     state = json.loads((path / "michiflin-state.json").read_text(encoding="utf-8"))
     _require(state == {"version": 5, "flags": {}}, "new_runtime_state_not_empty")
     _require(not (path / ".github-native-origin-v1.json").exists()
@@ -110,7 +148,7 @@ def _validate_recovered(path: Path, marker: dict[str, Any], owner: str, *, requi
 
 def seed(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -> str:
     """Publish only a verified new-account seed, never restore an old snapshot."""
-    _require(os.getenv("STATE_BACKUP_NAMESPACE", "") == state_backup.CLEAN_OWNER_NAMESPACE, "wrong_namespace")
+    _require(state_backup._is_clean_namespace(), "wrong_namespace")
     _require(os.getenv("STATE_BACKUP_STORAGE", "releases") == "releases", "wrong_storage")
     settings = state_backup.configuration()
     _require(settings is not None, "backup_credentials_missing")
@@ -119,7 +157,7 @@ def seed(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -> s
     release = state_backup._release(token, repo)
     _require(release is not None, "private_release_missing")
     anchor = state_backup._get_ref(token, repo, state_backup.RELEASE_TAG)
-    seal = state_backup._get_ref(token, repo, state_backup.CLEAN_OWNER_READY_TAG)
+    seal = state_backup._get_ref(token, repo, state_backup._clean_ready_tag())
     _require(anchor and (not seal or seal == anchor), "clean_seal_mismatch")
     # A sealed account may already contain new activity. Never replace it with
     # the original seed, even when a later operator retries the same command.
@@ -150,8 +188,8 @@ def seed(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -> s
         recovered = Path(root) / "recovered"
         state_backup._install_restored(plaintext, recovered)
         _validate_recovered(recovered, marker, owner, require_probe=True)
-    state_backup._make_ref(token, repo, state_backup.CLEAN_OWNER_READY_TAG, anchor)
-    _require(state_backup._get_ref(token, repo, state_backup.CLEAN_OWNER_READY_TAG) == anchor, "clean_seal_unverified")
+    state_backup._make_ref(token, repo, state_backup._clean_ready_tag(), anchor)
+    _require(state_backup._get_ref(token, repo, state_backup._clean_ready_tag()) == anchor, "clean_seal_unverified")
     with tempfile.TemporaryDirectory(prefix="clean-restore-check-") as root:
         old_dir = os.environ.get("CONFIG_DIR")
         try:
@@ -169,7 +207,7 @@ def seed(candidate: Path, metadata: dict[str, Any], owner: str, epoch: str) -> s
 
 def activate(path: Path, owner: str) -> dict[str, Any]:
     """Verify the new account on every later session; never initialize anew."""
-    _require(os.getenv("STATE_BACKUP_NAMESPACE", "") == state_backup.CLEAN_OWNER_NAMESPACE, "wrong_namespace")
+    _require(state_backup._is_clean_namespace(), "wrong_namespace")
     # Private mode, or the invitation mode whose guard already demands a
     # verified contact for every guest. What stays forbidden is the only
     # genuinely unsafe combination: wide open with no invitation at all.
@@ -180,20 +218,34 @@ def activate(path: Path, owner: str) -> dict[str, Any]:
     _require(settings is not None, "backup_credentials_missing")
     token, repo, _password = settings
     anchor = state_backup._get_ref(token, repo, state_backup.RELEASE_TAG)
-    _require(anchor and state_backup._get_ref(token, repo, state_backup.CLEAN_OWNER_READY_TAG) == anchor,
+    _require(anchor and state_backup._get_ref(token, repo, state_backup._clean_ready_tag()) == anchor,
              "clean_seal_missing")
-    marker = json.loads((path / state_backup.CLEAN_OWNER_ORIGIN).read_text(encoding="utf-8"))
+    marker = json.loads((path / state_backup._clean_origin_name()).read_text(encoding="utf-8"))
     _require(state_backup._clean_origin_valid(marker), "clean_marker_invalid")
     _require(marker["owner_address"] == str(owner or "").strip().casefold(), "owner_mismatch")
-    metadata = {"verified": True, "owner_address": marker["owner_address"],
-                "owner_fingerprint": marker["owner_fingerprint"], "bot_fingerprint": marker["bot_fingerprint"],
-                "chat_id": marker["owner_chat"]}
-    verified.validate_candidate(path, metadata, owner, require_probe=False,
+    if _is_v2():
+        metadata = {"verified": True, "owner_address": marker["verifier_address"],
+                    "owner_fingerprint": marker["verifier_fingerprint"], "bot_fingerprint": marker["bot_fingerprint"],
+                    "chat_id": marker["verifier_chat"]}
+        paired = marker["verifier_address"]
+    else:
+        metadata = {"verified": True, "owner_address": marker["owner_address"],
+                    "owner_fingerprint": marker["owner_fingerprint"], "bot_fingerprint": marker["bot_fingerprint"],
+                    "chat_id": marker["owner_chat"]}
+        paired = owner
+    verified.validate_candidate(path, metadata, paired, require_probe=False,
                                 allow_owner_rotation=config.EMAIL_KEY_RECOVERY)
     return marker
 
 
 def main() -> None:
+    if len(sys.argv) == 4 and sys.argv[1] == "seed":
+        # Operator-only: candidate dir + metadata JSON file; secrets via env.
+        metadata = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))
+        result = seed(Path(sys.argv[2]), metadata, str(metadata.get("owner_address") or ""),
+                      os.environ.get("MICHIFLIN_CLEAN_EPOCH", ""))
+        print("SAFE_CLEAN_SEED_" + result.upper())
+        return
     _require(len(sys.argv) == 2 and sys.argv[1] == "activate", "usage")
     marker = activate(Path(os.environ["CONFIG_DIR"]), os.environ.get("OWNER_ADDRESS", ""))
     environment = Path(os.environ["GITHUB_ENV"])
