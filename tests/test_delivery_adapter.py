@@ -178,7 +178,12 @@ def test_explicit_rejection_retains_original_and_waits_for_manual_resume(adapter
         job,_=queue.enqueue_local(11,io.BytesIO(b'data'),'original.bin',4,'application/octet-stream','es')
     with mock.patch.object(chat,'send') as send:
         queue._prepare(job)
-        assert job['hold'] and job['status']=='queued'
+        if code=='delivery_capacity':
+            assert not job['hold'] and job['delivery_capacity_attempts']==1 and job['not_before']>0
+            job['not_before']=0; job['hold']=True  # exhaust path covered separately
+        else:
+            assert job['hold']
+        assert job['status']=='queued'
         assert job['delivery_phase']=='rejected' and job['error']==code
         assert not job['result_link'] and job['delivery_progress']==0
         view=miniapp.job_view(job,'es')
@@ -222,5 +227,34 @@ def test_rejected_job_remains_held_after_recovery(adapter_environment):
     with delivery.select('link'):
         job,_=queue.enqueue_local(11,io.BytesIO(b'data'),'original.bin',4,'application/octet-stream','es')
     queue._prepare(job);queue.recover()
-    assert job['hold'] and job['delivery_phase']=='rejected'
+    assert job['delivery_phase']=='rejected' and job['delivery_capacity_attempts']==1
     assert callback.call_count==1
+
+
+def test_capacity_retries_are_bounded_then_manual(adapter_environment):
+    chat.set_sender('owner@example.org')
+    callback=mock.Mock(return_value={'error':'delivery_capacity'})
+    delivery.configure(callback,1024)
+    with delivery.select('link'):
+        job,_=queue.enqueue_local(11,io.BytesIO(b'data'),'original.bin',4,'application/octet-stream','es')
+    for attempt in (1,2,3):
+        queue._prepare(job)
+        assert not job['hold'] and job['delivery_capacity_attempts']==attempt
+        assert job['not_before']>0
+        job['not_before']=0
+    queue._prepare(job)
+    assert job['hold'] and job['error']=='delivery_capacity' and callback.call_count==4
+    assert (queue.folder(job)/'src/download.bin').read_bytes()==b'data'
+
+def test_rejected_link_job_can_convert_to_chat(adapter_environment):
+    chat.set_sender('owner@example.org')
+    delivery.configure(mock.Mock(return_value={'error':'delivery_capacity'}),1024)
+    with delivery.select('link'):
+        job,_=queue.enqueue_local(11,io.BytesIO(b'data'),'original.bin',4,'application/octet-stream','es')
+    queue._prepare(job)
+    assert 'chat' in queue.convert_to_chat(job['id'],'es')
+    assert job['delivery_method']=='chat' and not job['hold'] and job['error']==''
+
+def test_adapter_limit_is_clamped_to_sane_ceiling(adapter_environment):
+    delivery.configure(lambda *a,**k:{},9007199254740991)
+    assert delivery.capabilities()['max_bytes']==delivery.MAX_LINK_BYTES

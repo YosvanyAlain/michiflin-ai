@@ -480,6 +480,10 @@ def cmd_pause(chat_id: int, args: list[str], rest: str, locale: str) -> None:
 
 @command("resume", "reanudar")
 def cmd_resume(chat_id: int, args: list[str], rest: str, locale: str) -> None:
+    values = args + rest.split()
+    if len(values) > 1 and values[1].casefold() == "chat":
+        chat.text(chat_id, queue.convert_to_chat(values[0].lstrip("#"), locale))
+        return
     chat.text(chat_id, queue.hold(_job_id(args, rest), False, locale))
 
 
